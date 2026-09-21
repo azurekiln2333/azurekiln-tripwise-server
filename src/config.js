@@ -1,0 +1,60 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+
+// 未显式配置 JWT_SECRET 时,在数据目录生成并复用一把开发密钥,
+// 避免每次重启换密钥导致已签发令牌全部失效。生产环境务必显式设置。
+function resolveJwtSecret() {
+  const fromEnv = process.env.JWT_SECRET;
+  if (fromEnv && fromEnv.length >= 16) return fromEnv;
+  const secretFile = path.join(dataDir, '.dev-jwt-secret');
+  try {
+    if (fs.existsSync(secretFile)) return fs.readFileSync(secretFile, 'utf8').trim();
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    return generated;
+  } catch (_) {
+    return 'tripwise-dev-fallback-secret';
+  }
+}
+
+module.exports = {
+  port: parseInt(process.env.PORT || '8787', 10),
+  dataDir,
+  dbFile: path.join(dataDir, 'db.json'),
+
+  accessTokenTtlSeconds: parseInt(process.env.ACCESS_TOKEN_TTL || '7200', 10), // 2h
+  refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
+  jwtSecret: resolveJwtSecret(),
+  jwtIssuer: 'azurekiln-tripwise-server',
+
+  // ---- azurekiln-oauth2 登录网关联动 ----
+  // 任一 tokenUrl 配置后进入 gateway 模式:登录/刷新转发给网关,
+  // 访问令牌用 RFC 7662 自省校验;未配置则使用内置 local 模式。
+  oauth2: {
+    tokenUrl: process.env.OAUTH2_TOKEN_URL || '',
+    registerUrl: process.env.OAUTH2_REGISTER_URL || '',
+    revocationUrl: process.env.OAUTH2_REVOCATION_URL || '',
+    introspectionUrl: process.env.OAUTH2_INTROSPECTION_URL || '',
+    clientId: process.env.OAUTH2_CLIENT_ID || 'tripwise',
+    clientSecret: process.env.OAUTH2_CLIENT_SECRET || '',
+    issuer: process.env.OAUTH2_ISSUER || 'azurekiln-oauth2',
+  },
+
+  // ---- Huawei Account Kit ----
+  // 授权码只在服务端兑换,客户端不得直接提交 UnionID/OpenID。
+  huawei: {
+    tokenUrl: process.env.HUAWEI_ACCOUNT_TOKEN_URL || 'https://oauth-login.cloud.huawei.com/oauth2/v3/token',
+    userInfoUrl: process.env.HUAWEI_ACCOUNT_USERINFO_URL || 'https://account.cloud.huawei.com/oauth2/v3/userinfo',
+    clientId: process.env.HUAWEI_CLIENT_ID || '',
+    clientSecret: process.env.HUAWEI_CLIENT_SECRET || '',
+  },
+
+  // 自省结果短缓存,避免每个请求都打网关。
+  introspectionCacheTtlMs: parseInt(process.env.INTROSPECTION_CACHE_MS || '30000', 10),
+};

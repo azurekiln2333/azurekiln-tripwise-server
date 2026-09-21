@@ -1,0 +1,16 @@
+{
+  "name": "azurekiln-tripwise-server",
+  "version": "1.0.0",
+  "description": "行程有谱(tripwise)后端服务:行程/收藏/预算 REST API,登录与 azurekiln-oauth2 网关联动",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
