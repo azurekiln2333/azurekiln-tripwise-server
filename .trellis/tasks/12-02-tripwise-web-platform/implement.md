@@ -1,0 +1,85 @@
+# 执行与调度计划（父任务，codex 主 agent 专用）
+
+> 你（codex，herdr `w7N:p3`）是主 agent / 集成者。规划者（Claude，`w7N:p1`）不再写代码。
+> 进度必须持久化到各子任务 `implement.md` 的复选框与 `.trellis/workspace/lichengyu/journal-*.md`，以便任何新会话（codex 或 pi）用 `/trellis-continue` 接续。
+
+## 0. 开工自检（每个新 codex 会话都要做）
+
+- [ ] 确认模型：读取 `~/.codex/config.toml`（只看 `model`、`model_reasoning_effort` 两行，不要输出其他内容），并核对会话头 / `/status`。要求 `model = "gpt-6-astra"` 且 `model_reasoning_effort` 为 `ultra` 或 `xhigh`。不满足 → 停下，在 herdr 里告诉用户需要切换（不得自行改用其他模型继续干活）。
+- [ ] 读 `AGENTS.md` 的“项目规则”段、本父任务 `prd.md` / `design.md` / 本文件。
+- [ ] `git status`、`git branch -a`、`git worktree list`、`gh auth status`、（仓库已创建后）`gh run list --limit 10`，确定当前进度点。
+- [ ] `herdr agent list` 过滤 `workspace_id == "w7N"`，确认 pi 面板 `w7N:p2 / p4 / p5 / p6` 的状态。
+
+## 1. pi 子 agent 准备（一次性，每次重开 pi 会话时也执行）
+
+- 模型：所有 pi 必须运行在 `newapi/gpt-6.1-sol`（pi 的 `~/.pi/agent/models.json` 中 provider=`newapi` 已有该模型；当前它们跑在 `deepseek-v4.1-flash`，**必须切换**）。
+  - 推荐做法（同时满足“新会话”与“正确 cwd”）：对目标面板 `herdr agent send-keys <pane> ctrl+c`（必要时两次）退出 pi → 在该面板 shell 里 `cd` 到该 pi 的 worktree → 启动 `pi --model newapi/gpt-6.1-sol`（思考等级沿用 settings 的 `max`；也可写成 `newapi/gpt-6.1-sol:xhigh`）。具体 herdr 子命令以 `herdr --help` / `herdr agent --help` / `herdr pane --help` 为准（如 `herdr agent start <name> --kind pi --pane <id> -- --model newapi/gpt-6.1-sol`）。
+  - 备选：在运行中的 pi 里发送 `/model newapi/gpt-6.1-sol` 后回车。
+  - 验证：`herdr agent read <pane> --source recent-unwrapped --lines 5`，页脚应显示 `newapi │ gpt-6.1-sol`。
+- 命名：给 4 个 pi 起名便于调度（名字须匹配 `[a-z][a-z0-9_-]{0,31}`）：`tw-pi-1`(p2)、`tw-pi-2`(p4)、`tw-pi-3`(p5)、`tw-pi-4`(p6)。
+- worktree：在主工作树执行 `git worktree add ../tripwise-wt/<slug> -b feat/<slug> main`；每个 pi 只在自己的 worktree 工作。
+
+## 2. 派发协议
+
+- 每条派发 prompt **第一行必须是** `Active task: .trellis/tasks/<子任务目录>`，随后写：worktree 绝对路径、分支名、要读的文件（子任务 prd/design/implement + 父 design.md + AGENTS.md 项目规则）、交付后要做的事（提交、推送、回报格式）。
+- 派发命令：`herdr agent prompt <name|pane> "<text>"`；长任务不要 `--wait` 阻塞到超时后盲目重发，用 `herdr agent get` / `herdr agent read <x> --source recent-unwrapped --lines 120` 轮询（间隔 ≥ 60s）。
+- 回报格式（要求 pi 在完成时输出）：`DONE <slug>: <commit 列表> | tests: <npm test 结果> | ci: <gh run 链接/状态> | notes: ...`，或 `BLOCKED <slug>: <原因>`。
+- 同一时间一个 pi 只做一个子任务；codex 自己不在 pi 的 worktree 里改代码（避免互踩），审查意见通过 prompt 回传。
+
+## 3. 会话健康与轮换（必须执行）
+
+对 codex 自己和每个 pi，出现以下任一情况即**开新会话并重新派发**：
+- 断流 / 流中断（输出停滞且 agent 状态仍为 working 超过 10 分钟，或出现 `stream disconnected`、`stream error`、`connection reset`、`ECONNRESET`、`socket hang up`、`terminated` 等）；
+- 429 / 限流（`429`、`rate limit`、`Too Many Requests`、`上游服务商正在限制请求频率`、`quota`）；
+- 断开（进程退出、面板回到 shell、`herdr agent list` 中该面板不再是 pi/codex）；
+- **会话达到 100 轮**（codex 为每个 pi 会话维护“已派发 + 追问”计数，或看 pi 会话 jsonl 中 user 消息数，≥100 即轮换；codex 自己同理，接近 100 轮时先把进度写入 journal 与各 implement.md，然后提示用户/自行开启新 codex 会话，以 `/trellis-continue` 接续）。
+
+轮换步骤（pi）：
+1. 读取最后输出，记录失败现象到父任务 journal。
+2. 在其 worktree 里检查 `git status`；未提交的有效修改让新会话先审视后提交（不要直接丢弃）。
+3. 退出旧 pi（`ctrl+c`/`esc`），按 §1 以 `--model newapi/gpt-6.1-sol` 启动新会话（新会话 = 不带 `--continue`）。
+4. 重新派发：同一子任务，附加“接续说明：先 `git log --oneline main..HEAD`、`git status`、阅读子任务 implement.md 的已勾选项，从未完成项继续”。
+5. 429 时先退避（1 分钟起、指数增长、上限 10 分钟）再重派，避免连环 429。
+
+## 4. 执行顺序
+
+```
+阶段 A（串行，codex 亲自做）
+  C1 12-02-tw-repo-bootstrap  ── 完成后 main 已推送到 GitHub，CI 骨架存在
+阶段 B（并行，4 个 pi）
+  tw-pi-1 → C2 12-02-tw-backend-platform
+  tw-pi-2 → C3 12-02-tw-sso-oidc
+  tw-pi-3 → C4 12-02-tw-web-frontend
+  tw-pi-4 → C6 12-02-tw-deploy-cicd  → 完成后接 C5 12-02-tw-admin-panel
+  （若 tw-pi-1 先完成，可接 C5；C5 须在 C2 合并后再合并）
+阶段 C（串行，codex）
+  按 C6 → C2 → C3 → C4 → C5 顺序审查、合并、清理分支
+  C7 12-02-tw-final-integration：全量回归、README/spec、清分支、CI 全绿
+```
+
+- [ ] A1 `task.py start .trellis/tasks/12-02-tw-repo-bootstrap`，完成 C1（见其 implement.md），`task.py finish` / `archive`。
+- [ ] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
+- [ ] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
+- [ ] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
+- [ ] B5 C6 完成后派发 C5。
+- [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
+- [ ] C2' 执行 C7。
+
+## 5. 审查门（每个分支合并前）
+
+- [ ] `git log --format='%h %s%n%b' main..feat/<slug>`：全部为 Conventional Commits（`feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert(scope)?: subject`），**无任何署名尾注**。发现违规 → 合并前在 feature 分支上用非交互方式修正（最后一个提交 `git commit --amend -m`；多个提交用 `git filter-branch --msg-filter` 或 `git rebase --exec`，本环境不支持 `-i`），然后 force-push 该 feature 分支；**绝不 force-push `main`**。
+- [ ] `npm test` 本地全绿。
+- [ ] `gh run list --branch feat/<slug> --limit 3` 最新一次 `completed success`。
+- [ ] 子任务 prd.md 验收项逐条勾选。
+- [ ] 安全：无密钥/令牌入库（`git grep -nE "(sk-|ghp_|BEGIN (RSA|EC) PRIVATE)"` 无命中）；响应中无 passwordHash / clientSecret。
+
+## 6. 收尾门（父任务完成条件，C7 执行）
+
+- [ ] `git fetch --prune && git branch -a` 仅 `main`、`remotes/origin/main`、`remotes/origin/HEAD -> origin/main`。
+- [ ] `git branch --no-merged main` 与 `git branch -r --no-merged origin/main` 均为空（删除前先核对）。
+- [ ] `git worktree list` 仅主工作树；`../tripwise-wt/` 已清空。
+- [ ] `gh pr list --state open` 为空。
+- [ ] `gh run list --branch main --limit 5`：最新提交的所有工作流 `completed success`；`gh run list --status failure --limit 20` 中不存在针对 `main` 最新提交的失败。
+- [ ] `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（本机需 `gh auth token | docker login ghcr.io -u azurekiln2333 --password-stdin`；若本机无 docker，则用 `gh api /user/packages/container/azurekiln-tripwise-server/versions` 确认 `latest` 存在）。
+- [ ] 父任务与全部子任务 `task.py archive`；journal 记录完成情况。
+- [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（GHCR 可见性、IdP 注册回调）。

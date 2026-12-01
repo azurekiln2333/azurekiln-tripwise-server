@@ -1,0 +1,78 @@
+# Backend Development Guidelines
+
+> Real conventions of `azurekiln-tripwise-server` (Node, CommonJS, zero dependencies). Read before touching `src/` or `scripts/`.
+
+## Runtime & dependencies
+
+- CommonJS with `'use strict';` at the top of every file. Node built-ins only (`http`, `crypto`, `fs`, `path`, global `fetch`). **Do not add npm dependencies** — the zero-dependency property is a product requirement (OIDC/JWKS/AES-GCM are all doable with `node:crypto`).
+- Node `>=22` (CI and Docker use `.node-version`).
+- All environment variables are read in `src/config.js` only; other modules import `config`. New settings get a line in `.env.example` with a Chinese comment.
+
+## Layout
+
+```
+src/server.js        HTTP server: CORS, body parsing, router dispatch, static fallback, shutdown
+src/router.js        Minimal router: router.get/post/put/delete(path, ...handlers), ":param" segments
+src/config.js        Env → config object
+src/db.js            JSON-file DB (db.json, atomic tmp+rename). Collection-level functions only
+src/auth.js          Token issue/verify, publicUser(), requireAuth() (+ requireAdmin())
+src/jwt.js           HS256 JWT sign/verify
+src/oauth2.js        azurekiln-oauth2 gateway (password grant, refresh, RFC 7662 introspection)
+src/huawei.js        Huawei Account Kit code exchange
+src/catalog.js       Destination seed data (now only used to seed db.destinations)
+src/routes/<area>.js Each exports registerRoutes(router)
+scripts/smoke.js     End-to-end smoke test (spawns the server on a random port with a temp DATA_DIR)
+test/*.test.js       node:test unit/integration tests
+web/                 Static frontend served on the same port (see frontend spec)
+```
+
+New features go into **new files** (`src/routes/admin.js`, `src/oidc.js`, `src/settings.js`, …); edits to hot files (`server.js`, `routes/auth.js`, `db.js`) should be minimal registration-style changes to reduce merge conflicts between parallel branches.
+
+## Handler pattern
+
+```js
+function getThing(ctx) {
+  // ctx = { req, res, params, query, body, json(status, payload), auth? }
+  const thing = db.findThing(ctx.params.id);
+  if (!thing) return ctx.json(404, { error: 'not_found', error_description: '目标不存在' });
+  return ctx.json(200, thing);
+}
+
+function registerRoutes(router) {
+  router.get('/api/things/:id', auth.requireAuth(getThing));
+}
+module.exports = { registerRoutes };
+```
+
+- Error shape is always `{ error: '<snake_case_code>', error_description: '<中文说明>' }`. Status codes: 400 validation, 401 `invalid_token`, 403 `forbidden` / `login_method_disabled` / `account_disabled`, 404 `not_found`, 409 conflict (`lockout_risk`, duplicates), 413, 429, 500 `internal`, 502/503/504 upstream.
+- Validation helpers return a Chinese message string or `null` (see `validateAccount` in `src/routes/auth.js`). Reuse them instead of duplicating rules.
+- List endpoints return `{ items, total }`.
+
+## Data access
+
+- Mutate through `db.js` functions; call `scheduleSave()` after mutations. Never `fs.writeFile` the DB from route code.
+- Migrations are additive and idempotent inside `db.load()` (fill missing keys/fields). Never remove or rename existing fields — the Flutter / HarmonyOS clients read them.
+
+## Security rules
+
+- Never return or log `passwordHash`, tokens, OIDC client secrets, LLM keys, Huawei IDs. Use `publicUser()` / dedicated sanitizers for every response containing a user or settings.
+- Compare secrets with `crypto.timingSafeEqual` (length-checked).
+- Redirect targets must come from a fixed allowlist (`/`, `/admin`). No open redirects.
+- Static file paths must be resolved and checked to stay inside `WEB_DIR`.
+- Audit events (`db.events`) must not contain secrets.
+
+## Comments & language
+
+- Short Chinese comments explaining *why*, matching existing files. User-facing messages in Chinese.
+
+## Testing
+
+- `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
+- Integration tests spawn the real server (`spawn(process.execPath, ['src/server.js'], { env: { PORT, DATA_DIR } })`) on a random port with a temp `DATA_DIR`, wait for the `listening` log line, then use global `fetch`. Kill the child in `after()`.
+- External services (OIDC IdP, LLM, Huawei, OAuth2 gateway) are mocked with local `http.createServer` instances on port 0 — never hit the internet in tests.
+
+## Git
+
+- Conventional Commits (`feat(admin): …`, `fix(auth): …`, `test(oidc): …`, `ci: …`, `build(docker): …`, `docs: …`, `chore: …`). Subject in English or Chinese, imperative, ≤ 72 chars.
+- **No attribution trailers** of any kind (`Co-Authored-By`, `Signed-off-by`, "Generated with …").
+- Commit after every verified change. See `AGENTS.md` → 项目规则.

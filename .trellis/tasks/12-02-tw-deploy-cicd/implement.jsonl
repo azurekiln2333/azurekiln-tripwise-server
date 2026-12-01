@@ -1,0 +1,3 @@
+{"file":".trellis/tasks/12-02-tripwise-web-platform/design.md","reason":"父任务跨子任务契约（数据模型、API、登录方式、SSO、前端、部署、CI、分支策略）"}
+{"file":".trellis/spec/backend/index.md","reason":"后端约定：零依赖 CommonJS、路由与错误格式、db.json 存取、测试方式"}
+{"file":".trellis/spec/guides/index.md","reason":"通用思考指南索引"}

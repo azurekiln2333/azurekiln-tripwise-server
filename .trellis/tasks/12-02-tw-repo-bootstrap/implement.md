@@ -1,0 +1,31 @@
+# C1 执行清单（codex）
+
+- [ ] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-repo-bootstrap`
+- [ ] 1. `node scripts/smoke.js` 通过 → `git add .env.example README.md scripts/smoke.js src/config.js src/server.js src/routes/ai.js` → `git commit -m "feat(ai): add llm-backed chat and itinerary endpoints"`
+- [ ] 2. 追加 `.gitignore` / `.gitattributes`（design §1#2、§2）→ `git status` 确认 `history.json`、`.qfli/`、`demo/`、`588c64fc-*/` 不再出现 → 提交
+- [ ] 3. 复制参考 demo 到 `web/`（排除隐藏目录与 `*.artifact.json`）→ `diff -r` 对比原件 → `node --check web/assets/*.js` → 提交
+- [ ] 4. 实现 `src/static.js`，改 `server.js` / `config.js` / `.env.example`（design §3、§4）→ 用 `curl -i` 手测 → 提交
+- [ ] 5. 测试 helper + 测试 + `package.json` + `.node-version` + `scripts/ci-backend.sh` → `npm test` 绿 → 提交
+- [ ] 6. `.github/workflows/ci.yml` → 提交
+- [ ] 7. 核对 spec 与实现一致（`.trellis/spec/backend/index.md` 的测试/目录描述），必要时修正并提交；归档 `00-bootstrap-guidelines`（`python ./.trellis/scripts/task.py archive 00-bootstrap-guidelines`，以脚本 `--help` 为准）
+- [ ] 8. `git branch -m master main` → `gh repo create ... --private --source . --remote origin --push` → `gh run watch` → 绿
+- [ ] 9. 全量提交检查：`git log --format='%h %s'` 全为 Conventional Commits；`git log --format=%B | grep -iE "co-authored-by|signed-off-by|generated with"` 无输出
+- [ ] 10. `task.py finish` → `task.py archive 12-02-tw-repo-bootstrap` → 提交 `chore(trellis): archive repo bootstrap task` → push → CI 绿
+- [ ] 11. 回到父任务 implement.md §4 的阶段 B（准备 pi、派发 C2/C3/C4/C6）
+
+## 验证命令
+
+```bash
+npm test
+curl -si localhost:8787/ | head -20
+curl -si localhost:8787/admin/ | head -5                                    # 301
+curl -si localhost:8787/assets/style.css | grep -i etag
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8787/.env                # 404
+curl -s -o /dev/null -w "%{http_code}\n" "localhost:8787/%2e%2e/package.json"  # 404
+curl -s localhost:8787/api/nope                                             # JSON 404
+gh run list --branch main --limit 3
+```
+
+## 回滚点
+
+- 步骤 1–7 每步一个提交，可 `git revert` 单步回退；步骤 8 之前没有远端，任何问题都可以本地修正。
