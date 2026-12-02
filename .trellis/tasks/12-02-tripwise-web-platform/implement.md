@@ -5,12 +5,20 @@
 
 ## 0. 开工自检（每个新 codex 会话都要做）
 
-- [ ] 确认模型：读取 `~/.codex/config.toml`（只看 `model`、`model_reasoning_effort` 两行，不要输出其他内容），并核对会话头 / `/status`。要求 `model = "gpt-6-astra"` 且 `model_reasoning_effort` 为 `ultra` 或 `xhigh`。不满足 → 停下，在 herdr 里告诉用户需要切换（不得自行改用其他模型继续干活）。
-- [ ] 读 `AGENTS.md` 的“项目规则”段、本父任务 `prd.md` / `design.md` / 本文件。
-- [ ] `git status`、`git branch -a`、`git worktree list`、`gh auth status`、（仓库已创建后）`gh run list --limit 10`，确定当前进度点。
-- [ ] `herdr agent list` 过滤 `workspace_id == "w7N"`，确认 pi 面板 `w7N:p2 / p4 / p5 / p6` 的状态。
+- [x] 确认模型：读取 `~/.codex/config.toml`（只看 `model`、`model_reasoning_effort` 两行，不要输出其他内容），并核对会话头 / `/status`。要求 `model = "gpt-6-astra"` 且 `model_reasoning_effort` 为 `ultra` 或 `xhigh`。不满足 → 停下，在 herdr 里告诉用户需要切换（不得自行改用其他模型继续干活）。
+- [x] 读 `AGENTS.md` 的“项目规则”段、本父任务 `prd.md` / `design.md` / 本文件。
+- [x] `git status`、`git branch -a`、`git worktree list`、`gh auth status`、（仓库已创建后）`gh run list --limit 10`，确定当前进度点。
+- [x] `herdr agent list` 过滤 `workspace_id == "w7N"`，确认 pi 面板 `w7N:p2 / p4 / p5 / p6` 的状态。
 
 ## 1. pi 子 agent 准备（一次性，每次重开 pi 会话时也执行）
+
+### 2026-12-02 主会话自检记录
+
+- 配置文件 `model=gpt-6-astra`、`model_reasoning_effort=xhigh`，`herdr agent read w7N:p3` 页脚同样为 `gpt-6-astra xhigh`。
+- 已读取 AGENTS.md 项目规则与父任务三份规划；起点 `master@76e8744`，无远端；四个目标 Pi 面板存在且空闲。
+- `gh auth status`：已登录 `azurekiln2333`；C1 已通过 `task.py start` 激活。
+- C1 首次冒烟被本机 `ENOBUFS` 阻塞：独立 TCP 动态端口监听也失败。系统有 14,986 个 CloseWait、15,086 个 Bound；Weixin PID 54540 占 29,998 个连接。已请求用户批准关闭该进程，等待答复；尚未提交 WIP。
+- C1 按专项引导顺序在首次远端创建前完成分步提交；后续代码分支同时开 PR，分支与 PR CI 全绿后按本文件审查门合并。
 
 - 模型：所有 pi 必须运行在 `newapi/gpt-6.1-sol`（pi 的 `~/.pi/agent/models.json` 中 provider=`newapi` 已有该模型；当前它们跑在 `deepseek-v4.1-flash`，**必须切换**）。
   - 推荐做法（同时满足“新会话”与“正确 cwd”）：对目标面板 `herdr agent send-keys <pane> ctrl+c`（必要时两次）退出 pi → 在该面板 shell 里 `cd` 到该 pi 的 worktree → 启动 `pi --model newapi/gpt-6.1-sol`（思考等级沿用 settings 的 `max`；也可写成 `newapi/gpt-6.1-sol:xhigh`）。具体 herdr 子命令以 `herdr --help` / `herdr agent --help` / `herdr pane --help` 为准（如 `herdr agent start <name> --kind pi --pane <id> -- --model newapi/gpt-6.1-sol`）。
@@ -83,3 +91,5 @@
 - [ ] `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（本机需 `gh auth token | docker login ghcr.io -u azurekiln2333 --password-stdin`；若本机无 docker，则用 `gh api /user/packages/container/azurekiln-tripwise-server/versions` 确认 `latest` 存在）。
 - [ ] 父任务与全部子任务 `task.py archive`；journal 记录完成情况。
 - [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（GHCR 可见性、IdP 注册回调）。
+
+- 2026-12-02：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库已确认为 private。
