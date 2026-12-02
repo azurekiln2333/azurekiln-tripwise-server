@@ -4,9 +4,12 @@ const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../auth');
 const passwords = require('../passwords');
+const config = require('../config');
+const settings = require('../settings');
+const oauth2 = require('../oauth2');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
 const { parseTripBody } = require('./trips');
-const { toAdminUser, toAdminTrip, toOwner, tripStatus } = require('../admin-shape');
+const { toAdminUser, toAdminTrip, toOwner, tripStatus, sanitizedSso } = require('../admin-shape');
 
 function fail(ctx, status, error, message) {
   return ctx.json(status, { error, error_description: message });
@@ -106,15 +109,16 @@ function deleteUser(ctx) {
 function listTrips(ctx) {
   const { q, userId, status } = ctx.query;
   if (status && !['upcoming', 'ongoing', 'past'].includes(status)) return invalid(ctx, '行程状态无效');
+  const ids = userId ? db.ownerIds(userId) : null;
   const trips = db.listAllTrips().filter((trip) => matches(q, trip.title, trip.destination) &&
-    (!userId || trip.userId === userId) && (!status || tripStatus(trip) === status));
-  return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserById(trip.userId))));
+    (!ids || ids.includes(trip.userId)) && (!status || tripStatus(trip) === status));
+  return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserByOwnerId(trip.userId))));
 }
 
 function getTrip(ctx) {
   const trip = db.findTrip(ctx.params.id);
   if (!trip) return missing(ctx, '行程不存在');
-  return ctx.json(200, { trip: { ...trip, owner: toOwner(db.findUserById(trip.userId)) } });
+  return ctx.json(200, { trip: { ...trip, owner: toOwner(db.findUserByOwnerId(trip.userId)) } });
 }
 
 function updateTrip(ctx) {
@@ -222,8 +226,79 @@ function deleteDestination(ctx) {
   return ctx.json(200, { deleted: true });
 }
 
+function overview(ctx) {
+  const users = db.listUsers();
+  const trips = db.listAllTrips();
+  const destinations = db.listDestinations({ includeDrafts: true });
+  const statuses = { upcoming: 0, ongoing: 0, past: 0 };
+  const distribution = new Map();
+  for (const trip of trips) {
+    statuses[tripStatus(trip)] += 1;
+    distribution.set(trip.destination, (distribution.get(trip.destination) || 0) + 1);
+  }
+  const sso = settings.getSsoStatus();
+  const disabled = users.filter((user) => user.disabled).length;
+  const published = destinations.filter((item) => item.published !== false).length;
+  ctx.json(200, {
+    counts: {
+      users: users.length, activeUsers: users.length - disabled, disabledUsers: disabled,
+      admins: users.filter(auth.isAdmin).length, trips: trips.length,
+      upcomingTrips: statuses.upcoming, ongoingTrips: statuses.ongoing, pastTrips: statuses.past,
+      destinations: destinations.length, publishedDestinations: published, draftDestinations: destinations.length - published,
+    },
+    recentTrips: [...trips].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+      .slice(0, 5).map((trip) => toAdminTrip(trip, db.findUserByOwnerId(trip.userId))),
+    destinationDistribution: [...distribution].map(([destination, count]) => ({ destination, count }))
+      .sort((a, b) => b.count - a.count || a.destination.localeCompare(b.destination)),
+    events: db.listEvents({ limit: 8 }),
+    attention: { ssoEnabled: sso.enabled, ssoConfigured: sso.configured, passwordLogin: settings.getLoginMethods().password },
+  });
+}
+
+function callbackUrlFor(req, sso) {
+  if (sso.callbackUrl) return sso.callbackUrl;
+  if (config.publicUrl) return config.publicUrl.replace(/\/+$/, '') + '/api/auth/oidc/callback';
+  const forwarded = config.trustProxy && req.headers['x-forwarded-proto'];
+  const protocol = forwarded ? String(forwarded).split(',')[0].trim() : (req.socket.encrypted ? 'https' : 'http');
+  const host = config.trustProxy && req.headers['x-forwarded-host'] || req.headers.host;
+  return `${protocol}://${String(host || 'localhost').split(',')[0].trim()}/api/auth/oidc/callback`;
+}
+
+function getSettings(ctx) {
+  const stored = db.load().settings.sso;
+  let baseUrlHost = null;
+  try { baseUrlHost = new URL(config.llm.baseUrl).host; } catch (_) { /* 无效地址不回显原值 */ }
+  ctx.json(200, {
+    loginMethods: settings.getLoginMethods(), effectiveMethods: settings.getEffectiveMethods(),
+    sso: sanitizedSso(stored, settings.getSsoStatus().configured), callbackUrl: callbackUrlFor(ctx.req, stored),
+    ai: { configured: Boolean(config.llm.apiKey && config.llm.model), model: config.llm.model || null, baseUrlHost },
+    huaweiConfigured: Boolean(config.huawei.clientId && config.huawei.clientSecret),
+    authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local',
+  });
+}
+
+function updateLoginMethods(ctx) {
+  try { return ctx.json(200, settings.updateLoginMethods(ctx.body, ctx.auth.user)); }
+  catch (error) {
+    if (!error.status || !error.code) throw error;
+    return fail(ctx, error.status, error.code, error.message);
+  }
+}
+
+function listEvents(ctx) {
+  const limit = ctx.query.limit === undefined ? 50 : Number(ctx.query.limit);
+  const before = ctx.query.before;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return invalid(ctx, 'limit 需为 1–1000 的整数');
+  if (before && Number.isNaN(Date.parse(before))) return invalid(ctx, 'before 需为有效的 ISO 时间');
+  ctx.json(200, { items: db.listEvents({ limit, before: before ? new Date(before).toISOString() : undefined }) });
+}
+
 function registerRoutes(router) {
   const guard = auth.requireAdmin;
+  router.get('/api/admin/overview', guard(overview));
+  router.get('/api/admin/settings', guard(getSettings));
+  router.put('/api/admin/settings/login-methods', guard(updateLoginMethods));
+  router.get('/api/admin/events', guard(listEvents));
   router.get('/api/admin/users', guard(listUsers));
   router.post('/api/admin/users', guard(createUser));
   router.put('/api/admin/users/:id', guard(updateUser));

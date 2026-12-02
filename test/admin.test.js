@@ -112,3 +112,35 @@ test('admin destination CRUD supports drafts, publication and favorite cleanup',
   assert.equal((await api('DELETE', '/api/admin/destinations/' + id, undefined, token)).status, 200);
   assert.deepEqual((await api('GET', '/api/favorites', undefined, user.access_token)).data.ids, []);
 });
+
+test('admin overview, settings and audit endpoints expose live sanitized data', async (t) => {
+  const { api, admin, user } = await setup(t);
+  const token = admin.access_token;
+  assert.equal((await api('GET', '/api/admin/overview')).status, 401);
+  const created = await api('POST', '/api/trips', {
+    title: '概览行程', destination: '京都', startDate: '2030-01-02', endDate: '2030-01-04',
+  }, user.access_token);
+  assert.equal(created.status, 201);
+  const overview = await api('GET', '/api/admin/overview', undefined, token);
+  assert.equal(overview.status, 200);
+  assert.equal(overview.data.counts.users, 2);
+  assert.equal(overview.data.counts.admins, 1);
+  assert.equal(overview.data.counts.trips, 1);
+  assert.equal(overview.data.recentTrips[0].title, '概览行程');
+  assert.deepEqual(overview.data.destinationDistribution, [{ destination: '京都', count: 1 }]);
+  const settings = await api('GET', '/api/admin/settings', undefined, token);
+  assert.equal(settings.status, 200);
+  assert.equal(settings.data.authMode, 'local');
+  assert.equal(settings.data.effectiveMethods.huawei, false);
+  assert.equal(settings.data.sso.clientSecret, undefined);
+  const changed = await api('PUT', '/api/admin/settings/login-methods', {
+    password: true, register: false, huawei: false,
+  }, token);
+  assert.equal(changed.status, 200);
+  assert.equal(changed.data.loginMethods.register, false);
+  const events = await api('GET', '/api/admin/events?limit=10', undefined, token);
+  assert.equal(events.status, 200);
+  assert.equal(events.data.items[0].action, 'settings.login_methods');
+  const updated = await api('GET', '/api/admin/overview', undefined, token);
+  assert.equal(updated.data.events[0].action, 'settings.login_methods');
+});
