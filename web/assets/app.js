@@ -616,7 +616,7 @@
       + '<button type="button" class="icon-btn" data-act="reconnect" aria-label="重新检测连接">' + ic('refresh') + '</button></div>'
       + '<button type="button" class="menu-item" data-act="account">' + ic('key') + '<span>账号与登录状态</span></button>'
       + '<button type="button" class="menu-item" data-act="open-chat">' + ic('chat') + '<span>旅行问答</span></button>'
-      + '<a class="menu-item" href="admin.html">' + ic('monitor') + '<span>管理后台</span></a>'
+      + (u.role === 'admin' ? '<a class="menu-item" href="/admin">' + ic('monitor') + '<span>管理后台</span></a>' : '')
       + '<div class="menu-sep"></div>'
       + '<div class="menu-label">外观</div>'
       + '<div class="seg" role="group" aria-label="主题">' + themeBtn('system', '跟随系统', 'monitor') + themeBtn('light', '浅色', 'sun') + themeBtn('dark', '深色', 'moon') + '</div>'
@@ -1610,14 +1610,15 @@
       const it = res[1];
       S.user = u;
       renderChrome();
-      const src = { local: '账号密码', gateway: 'OAuth2 网关', huawei: '华为账号' };
+      const src = { local: '账号密码', gateway: 'OAuth2 网关', huawei: '华为账号', sso: 'SSO 单点登录' };
       const mins = it.active && it.exp ? Math.max(0, Math.round((it.exp * 1000 - Date.now()) / 60000)) : null;
       const body = $('#acct-body');
       if (!body) return;
       body.innerHTML = '<div class="od-row" style="--od-gap:14px"><span class="avatar avatar-lg">' + esc(initial(u.nickname)) + '</span><div class="od-fill"><b>' + esc(u.nickname) + '</b><span class="muted small" style="display:block">' + esc(u.account) + '</span></div></div>'
         + '<dl class="kv"><dt>登录方式</dt><dd>' + esc(src[u.source] || u.source) + '</dd>'
+        + '<dt>角色</dt><dd>' + (u.role === 'admin' ? '管理员' : '普通用户') + '</dd>'
         + '<dt>用户 ID</dt><dd class="mono small">' + esc(u.id) + '</dd>'
-        + '<dt>数据来源</dt><dd>' + (S.conn.mode === 'remote' ? '本地服务 ' + esc(S.conn.base) : '演示数据(本浏览器)') + '</dd>'
+        + '<dt>数据来源</dt><dd>' + (S.conn.mode === 'remote' ? '服务端 ' + esc(S.conn.base) : '离线演示（本浏览器）') + '</dd>'
         + '<dt>认证模式</dt><dd>' + (S.conn.authMode === 'gateway' ? 'OAuth2 网关' : '本地 JWT') + '</dd>'
         + '<dt>访问令牌</dt><dd>' + (it.active ? '<span class="badge badge-ok">有效</span>' + (mins != null ? ' <span class="muted small">约 ' + mins + ' 分钟后过期,到期会自动续期</span>' : '') : '<span class="badge badge-warn">已失效</span>') + '</dd></dl>';
     } catch (e) {

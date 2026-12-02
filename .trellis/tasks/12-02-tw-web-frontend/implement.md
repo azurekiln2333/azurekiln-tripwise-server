@@ -7,7 +7,7 @@
 - [x] 2. `feat(web): default to same-origin api and stop silent demo fallback`：api.js 连接状态机（design §1）+ 用例 1–4
 - [x] 3. `feat(web): add auth config and sso return handling`：api.js design §2 §3 + 用例 5–7
 - [x] 4. `feat(web): render login methods from server config`：app.js 登录页、连接卡片、文案、删除 `openSso`
-- [ ] 5. `feat(web): show admin entry and sso account details`：菜单入口、账号信息、`account_disabled`
+- [x] 5. `feat(web): show admin entry and sso account details`：菜单入口、账号信息、`account_disabled`
 - [ ] 6. `fix(web): use deployed origin for share links`：share.js / share.html
 - [ ] 7. `docs(web): document web connection and sso return flow`：`docs/web.md`
 - [ ] 8. 自检：`npm test`；`for f in web/assets/*.js; do node --check "$f"; done`；`git grep -nE "box-shadow:\s*[^n]|border-radius:\s*(1[3-9]|[2-9][0-9])px" -- web/assets/style.css web/assets/share.css` 无新增；`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空

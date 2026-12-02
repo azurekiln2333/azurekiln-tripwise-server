@@ -64,3 +64,12 @@ test('demo credentials and address overrides only appear in the intended modes',
   S.connOpen = true;
   assert.match(connCardHTML(), /id="api-base"/);
 });
+
+test('only administrators see the same-origin admin entry', () => {
+  const { S, menuHTML } = views();
+  S.user = { nickname: '旅人', account: 'user@example.com', role: 'user' };
+  assert.doesNotMatch(menuHTML(), /管理后台/);
+  S.user.role = 'admin';
+  assert.match(menuHTML(), /href="\/admin"/);
+  assert.match(menuHTML(), /管理后台/);
+});
