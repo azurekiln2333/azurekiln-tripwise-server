@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   test:
@@ -19,3 +19,148 @@ jobs:
         with:
           node-version-file: .node-version
       - run: bash scripts/ci-backend.sh
+
+  docker-smoke:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and verify the runtime image
+        run: bash scripts/ci-docker-smoke.sh
+
+  image:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: docker-smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Resolve image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch,enable={{is_default_branch}}
+            type=sha,format=short,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: latest=false
+      - name: Resolve application version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="main-${GITHUB_SHA::7}"
+          fi
+          echo "app_version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and push multi-architecture image
+        id: publish
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Verify published image without changing visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_private=$(gh api "/repos/$GITHUB_REPOSITORY" --jq '.private')
+          [[ "$repo_private" == true ]] || { echo 'Repository must remain private' >&2; exit 1; }
+          package_name="${GITHUB_REPOSITORY#*/}"
+          package_api="/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package_name}"
+          visibility=$(gh api "$package_api" --jq '.visibility')
+          if [[ "$visibility" != private ]]; then
+            echo "Expected GHCR package visibility=private, got: $visibility" >&2
+            exit 1
+          fi
+
+          [[ "$IMAGE_DIGEST" == sha256:* ]] || { echo 'Published image digest is missing' >&2; exit 1; }
+          published_tags=$(gh api --paginate "$package_api/versions" \
+            --jq ".[] | select(.name == \"$IMAGE_DIGEST\") | .metadata.container.tags[]?")
+          mapfile -t image_refs <<< "$EXPECTED_IMAGE_TAGS"
+          if ((${#image_refs[@]} == 0)) || [[ -z "${image_refs[0]}" ]]; then
+            echo 'Image metadata did not produce any tags' >&2
+            exit 1
+          fi
+          tag_names=()
+          for image_ref in "${image_refs[@]}"; do
+            tag=${image_ref##*:}
+            if ! grep -Fxq "$tag" <<< "$published_tags"; then
+              echo "Published GHCR tag missing from package metadata: $tag" >&2
+              exit 1
+            fi
+            tag_names+=("$tag")
+          done
+
+          published_image="$IMAGE@$IMAGE_DIGEST"
+          platforms=$(docker buildx imagetools inspect "$published_image")
+          grep -Fq 'linux/amd64' <<< "$platforms"
+          grep -Fq 'linux/arm64' <<< "$platforms"
+          docker pull "$published_image"
+          docker run --rm --network none --entrypoint node "$published_image" -e '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "package.json", "scripts", "src", "web"]);
+            const scripts = fs.readdirSync("/app/scripts");
+            assert(scripts.includes("ci-backend.sh"));
+            assert(scripts.every(name => ["ci-backend.sh", "grant-admin.js"].includes(name)));
+          '
+          {
+            echo '### GHCR publication verification'
+            echo "- Image: ${IMAGE}"
+            echo "- Digest: ${IMAGE_DIGEST}"
+            echo '- Repository and package visibility: private (workflow token, read-only checks)'
+            echo "- Published tags on this digest: ${tag_names[*]}"
+            echo '- Platforms: linux/amd64, linux/arm64'
+            echo '- Published /app payload: allowlist passed; no runtime data or project secrets'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; skipping creation."
+            exit 0
+          fi
+          release_flags=(--verify-tag --generate-notes)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_flags+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" "${release_flags[@]}" --repo "$GH_REPO"

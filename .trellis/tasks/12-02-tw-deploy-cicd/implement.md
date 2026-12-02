@@ -2,11 +2,11 @@
 
 工作目录：`../tripwise-wt/tw-deploy-cicd`（分支 `feat/tw-deploy-cicd`，基于 C1 合并后的 `main`）。每步提交（Conventional Commits，无署名）并 `git push`。
 
-- [ ] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-deploy-cicd`；读 AGENTS.md 项目规则、父 prd/design §9 §10 §11、本任务 prd/design、design 列出的 cnb2api-panel 参考文件
-- [ ] 1. `build(docker): add runtime image with privilege-dropping entrypoint`：`Dockerfile`、`docker-entrypoint.sh`（可执行位）、`.dockerignore`、`.gitattributes`
-- [ ] 2. `build(compose): add pull and build compose files with watchtower`：两份 compose
-- [ ] 3. `ci: add docker smoke test job`：`scripts/ci-docker-smoke.sh` + `ci.yml` 的 `docker-smoke`
-- [ ] 4. `ci: publish multi-arch images to ghcr and releases on tags`：`image`、`release` 作业、`concurrency`
+- [x] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-deploy-cicd`；读 AGENTS.md 项目规则、父 prd/design §9 §10 §11、本任务 prd/design、design 列出的 cnb2api-panel 参考文件
+- [x] 1. `build(docker): add runtime image with privilege-dropping entrypoint`：`Dockerfile`、`docker-entrypoint.sh`（可执行位）、`.dockerignore`、`.gitattributes`（已有 LF 规则，无需修改；本地 shell 语法与 npm test 9/9 + smoke 120/120；容器验证待步骤 3 CI）
+- [x] 2. `build(compose): add pull and build compose files with watchtower`：两份 compose（静态复核与 npm test 9/9 + smoke 120/120；Compose config 实测待步骤 3 CI）
+- [x] 3. `ci(docker): add container smoke and publication checks`：`scripts/ci-docker-smoke.sh` + `ci.yml` 的 `docker-smoke`（合法测试邮箱、真实 API 落盘、PID 1 UID/目录属主、镜像白名单与两份 Compose；静态检查通过，容器验证待 CI）
+- [x] 4. `ci(docker): add container smoke and publication checks`：`image`、`release` 作业、`concurrency`（自动 latest 禁用；Release 显式仓库；发布后 workflow token 只读检查私有性、digest/tag/双架构/包体并写 summary，实测待 main/tag）
 - [ ] 5. `docs(deploy): add nginx example and deployment guide`：`nginx.conf`、`docs/deploy.md`、`.env.example` 段落
 - [ ] 6. 推送分支，`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
 - [ ] 7. 回报 `DONE tw-deploy-cicd: <commits> | tests: pass | ci: <url> | notes: 合并到 main 后需确认 image 作业与 GHCR 标签`
@@ -22,6 +22,15 @@ gh run list --branch feat/tw-deploy-cicd --limit 3
 gh run view <id> --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'
 git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generated with" && echo BAD || echo OK
 ```
+
+## 会话接续记录
+
+- 2026-12-02：上个会话 `UND_ERR_SOCKET`，按父 §3 轮换至新会话（tw-pi-4；newapi/gpt-6.1-sol；max）。复核 `git log main..HEAD` 为空，8 项未提交改动保留；从步骤 1 开始自查、测试、分步提交并推送。
+- 新会话已激活任务；`TRELLIS_CONTEXT_ID` 使用当前 `PI_SESSION_ID`。本机无 Docker，容器构建、setpriv、Compose 与数据权限由 Actions 实测，不以静态检查替代容器验收。
+- 白名单暂保留 `scripts/ci-backend.sh` 以确保 C2 合并前 `COPY scripts/` 非空；不创建占位 grant-admin.js。C2 提供真实脚本后会自动纳入镜像。
+- 发布后 image 作业须用 workflow token 断言仓库/包 private、预期标签及双架构，并写入非敏感 summary。管理员救援文档必须先 stop，再 run --rm --no-deps，最后 up -d。
+
+- 2026-12-02 再次接续：上一会话 `UND_ERR_SOCKET` 后轮换至 session `01a23529-a195-7689-9dd3-e3a0cfcb1bcc`；模型环境为 `newapi/gpt-6.1-sol` / `max`。cwd/分支均正确；Git 顶层路径为临时目录下同一独占 worktree 的真实路径，非主工作树。保留 6 项在制改动；`main..HEAD` 已有 `68511cc`、`a79d450`，从步骤 3 继续。已存在 PR #4，不重复创建。
 
 ## 回滚点
 
