@@ -2,3 +2,10 @@ node_modules/
 data/
 *.log
 .env
+
+# 本地编辑器/工具状态
+history.json
+.qfli/
+# 参考导出原件与早期草稿（已导入 web/）
+/588c64fc-*/
+/demo/
