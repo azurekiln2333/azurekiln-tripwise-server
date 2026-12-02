@@ -13,8 +13,11 @@ const oauth2 = require('./oauth2');
  */
 
 function issueLocalTokens(user) {
-  const now = Math.floor(Date.now() / 1000);
-  const base = { iss: config.jwtIssuer, sub: user.id, account: user.account };
+  const now = Math.max(Date.now(), Date.parse(user.tokensValidAfter) || 0) / 1000;
+  const base = {
+    iss: config.jwtIssuer, sub: user.id, account: user.account,
+    session: user.tokensValidAfter || null,
+  };
   const jti = crypto.randomUUID();
   const accessToken = jwt.sign({
     ...base,
@@ -39,7 +42,7 @@ function issueLocalTokens(user) {
 }
 
 function publicUser(user) {
-  return { id: user.id, account: user.account, nickname: user.nickname, source: user.source };
+  return { id: user.id, account: user.account, nickname: user.nickname, source: user.source, role: user.role || 'user' };
 }
 
 /** Bearer 令牌校验,成功返回统一形如 {sub, account, nickname, source} 的身份。 */
@@ -49,27 +52,57 @@ async function authenticate(request) {
   if (!match) return null;
   const token = match[1].trim();
 
+  const local = jwt.verify(token, config.jwtSecret, config.jwtIssuer);
+  if (local) {
+    if (local.typ !== 'access' || (local.jti && db.isRevoked(local.jti))) return null;
+    const user = db.findUserById(local.sub);
+    if (!user || user.disabled || !tokenIsCurrent(local, user)) return null;
+    return { sub: user.id, account: user.account, nickname: user.nickname, source: user.source, role: user.role, user };
+  }
+
   if (oauth2.gatewayEnabled()) {
     const payload = await oauth2.introspect(token);
     if (!payload) return null;
-    const user = db.findUserByAccount(payload.username || payload.sub) ||
-      db.findUserById(payload.sub);
+    const user = gatewayUser(payload);
+    if (user && (user.disabled || !tokenIsCurrent(payload, user, false))) return null;
     return {
-      sub: payload.sub,
+      sub: user ? user.id : payload.sub,
       account: user ? user.account : (payload.username || payload.sub),
       nickname: user ? user.nickname : (payload.nickname || payload.username || '用户'),
       source: 'gateway',
+      role: user ? user.role : 'user',
       user,
     };
   }
 
-  const payload = jwt.verify(token, config.jwtSecret, config.jwtIssuer);
-  if (!payload || payload.typ !== 'access') return null;
-  if (payload.jti && db.isRevoked(payload.jti)) return null;
-  const user = db.findUserById(payload.sub);
-  if (!user) return null;
-  return { sub: user.id, account: user.account, nickname: user.nickname, source: 'local', user };
+  return null;
 }
+
+function gatewayUser(payload) {
+  return db.findUserByAccount(payload.username || payload.sub) || db.findUserById(payload.sub) ||
+    db.listUsers().find((user) => user.gatewaySub === payload.sub) || null;
+}
+
+function tokenIsCurrent(payload, user, local = true) {
+  if (!user.tokensValidAfter) return true;
+  const cutoff = Date.parse(user.tokensValidAfter);
+  // 会话标记补足 JWT 秒级 iat 的精度，重置同毫秒内也不能复用旧令牌。
+  if (local && payload.session !== user.tokensValidAfter) return false;
+  return typeof payload.iat === 'number' && payload.iat * 1000 >= cutoff;
+}
+
+function invalidateSessions(user) {
+  user.tokensValidAfter = new Date(Math.max(Date.now(), (Date.parse(user.tokensValidAfter) || 0) + 1)).toISOString();
+  db.saveUser(user);
+}
+
+function recordLogin(user) {
+  if (config.adminAccounts.includes(user.account)) user.role = 'admin';
+  user.lastLoginAt = new Date().toISOString();
+  db.saveUser(user);
+}
+
+function isAdmin(user) { return !!user && !user.disabled && user.role === 'admin'; }
 
 /** 路由中间件:未认证返回 401,通过后挂 ctx.auth。 */
 function requireAuth(handler) {
@@ -84,4 +117,16 @@ function requireAuth(handler) {
   };
 }
 
-module.exports = { issueLocalTokens, publicUser, authenticate, requireAuth };
+function requireAdmin(handler) {
+  return requireAuth(async (ctx) => {
+    if (!isAdmin(ctx.auth.user)) {
+      return ctx.json(403, { error: 'forbidden', error_description: '需要管理员权限' });
+    }
+    return handler(ctx);
+  });
+}
+
+module.exports = {
+  issueLocalTokens, publicUser, authenticate, requireAuth, requireAdmin, isAdmin,
+  tokenIsCurrent, invalidateSessions, recordLogin, gatewayUser,
+};

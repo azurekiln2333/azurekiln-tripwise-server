@@ -25,6 +25,8 @@ function register(ctx) {
     validatePassword(password);
   if (invalid) return ctx.json(400, { error: 'invalid_request', error_description: invalid });
   const accountKey = String(account).trim().toLowerCase();
+  const existing = db.findUserByAccount(accountKey);
+  if (existing && existing.disabled) return accountDisabled(ctx);
 
   // 网关注册端点已配置时,凭据交给网关管理。
   if (config.oauth2.registerUrl) {
@@ -41,6 +43,8 @@ function register(ctx) {
           });
         }
         user.gatewaySub = gatewaySub;
+        if (config.adminAccounts.includes(user.account)) user.role = 'admin';
+        db.saveUser(user);
         ctx.json(201, { user: auth.publicUser(user), gateway: true });
       } catch (err) {
         ctx.json(err.status || 502, {
@@ -68,6 +72,8 @@ function login(ctx) {
   const invalid = validateAccount(account) || validatePassword(password);
   if (invalid) return ctx.json(400, { error: 'invalid_request', error_description: invalid });
   const accountKey = String(account).trim().toLowerCase();
+  const existing = db.findUserByAccount(accountKey);
+  if (existing && existing.disabled) return accountDisabled(ctx);
 
   if (oauth2.gatewayEnabled()) {
     return (async () => {
@@ -78,6 +84,8 @@ function login(ctx) {
         if (!user) {
           user = db.createUser({ account: accountKey, nickname: accountKey, source: 'gateway' });
         }
+        if (user.disabled) return accountDisabled(ctx);
+        auth.recordLogin(user);
         ctx.json(200, { ...tokens, user: auth.publicUser(user) });
       } catch (err) {
         ctx.json(err.status || 502, {
@@ -92,7 +100,12 @@ function login(ctx) {
   if (!user || !user.passwordHash || !passwords.verifyPassword(password, user.passwordHash)) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
   }
+  auth.recordLogin(user);
   ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
+}
+
+function accountDisabled(ctx) {
+  return ctx.json(403, { error: 'account_disabled', error_description: '账号已停用，请联系管理员' });
 }
 
 async function huaweiLogin(ctx) {
@@ -122,6 +135,8 @@ async function huaweiLogin(ctx) {
         huaweiOpenId: identity.openId,
       });
     }
+    if (user.disabled) return accountDisabled(ctx);
+    auth.recordLogin(user);
     ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
   } catch (err) {
     ctx.json(err.status || 502, {
@@ -136,16 +151,23 @@ function refresh(ctx) {
   if (!refreshToken) {
     return ctx.json(400, { error: 'invalid_request', error_description: '缺少 refresh_token' });
   }
-  if (oauth2.gatewayEnabled()) {
+  const payload = require('../jwt').verify(refreshToken, config.jwtSecret, config.jwtIssuer);
+  if (!payload && oauth2.gatewayEnabled()) {
     return (async () => {
       try {
-        ctx.json(200, await oauth2.gatewayRefreshGrant(refreshToken));
+        const tokens = await oauth2.gatewayRefreshGrant(refreshToken);
+        const identity = await oauth2.introspect(tokens.access_token);
+        const user = identity && auth.gatewayUser(identity);
+        if (user && user.disabled) return accountDisabled(ctx);
+        if (user && !auth.tokenIsCurrent(identity, user, false)) {
+          return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
+        }
+        ctx.json(200, tokens);
       } catch (err) {
         ctx.json(err.status || 502, { error: err.code || 'invalid_grant', error_description: err.message });
       }
     })();
   }
-  const payload = require('../jwt').verify(refreshToken, config.jwtSecret, config.jwtIssuer);
   if (!payload || payload.typ !== 'refresh') {
     return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 无效或已过期' });
   }
@@ -155,6 +177,10 @@ function refresh(ctx) {
   const user = db.findUserById(payload.sub);
   if (!user) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '用户不存在' });
+  }
+  if (user.disabled) return accountDisabled(ctx);
+  if (!auth.tokenIsCurrent(payload, user)) {
+    return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
   }
   db.revokeToken(payload.jti); // 旋转:旧 refresh 作废
   ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
@@ -192,12 +218,17 @@ function introspectRoute(ctx) {
     return ctx.json(400, { error: 'invalid_request', error_description: '缺少 token' });
   }
   return (async () => {
-    if (oauth2.gatewayEnabled()) {
-      const payload = await oauth2.introspect(token);
-      return ctx.json(200, payload || { active: false });
-    }
     const payload = require('../jwt').verify(token, config.jwtSecret, config.jwtIssuer);
-    if (!payload) return ctx.json(200, { active: false });
+    if (!payload && oauth2.gatewayEnabled()) {
+      const identity = await oauth2.introspect(token);
+      const user = identity && auth.gatewayUser(identity);
+      return ctx.json(200, identity && !(user && (user.disabled || !auth.tokenIsCurrent(identity, user, false)))
+        ? identity : { active: false });
+    }
+    const user = payload && db.findUserById(payload.sub);
+    if (!payload || !user || user.disabled || !auth.tokenIsCurrent(payload, user) || db.isRevoked(payload.jti)) {
+      return ctx.json(200, { active: false });
+    }
     ctx.json(200, {
       active: true,
       sub: payload.sub,

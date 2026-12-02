@@ -1,0 +1,99 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const jwt = require('../src/jwt');
+const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+
+async function request(server, method, url, body, token) {
+  const response = await fetch(server.base + url, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+test('admin accounts are promoted at registration and login records a timestamp', async (t) => {
+  const server = await startServer({ ADMIN_ACCOUNTS: 'ADMIN@example.com' });
+  t.after(() => server.stop());
+  const created = await request(server, 'POST', '/api/auth/register', {
+    account: 'admin@example.com', nickname: '管理员', password: '123456',
+  });
+  assert.equal(created.body.user.role, 'admin');
+  const login = await request(server, 'POST', '/api/auth/login', { account: 'admin@example.com', password: '123456' });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'admin');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const data = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
+  assert.ok(data.users[0].lastLoginAt);
+  assert.equal(JSON.stringify(login.body).includes('passwordHash'), false);
+});
+
+test('disabled local users reject access, login and refresh even in gateway mode', async (t) => {
+  const directory = makeTempDir('auth-disabled-');
+  t.after(() => recycleTempDir(directory));
+  const secret = 'test-only-local-signing-secret';
+  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
+    users: [{ id: 'disabled', account: 'disabled@example.com', nickname: '停用', disabled: true }],
+  }));
+  const server = await startServer({ DATA_DIR: directory, JWT_SECRET: secret, OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token' });
+  t.after(() => server.stop());
+  const token = (typ) => jwt.sign({ iss: 'azurekiln-tripwise-server', sub: 'disabled', typ, iat: Date.now() / 1000, exp: Date.now() / 1000 + 60 }, secret);
+  assert.equal((await request(server, 'GET', '/api/me', undefined, token('access'))).status, 401);
+  const refresh = await request(server, 'POST', '/api/auth/refresh', { refresh_token: token('refresh') });
+  assert.equal(refresh.status, 403);
+  assert.equal(refresh.body.error, 'account_disabled');
+  const login = await request(server, 'POST', '/api/auth/login', { account: 'disabled@example.com', password: '123456' });
+  assert.equal(login.status, 403);
+  assert.equal(login.body.error, 'account_disabled');
+});
+
+test('local JWTs precede gateway introspection and same-millisecond resets invalidate only old sessions', (t) => {
+  const directory = makeTempDir('auth-sessions-');
+  t.after(() => recycleTempDir(directory));
+  const script = `
+    (async () => {
+      const assert = require('node:assert/strict');
+      const db = require('./src/db');
+      const auth = require('./src/auth');
+      const jwt = require('./src/jwt');
+      const config = require('./src/config');
+      const oauth2 = require('./src/oauth2');
+      let introspections = 0;
+      oauth2.introspect = async () => { introspections++; return null; };
+      const user = db.createUser({ account: 'admin@example.com', nickname: '管理员', role: 'admin' });
+      Date.now = () => 1796212800123;
+      const old = auth.issueLocalTokens(user);
+      const req = (token) => ({ headers: { authorization: 'Bearer ' + token } });
+      assert.equal((await auth.authenticate(req(old.access_token))).user.id, user.id);
+      auth.invalidateSessions(user);
+      assert.equal(await auth.authenticate(req(old.access_token)), null);
+      assert.equal(auth.tokenIsCurrent(jwt.verify(old.refresh_token, config.jwtSecret, config.jwtIssuer), user), false);
+      const current = auth.issueLocalTokens(user);
+      assert.equal((await auth.authenticate(req(current.access_token))).role, 'admin');
+      auth.invalidateSessions(user);
+      assert.equal(await auth.authenticate(req(current.access_token)), null);
+      assert.ok(await auth.authenticate(req(auth.issueLocalTokens(user).access_token)));
+      assert.equal(introspections, 0);
+      let status;
+      const context = { req: req(auth.issueLocalTokens(user).access_token), json: (s) => { status = s; } };
+      await auth.requireAdmin(() => { status = 200; })(context);
+      assert.equal(status, 200);
+      user.role = 'user';
+      await auth.requireAdmin(() => { status = 200; })(context);
+      assert.equal(status, 403);
+      user.disabled = true;
+      await auth.requireAdmin(() => { status = 200; })(context);
+      assert.equal(status, 401);
+      db.saveNow();
+    })().catch((err) => { console.error(err); process.exitCode = 1; });
+  `;
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, DATA_DIR: directory, ADMIN_ACCOUNTS: '', OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
