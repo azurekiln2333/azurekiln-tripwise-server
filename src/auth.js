@@ -52,9 +52,10 @@ async function authenticate(request) {
   if (!match) return null;
   const token = match[1].trim();
 
-  const local = jwt.verify(token, config.jwtSecret, config.jwtIssuer);
+  const local = jwt.verify(token, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   if (local) {
-    if (local.typ !== 'access' || (local.jti && db.isRevoked(local.jti))) return null;
+    if ((typeof local.exp === 'number' && local.exp <= Math.floor(Date.now() / 1000)) ||
+      local.typ !== 'access' || (local.jti && db.isRevoked(local.jti))) return null;
     const user = db.findUserById(local.sub);
     if (!user || user.disabled || !tokenIsCurrent(local, user)) return null;
     return { sub: user.id, account: user.account, nickname: user.nickname, source: user.source, role: user.role, user };
@@ -66,7 +67,7 @@ async function authenticate(request) {
     const user = gatewayUser(payload);
     if (user && (user.disabled || !tokenIsCurrent(payload, user, false))) return null;
     return {
-      sub: user ? user.id : payload.sub,
+      sub: payload.sub,
       account: user ? user.account : (payload.username || payload.sub),
       nickname: user ? user.nickname : (payload.nickname || payload.username || '用户'),
       source: 'gateway',
@@ -79,8 +80,12 @@ async function authenticate(request) {
 }
 
 function gatewayUser(payload) {
-  return db.findUserByAccount(payload.username || payload.sub) || db.findUserById(payload.sub) ||
-    db.listUsers().find((user) => user.gatewaySub === payload.sub) || null;
+  const user = db.findUserByAccount(payload.username || payload.sub) || db.findUserByOwnerId(payload.sub);
+  if (user && !user.gatewaySub && typeof payload.sub === 'string' && payload.sub) {
+    user.gatewaySub = payload.sub;
+    db.saveUser(user);
+  }
+  return user;
 }
 
 function tokenIsCurrent(payload, user, local = true) {

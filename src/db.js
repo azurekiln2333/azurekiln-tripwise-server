@@ -154,6 +154,15 @@ function updateNickname(userId, nickname) {
 
 function listUsers() { return load().users; }
 
+function findUserByOwnerId(id) {
+  return findUserById(id) || load().users.find((user) => user.gatewaySub === id) || null;
+}
+
+function ownerIds(id) {
+  const user = findUserByOwnerId(id);
+  return user ? [...new Set([user.id, user.gatewaySub].filter(Boolean))] : [id];
+}
+
 function saveUser(user) {
   user.updatedAt = new Date().toISOString();
   scheduleSave();
@@ -163,9 +172,10 @@ function saveUser(user) {
 function deleteUser(id) {
   const data = load();
   const before = data.users.length;
+  const ids = ownerIds(id);
   data.users = data.users.filter((user) => user.id !== id);
-  data.trips = data.trips.filter((trip) => trip.userId !== id);
-  delete data.favorites[id];
+  data.trips = data.trips.filter((trip) => !ids.includes(trip.userId));
+  for (const key of ids) delete data.favorites[key];
   scheduleSave();
   return data.users.length < before;
 }
@@ -177,11 +187,13 @@ function listAllTrips() { return load().trips; }
 function findTrip(id) { return load().trips.find((trip) => trip.id === id) || null; }
 
 function listTrips(userId) {
-  return load().trips.filter((t) => t.userId === userId);
+  const ids = ownerIds(userId);
+  return load().trips.filter((t) => ids.includes(t.userId));
 }
 
 function getTrip(userId, tripId) {
-  return load().trips.find((t) => t.userId === userId && t.id === tripId) || null;
+  const ids = ownerIds(userId);
+  return load().trips.find((t) => ids.includes(t.userId) && t.id === tripId) || null;
 }
 
 function insertTrip(trip) {
@@ -198,7 +210,8 @@ function saveTrip(trip) {
 function deleteTrip(userId, tripId) {
   const db = load();
   const before = db.trips.length;
-  db.trips = db.trips.filter((t) => !(t.userId === userId && t.id === tripId));
+  const ids = ownerIds(userId);
+  db.trips = db.trips.filter((t) => !(ids.includes(t.userId) && t.id === tripId));
   scheduleSave();
   return db.trips.length < before;
 }
@@ -206,10 +219,11 @@ function deleteTrip(userId, tripId) {
 // ---------- favorites ----------
 
 function listFavorites(userId) {
-  return load().favorites[userId] || [];
+  return [...new Set(ownerIds(userId).flatMap((id) => load().favorites[id] || []))];
 }
 
 function setFavorites(userId, ids) {
+  for (const id of ownerIds(userId)) delete load().favorites[id];
   load().favorites[userId] = [...new Set(ids)];
   scheduleSave();
   return load().favorites[userId];
@@ -301,6 +315,8 @@ module.exports = {
   findUserByHuaweiId,
   findUserByAccount,
   findUserById,
+  findUserByOwnerId,
+  ownerIds,
   createUser,
   updateNickname,
   listTrips,

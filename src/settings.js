@@ -38,7 +38,7 @@ function settingsError(status, code, message) {
 }
 
 function assertNotLockout({ password, ssoEnabled }) {
-  if (config.forcePasswordLogin || password) return;
+  if (password) return;
   const sso = getSsoStatus();
   const available = (ssoEnabled === undefined ? sso.enabled : ssoEnabled) && sso.configured;
   if (!available || !db.listUsers().some((user) => auth.isAdmin(user) && String(user.ssoSubject || '').trim())) {

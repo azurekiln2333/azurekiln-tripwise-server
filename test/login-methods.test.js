@@ -60,6 +60,25 @@ test('FORCE_PASSWORD_LOGIN recovers password login without changing persisted sw
   assert.equal(response.body.error, 'invalid_grant');
 });
 
+test('emergency password recovery cannot persist a lockout-producing switch change', (t) => {
+  const directory = makeTempDir('forced-password-lockout-');
+  t.after(() => recycleTempDir(directory));
+  const script = `
+    const assert = require('node:assert/strict');
+    const db = require('./src/db');
+    const settings = require('./src/settings');
+    assert.equal(settings.getLoginMethods().password, true);
+    assert.throws(() => settings.updateLoginMethods({ password: false, register: false, huawei: false }, { id: 'admin', account: 'admin@example.com' }), (err) => err.code === 'lockout_risk');
+    assert.equal(db.load().settings.loginMethods.password, true);
+    db.saveNow();
+  `;
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1', ADMIN_ACCOUNTS: '' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('object-signature lockout guard requires configured SSO and a usable SSO admin', (t) => {
   const directory = makeTempDir('lockout-');
   t.after(() => recycleTempDir(directory));

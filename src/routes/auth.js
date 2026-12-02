@@ -203,19 +203,16 @@ function refresh(ctx) {
 
 function logout(ctx) {
   const { refresh_token: refreshToken, access_token: accessToken } = ctx.body || {};
+  const jwt = require('../jwt');
+  const localRefresh = refreshToken && jwt.verify(refreshToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
+  const localAccess = accessToken && jwt.verify(accessToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   return (async () => {
     if (oauth2.gatewayEnabled()) {
-      if (refreshToken) await oauth2.gatewayRevoke(refreshToken, 'refresh_token');
-      if (accessToken) await oauth2.gatewayRevoke(accessToken, 'access_token');
+      if (refreshToken && !localRefresh) await oauth2.gatewayRevoke(refreshToken, 'refresh_token');
+      if (accessToken && !localAccess) await oauth2.gatewayRevoke(accessToken, 'access_token');
     }
-    if (refreshToken) {
-      const payload = require('../jwt').verify(refreshToken, config.jwtSecret, config.jwtIssuer);
-      if (payload && payload.jti) db.revokeToken(payload.jti);
-    }
-    if (accessToken) {
-      const payload = require('../jwt').verify(accessToken, config.jwtSecret, config.jwtIssuer);
-      if (payload && payload.jti) db.revokeToken(payload.jti);
-    }
+    if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti);
+    if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti);
     ctx.json(200, { revoked: true });
   })();
 }
