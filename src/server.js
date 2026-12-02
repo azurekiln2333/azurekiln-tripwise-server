@@ -8,6 +8,7 @@ const db = require('./db');
 const authRoutes = require('./routes/auth');
 const tripsRoutes = require('./routes/trips');
 const catalogRoutes = require('./routes/catalog');
+const aiRoutes = require('./routes/ai');
 
 const router = new Router();
 
@@ -23,6 +24,7 @@ router.get('/api/health', (ctx) => {
 authRoutes.registerRoutes(router);
 tripsRoutes.registerRoutes(router);
 catalogRoutes.registerRoutes(router);
+aiRoutes.registerRoutes(router);
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

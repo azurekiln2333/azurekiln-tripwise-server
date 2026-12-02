@@ -23,6 +23,15 @@ function resolveJwtSecret() {
   }
 }
 
+function boundedTimeoutMs(value) {
+  if (typeof value !== 'string' || !value.trim()) return 60000;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) return 60000;
+  return Math.max(1000, Math.min(parsed, 120000));
+}
+
+const llmBaseUrl = (process.env.LLM_API_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+
 module.exports = {
   port: parseInt(process.env.PORT || '8787', 10),
   dataDir,
@@ -32,6 +41,15 @@ module.exports = {
   refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',
+
+  // LLM credentials are read only by the server process and are never exposed
+  // through API responses or logs.
+  llm: {
+    baseUrl: llmBaseUrl,
+    apiKey: (process.env.LLM_API_KEY || '').trim(),
+    model: (process.env.LLM_MODEL || '').trim(),
+    timeoutMs: boundedTimeoutMs(process.env.LLM_TIMEOUT_MS),
+  },
 
   // ---- azurekiln-oauth2 登录网关联动 ----
   // 任一 tokenUrl 配置后进入 gateway 模式:登录/刷新转发给网关,

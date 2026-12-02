@@ -7,9 +7,43 @@
 
 ```bash
 npm start          # 默认 0.0.0.0:8787
-npm run smoke      # 冒烟测试:自动拉起服务并验证全部接口(44 项断言)
+npm run smoke      # 冒烟测试:含本地 fake OpenAI-compatible 服务,不调用外部模型
 PORT=9000 npm start
 ```
+
+## OpenAI-compatible itinerary assistant
+
+The assistant uses the provider configured in the server runtime. Set
+LLM_API_BASE_URL, LLM_API_KEY, and LLM_MODEL before starting the service;
+the key must stay in the server environment and must never be added to the
+Flutter app. The base URL defaults to https://api.openai.com/v1. If the key
+or model is unset, authenticated AI status reports unavailable and all other
+server APIs continue to work. LLM_TIMEOUT_MS defaults to 60000 and is bounded
+to 1000..120000 milliseconds.
+
+For a shell session, configure the variables and then run npm start:
+
+    PowerShell:
+    $env:LLM_API_BASE_URL = 'https://api.openai.com/v1'
+    $env:LLM_API_KEY = 'your-server-side-key'
+    $env:LLM_MODEL = 'your-model-name'
+    npm start
+
+    POSIX shell:
+    export LLM_API_BASE_URL=https://api.openai.com/v1
+    export LLM_API_KEY='your-server-side-key'
+    export LLM_MODEL='your-model-name'
+    npm start
+
+Authenticated endpoints:
+
+    GET  /api/ai/status      -> {configured, model}
+    POST /api/ai/chat        {message, locale} -> {reply, model}
+    POST /api/ai/itinerary   {prompt, locale} -> {itinerary, model}
+
+The status response never contains the provider key. Provider errors are
+returned with stable sanitized error codes; prompts, authorization headers,
+and provider response bodies are not logged.
 
 ## 与 azurekiln-oauth2 登录网关联动
 
