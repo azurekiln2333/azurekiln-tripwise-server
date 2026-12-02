@@ -1,0 +1,241 @@
+'use strict';
+
+const crypto = require('crypto');
+const db = require('../db');
+const auth = require('../auth');
+const passwords = require('../passwords');
+const { validateAccount, validateNickname, validatePassword } = require('../validators');
+const { parseTripBody } = require('./trips');
+const { toAdminUser, toAdminTrip, toOwner, tripStatus } = require('../admin-shape');
+
+function fail(ctx, status, error, message) {
+  return ctx.json(status, { error, error_description: message });
+}
+function invalid(ctx, message) { return fail(ctx, 400, 'invalid_request', message); }
+function missing(ctx, message) { return fail(ctx, 404, 'not_found', message); }
+function objectBody(body) { return !!body && typeof body === 'object' && !Array.isArray(body); }
+function text(value) { return typeof value === 'string' ? value.trim() : ''; }
+function matches(query, ...values) {
+  const needle = text(query).toLowerCase();
+  return !needle || values.some((value) => String(value || '').toLowerCase().includes(needle));
+}
+function paginated(ctx, items) {
+  const page = ctx.query.page === undefined ? 1 : Number(ctx.query.page);
+  const pageSize = ctx.query.pageSize === undefined ? 20 : Number(ctx.query.pageSize);
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    return invalid(ctx, 'page 需为正整数，pageSize 需为 1–100 的整数');
+  }
+  ctx.json(200, { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length });
+}
+function audit(ctx, action, type, target, detail) {
+  db.addEvent({
+    actor: ctx.auth.user, action, target: { type, id: target.id, label: target.account || target.title || target.name }, detail,
+  });
+}
+function userShape(user) {
+  return toAdminUser(user, db.listTrips(user.id).length);
+}
+
+function listUsers(ctx) {
+  const { q, role, status } = ctx.query;
+  if (role && !['admin', 'user'].includes(role)) return invalid(ctx, '角色无效');
+  if (status && !['active', 'disabled'].includes(status)) return invalid(ctx, '用户状态无效');
+  const items = db.listUsers().filter((user) => matches(q, user.account, user.nickname) &&
+    (!role || user.role === role) && (!status || (status === 'disabled') === user.disabled));
+  return paginated(ctx, items.map(userShape));
+}
+
+function createUser(ctx) {
+  const body = ctx.body;
+  if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
+  const error = validateAccount(body.account) || validateNickname(body.nickname) || validatePassword(body.password);
+  if (error) return invalid(ctx, error);
+  if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
+  if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
+  const user = db.createUser({
+    account: body.account, nickname: String(body.nickname).trim(),
+    passwordHash: passwords.hashPassword(body.password), role: body.role || 'user', source: 'local',
+  });
+  audit(ctx, 'user.create', 'user', user, '新增用户');
+  return ctx.json(201, { user: userShape(user) });
+}
+
+function protectUser(ctx, user, removing) {
+  if (!removing) return true;
+  if (ctx.auth.user.id === user.id) {
+    fail(ctx, 409, 'conflict', '不能停用、降级或删除自己');
+    return false;
+  }
+  if (auth.isAdmin(user) && db.listUsers().filter(auth.isAdmin).length <= 1) {
+    fail(ctx, 409, 'conflict', '至少需要保留一个可用的管理员');
+    return false;
+  }
+  return true;
+}
+
+function updateUser(ctx) {
+  const user = db.findUserById(ctx.params.id);
+  if (!user) return missing(ctx, '用户不存在');
+  const body = ctx.body;
+  if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
+  if (body.nickname !== undefined && validateNickname(body.nickname)) return invalid(ctx, validateNickname(body.nickname));
+  if (body.password !== undefined && validatePassword(body.password)) return invalid(ctx, validatePassword(body.password));
+  if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
+  if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
+  if (!protectUser(ctx, user, body.disabled === true || (user.role === 'admin' && body.role === 'user'))) return;
+  if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
+  if (body.role !== undefined) user.role = body.role;
+  if (body.disabled !== undefined) user.disabled = body.disabled;
+  if (body.password !== undefined) user.passwordHash = passwords.hashPassword(body.password);
+  if (body.password !== undefined || body.disabled === true) auth.invalidateSessions(user);
+  db.saveUser(user);
+  audit(ctx, body.disabled === true ? 'user.disable' : 'user.update', 'user', user,
+    body.password !== undefined ? '更新用户并重置密码、使现有会话失效' : '更新用户资料、角色或状态');
+  return ctx.json(200, { user: userShape(user) });
+}
+
+function deleteUser(ctx) {
+  const user = db.findUserById(ctx.params.id);
+  if (!user) return missing(ctx, '用户不存在');
+  if (!protectUser(ctx, user, true)) return;
+  db.deleteUser(user.id);
+  audit(ctx, 'user.delete', 'user', user, '删除用户及其行程和收藏');
+  return ctx.json(200, { deleted: true });
+}
+
+function listTrips(ctx) {
+  const { q, userId, status } = ctx.query;
+  if (status && !['upcoming', 'ongoing', 'past'].includes(status)) return invalid(ctx, '行程状态无效');
+  const trips = db.listAllTrips().filter((trip) => matches(q, trip.title, trip.destination) &&
+    (!userId || trip.userId === userId) && (!status || tripStatus(trip) === status));
+  return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserById(trip.userId))));
+}
+
+function getTrip(ctx) {
+  const trip = db.findTrip(ctx.params.id);
+  if (!trip) return missing(ctx, '行程不存在');
+  return ctx.json(200, { trip: { ...trip, owner: toOwner(db.findUserById(trip.userId)) } });
+}
+
+function updateTrip(ctx) {
+  const trip = db.findTrip(ctx.params.id);
+  if (!trip) return missing(ctx, '行程不存在');
+  const body = ctx.body;
+  if (!objectBody(body)) return invalid(ctx, '请提交行程信息对象');
+  const parsed = parseTripBody(body, true);
+  if (parsed.error) return invalid(ctx, parsed.error);
+  const start = parsed.value.startDate || new Date(trip.startDate);
+  const end = parsed.value.endDate || new Date(trip.endDate);
+  if (end < start) return invalid(ctx, '返回日期不能早于出发日期');
+  if (body.userId !== undefined && !db.findUserById(body.userId)) return missing(ctx, '目标用户不存在');
+  const value = parsed.value;
+  for (const key of ['startDate', 'endDate']) {
+    if (value[key]) value[key] = value[key].toISOString().slice(0, 10);
+  }
+  Object.assign(trip, value);
+  if (body.userId !== undefined) trip.userId = body.userId;
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  audit(ctx, 'trip.update', 'trip', trip, body.userId !== undefined ? '编辑并转移行程归属' : '编辑行程');
+  return getTrip(ctx);
+}
+
+function deleteTrip(ctx) {
+  const trip = db.findTrip(ctx.params.id);
+  if (!trip) return missing(ctx, '行程不存在');
+  db.deleteTrip(trip.userId, trip.id);
+  audit(ctx, 'trip.delete', 'trip', trip, '删除行程');
+  return ctx.json(200, { deleted: true });
+}
+
+function destinationInput(body, current) {
+  if (!objectBody(body)) return { error: '请提交目的地信息对象' };
+  const out = current ? { ...current } : {
+    id: body.id === undefined ? 'dest-' + crypto.randomBytes(4).toString('hex') : body.id,
+    tags: [], highlights: [], dailyPlan: [], bestSeason: '', image: null, published: true,
+    createdAt: new Date().toISOString(),
+  };
+  if (current && body.id !== undefined && body.id !== current.id) return { error: '目的地 id 不可修改' };
+  if (!/^[a-z0-9-]{2,40}$/.test(out.id)) return { error: '目的地 id 需为 2–40 位小写字母、数字或连字符' };
+  for (const key of ['name', 'region', 'summary']) {
+    if (!current || body[key] !== undefined) out[key] = text(body[key]);
+    if (!out[key]) return { error: '请填写目的地名称、地区和简介' };
+  }
+  if (out.name.length > 40) return { error: '目的地名称不能超过 40 个字' };
+  if (!current || body.suggestedDays !== undefined) out.suggestedDays = body.suggestedDays;
+  if (!Number.isInteger(out.suggestedDays) || out.suggestedDays < 1 || out.suggestedDays > 14) {
+    return { error: '建议天数需为 1–14 的整数' };
+  }
+  for (const key of ['tags', 'highlights']) {
+    if (body[key] !== undefined) {
+      if (!Array.isArray(body[key]) || body[key].some((item) => typeof item !== 'string') || (key === 'tags' && body[key].length > 8)) {
+        return { error: key === 'tags' ? '标签需为最多 8 项的字符串数组' : '亮点需为字符串数组' };
+      }
+      out[key] = body[key].map((item) => item.trim()).filter(Boolean);
+    }
+  }
+  if (body.dailyPlan !== undefined) {
+    if (!Array.isArray(body.dailyPlan) || body.dailyPlan.some((day) => !Array.isArray(day) || day.some((item) => typeof item !== 'string'))) {
+      return { error: 'dailyPlan 需为字符串二维数组' };
+    }
+    out.dailyPlan = body.dailyPlan.map((day) => day.map((item) => item.trim()).filter(Boolean));
+  }
+  if (body.published !== undefined) {
+    if (typeof body.published !== 'boolean') return { error: 'published 必须是布尔值' };
+    out.published = body.published;
+  }
+  if (body.bestSeason !== undefined) out.bestSeason = text(body.bestSeason);
+  if (body.image !== undefined) {
+    if (body.image !== null && typeof body.image !== 'string') return { error: '图片需为路径或 null' };
+    out.image = text(body.image) || null;
+  }
+  out.updatedAt = new Date().toISOString();
+  return { value: out };
+}
+
+function listDestinations(ctx) {
+  return paginated(ctx, db.listDestinations({ includeDrafts: true }).filter((item) => matches(ctx.query.q, item.name, item.region)));
+}
+function saveDestination(ctx, current) {
+  const parsed = destinationInput(ctx.body, current);
+  if (parsed.error) return invalid(ctx, parsed.error);
+  const destination = parsed.value;
+  const all = db.listDestinations({ includeDrafts: true });
+  if (all.some((item) => item.id !== current?.id && (item.id === destination.id || item.name.toLowerCase() === destination.name.toLowerCase()))) {
+    return fail(ctx, 409, 'conflict', '目的地 id 或名称已存在');
+  }
+  db.saveDestination(destination);
+  audit(ctx, current ? 'destination.update' : 'destination.create', 'destination', destination,
+    destination.published ? '保存已发布目的地' : '保存草稿目的地');
+  return ctx.json(current ? 200 : 201, { destination });
+}
+function createDestination(ctx) { return saveDestination(ctx, null); }
+function updateDestination(ctx) {
+  const current = db.findDestination(ctx.params.id);
+  return current ? saveDestination(ctx, current) : missing(ctx, '目的地不存在');
+}
+function deleteDestination(ctx) {
+  const destination = db.findDestination(ctx.params.id);
+  if (!destination) return missing(ctx, '目的地不存在');
+  db.deleteDestination(destination.id);
+  audit(ctx, 'destination.delete', 'destination', destination, '删除目的地并清理收藏');
+  return ctx.json(200, { deleted: true });
+}
+
+function registerRoutes(router) {
+  const guard = auth.requireAdmin;
+  router.get('/api/admin/users', guard(listUsers));
+  router.post('/api/admin/users', guard(createUser));
+  router.put('/api/admin/users/:id', guard(updateUser));
+  router.delete('/api/admin/users/:id', guard(deleteUser));
+  router.get('/api/admin/trips', guard(listTrips));
+  router.get('/api/admin/trips/:id', guard(getTrip));
+  router.put('/api/admin/trips/:id', guard(updateTrip));
+  router.delete('/api/admin/trips/:id', guard(deleteTrip));
+  router.get('/api/admin/destinations', guard(listDestinations));
+  router.post('/api/admin/destinations', guard(createDestination));
+  router.put('/api/admin/destinations/:id', guard(updateDestination));
+  router.delete('/api/admin/destinations/:id', guard(deleteDestination));
+}
+
+module.exports = { registerRoutes };

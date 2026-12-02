@@ -459,4 +459,4 @@ function registerRoutes(router) {
   router.put('/api/trips/:id/members', guard(setMembers));
 }
 
-module.exports = { registerRoutes };
+module.exports = { registerRoutes, parseTripBody };
