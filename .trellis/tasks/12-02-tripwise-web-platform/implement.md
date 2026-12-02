@@ -67,8 +67,8 @@
 
 - [x] A1 `task.py start .trellis/tasks/12-02-tw-repo-bootstrap`，完成 C1（见其 implement.md），`task.py finish` / `archive`。
 - [x] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
-- [ ] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
-- [ ] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
+- [x] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
+- [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
 - [ ] B5 C6 完成后派发 C5。
 - [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
 - [ ] C2' 执行 C7。
@@ -95,3 +95,11 @@
 - 2026-12-02：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库已确认为 private。
 
 - A1 完成：848812d；main CI 46799791713 success；PR #1 MERGED；引导分支已删除。
+
+### B0/B1-B4 调度记录
+
+- 四个工作树已创建，../tripwise-wt 为目录联接，实际文件位于 E:/MyNewProjects/Temp/azurekiln-tripwise-server-worktrees-20261202。
+- tw-pi-1(p2) → C2；tw-pi-2(p4) → C3；tw-pi-3(p5) → C4；tw-pi-4(p6) → C6。
+- 新进程启动参数均为 --model newapi/gpt-6.1-sol --thinking max；四个面板页脚与 cwd 已逐一核对。
+- 2026-12-02T03:19Z 首次派发各 1 次，重试 0；prompt 首行 Active task 已满足。C3 先核心后接 C2，C6 完成后再安排 C5。
+- C1 main 归档提交 9aa190f，CI 46800227037 success。
