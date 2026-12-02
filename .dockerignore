@@ -1,0 +1,10 @@
+**
+!package.json
+!src/
+!src/**
+!web/
+!web/**
+!scripts/
+!scripts/ci-backend.sh
+!scripts/grant-admin.js
+!docker-entrypoint.sh
