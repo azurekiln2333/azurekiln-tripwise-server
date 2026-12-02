@@ -5,6 +5,7 @@
 !web/
 !web/**
 !scripts/
+scripts/**
 !scripts/ci-backend.sh
 !scripts/grant-admin.js
 !docker-entrypoint.sh
