@@ -1,12 +1,12 @@
 'use strict';
 
-const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
 const passwords = require('../passwords');
 const oauth2 = require('../oauth2');
 const huawei = require('../huawei');
 const auth = require('../auth');
+const settings = require('../settings');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
 
 /**
@@ -20,6 +20,7 @@ const { validateAccount, validateNickname, validatePassword } = require('../vali
  */
 
 function register(ctx) {
+  if (!settings.getEffectiveMethods().register) return methodDisabled(ctx, '注册已关闭');
   const { account, nickname, password } = ctx.body || {};
   const invalid = validateAccount(account) || validateNickname(nickname) ||
     validatePassword(password);
@@ -68,6 +69,7 @@ function register(ctx) {
 }
 
 function login(ctx) {
+  if (!settings.getEffectiveMethods().password) return methodDisabled(ctx, '账号密码登录已关闭，请使用 SSO 登录');
   const { account, password } = ctx.body || {};
   const invalid = validateAccount(account) || validatePassword(password);
   if (invalid) return ctx.json(400, { error: 'invalid_request', error_description: invalid });
@@ -108,7 +110,20 @@ function accountDisabled(ctx) {
   return ctx.json(403, { error: 'account_disabled', error_description: '账号已停用，请联系管理员' });
 }
 
+function methodDisabled(ctx, message) {
+  return ctx.json(403, { error: 'login_method_disabled', error_description: message });
+}
+
+function authConfig(ctx) {
+  const methods = settings.getEffectiveMethods();
+  ctx.json(200, {
+    authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local', methods,
+    sso: methods.sso ? { providerName: settings.getSsoStatus().providerName, loginUrl: '/api/auth/oidc/login' } : null,
+  });
+}
+
 async function huaweiLogin(ctx) {
+  if (!settings.getEffectiveMethods().huawei) return methodDisabled(ctx, '华为账号登录已关闭');
   const code = String(ctx.body && ctx.body.authorizationCode || '').trim();
   if (!code) {
     return ctx.json(400, {
@@ -241,6 +256,7 @@ function introspectRoute(ctx) {
 }
 
 function registerRoutes(router) {
+  router.get('/api/auth/config', authConfig);
   router.post('/api/auth/register', register);
   router.post('/api/auth/login', login);
   router.post('/api/auth/huawei', huaweiLogin);
