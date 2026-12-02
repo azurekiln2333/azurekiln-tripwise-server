@@ -7,7 +7,7 @@
 - [x] 2. `build(compose): add pull and build compose files with watchtower`：两份 compose（静态复核与 npm test 9/9 + smoke 120/120；Compose config 实测待步骤 3 CI）
 - [x] 3. `ci(docker): add container smoke and publication checks`：`scripts/ci-docker-smoke.sh` + `ci.yml` 的 `docker-smoke`（合法测试邮箱、真实 API 落盘、PID 1 UID/目录属主、镜像白名单与两份 Compose；首轮 Actions 发现 dockerignore 误放宽脚本目录，已收紧白名单并等待重验）
 - [x] 4. `ci(docker): add container smoke and publication checks`：`image`、`release` 作业、`concurrency`（自动 latest 禁用；Release 显式仓库；发布后 workflow token 只读检查私有性、digest/tag/双架构/包体并写 summary，实测待 main/tag）
-- [ ] 5. `docs(deploy): add nginx example and deployment guide`：`nginx.conf`、`docs/deploy.md`、`.env.example` 段落
+- [x] 5. `docs(deploy): add nginx example and deployment guide`：`nginx.conf`、`docs/deploy.md`、`.env.example` 段落（包含私有 GHCR 登录、源码构建、自动更新/回滚、数据备份与管理员 stop → run --rm --no-deps → up -d、Nginx 单端口反代）
 - [ ] 6. 推送分支，`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
 - [ ] 7. 回报 `DONE tw-deploy-cicd: <commits> | tests: pass | ci: <url> | notes: 合并到 main 后需确认 image 作业与 GHCR 标签`
 - [ ] 8. （codex 合并后）协助确认 main 上 `image` 成功：`gh run list --branch main --limit 1`；`gh api /user/packages/container/azurekiln-tripwise-server/versions --jq '.[0].metadata.container.tags'`
@@ -33,6 +33,9 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 - 2026-12-02 再次接续：上一会话 `UND_ERR_SOCKET` 后轮换至 session `01a23529-a195-7689-9dd3-e3a0cfcb1bcc`；模型环境为 `newapi/gpt-6.1-sol` / `max`。cwd/分支均正确；Git 顶层路径为临时目录下同一独占 worktree 的真实路径，非主工作树。保留 6 项在制改动；`main..HEAD` 已有 `68511cc`、`a79d450`，从步骤 3 继续。已存在 PR #4，不重复创建。
 
 - 2026-12-02 推送 `630eee2` 后 Actions run `46817940678`：test success，docker-smoke 因 `/app/scripts` 白名单错误失败；CI 日志证明 `.dockerignore` 中 `!scripts/` 放行整个目录，额外的 `smoke.js` 被带入镜像。已补 `scripts/**` 再逐文件放行后端 CI 与未来的 grant-admin；本地 npm test 9/9 + smoke 120/120、bash 语法、workflow YAML 与 diff 检查通过。修复单独提交并重推，重跑 CI。
+
+- 2026-12-02 推送 `630eee2` 后 Actions run `46817940678`：test success，docker-smoke 因 `/app/scripts` 白名单错误失败；CI 日志证明 `.dockerignore` 中 `!scripts/` 放行整个目录，额外的 `smoke.js` 被带入镜像。已补 `scripts/**` 再逐文件放行后端 CI 与未来的 grant-admin；本地 npm test 9/9 + smoke 120/120、bash 语法、workflow YAML 与 diff 检查通过。修复提交 `811ed8b` 推送后 run `46819845506` 的 `test` / `docker-smoke` success，`image` / `release` skipped。
+- 同步完成部署说明、Nginx 示例与 `.env.example` C6 段落；涵盖私有 GHCR、源码构建、watchtower 停启与 SHA 回滚、数据备份、管理员安全恢复。发布后 GHCR API 在镜像发布前返回 404 属预期；workflow 仅在 main/tag image 已推送后检查，并以 workflow token 只读查询。
 
 ## 回滚点
 
