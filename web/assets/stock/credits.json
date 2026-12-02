@@ -1,0 +1,86 @@
+[
+  {
+    "id": "kyoto",
+    "query": "Kyoto Kiyomizu-dera temple pagoda",
+    "status": "ok",
+    "provider": "pixabay",
+    "path": "assets/stock/kyoto.jpg",
+    "alt": "kiyomizu-dera, temple, kyoto, japan, japanese, asia, landmark, traditional, architecture, sightseeing, building, travel, famous, green, tourism, destination, attraction, summer, landscape, sky, blue travel, nature, blue building, blue summer",
+    "author": "Michelle-Maria",
+    "authorUrl": "https://pixabay.com/users/Michelle-Maria-165491/",
+    "sourceUrl": "https://pixabay.com/photos/kiyomizu-dera-temple-kyoto-japan-1449399/",
+    "license": "Pixabay Content License (https://pixabay.com/service/license-summary/)"
+  },
+  {
+    "id": "dali",
+    "query": "Dali Erhai lake Yunnan",
+    "status": "ok",
+    "provider": "pexels",
+    "path": "assets/stock/dali.jpg",
+    "alt": "Seagulls perched on Erhai Lake with scenic mountain views in Dali, Yunnan Province, China.",
+    "author": "Doing Be",
+    "authorUrl": "https://www.pexels.com/@doing-be-2160128514",
+    "sourceUrl": "https://www.pexels.com/photo/seagulls-resting-on-erhai-lake-in-dali-china-36535753/",
+    "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+    "id": "chengdu",
+    "query": "Chengdu giant panda",
+    "status": "ok",
+    "provider": "pexels",
+    "path": "assets/stock/chengdu.jpg",
+    "alt": "Giant panda enjoying bamboo in Chengdu Zoo, China. A charming sight of this endangered species.",
+    "author": "Ramaz Bluashvili",
+    "authorUrl": "https://www.pexels.com/@ramazphotos",
+    "sourceUrl": "https://www.pexels.com/photo/giant-panda-eating-bamboo-in-chengdu-zoo-31639669/",
+    "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+    "id": "chiangmai",
+    "query": "Chiang Mai temple Wat Chedi Luang",
+    "status": "ok",
+    "provider": "pixabay",
+    "path": "assets/stock/chiangmai.jpg",
+    "alt": "temple, thailand, chiang mai, buddhist, worship, monastery, chiang, wat, religion, travel, asia, tourism, pagoda, thai, culture, religious, ancient, stupa, landmark, buddhism, buddha, buddha purnima, architecture, traditional, attraction, golden, place, building, tourist, sacred, holy, shrine",
+    "author": "terimakasih0",
+    "authorUrl": "https://pixabay.com/users/terimakasih0-624267/",
+    "sourceUrl": "https://pixabay.com/photos/temple-thailand-chiang-mai-buddhist-1033442/",
+    "license": "Pixabay Content License (https://pixabay.com/service/license-summary/)"
+  },
+  {
+    "id": "iceland",
+    "query": "Iceland Skogafoss waterfall",
+    "status": "ok",
+    "provider": "pexels",
+    "path": "assets/stock/iceland.jpg",
+    "alt": "Skogafoss waterfall with a vibrant rainbow in Iceland's lush landscape.",
+    "author": "Artūras Kokorevas",
+    "authorUrl": "https://www.pexels.com/@kokorevas",
+    "sourceUrl": "https://www.pexels.com/photo/stunning-skogafoss-waterfall-with-rainbow-in-iceland-40327206/",
+    "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+    "id": "santorini",
+    "query": "Santorini Oia blue dome church",
+    "status": "ok",
+    "provider": "pexels",
+    "path": "assets/stock/santorini.jpg",
+    "alt": "Iconic blue dome church in Santorini with a stunning view of the Aegean Sea.",
+    "author": "Diego F. Parra",
+    "authorUrl": "https://www.pexels.com/@diego-f-parra-33199",
+    "sourceUrl": "https://www.pexels.com/photo/church-on-santorinin-in-greece-15532995/",
+    "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+    "id": "login",
+    "query": "airplane window view clouds travel",
+    "status": "ok",
+    "provider": "pexels",
+    "path": "assets/stock/login.jpg",
+    "alt": "Serene view of clouds from an airplane window, capturing the essence of flight and travel.",
+    "author": "BAE  JUN",
+    "authorUrl": "https://www.pexels.com/@bae-jun-193018126",
+    "sourceUrl": "https://www.pexels.com/photo/clouds-see-through-window-airplane-16793435/",
+    "license": "Pexels License (https://www.pexels.com/license/)"
+  }
+]

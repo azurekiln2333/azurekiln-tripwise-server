@@ -1,0 +1,1167 @@
+/* 行程有谱 · 连接层
+ * 先探测真实后端 GET /api/health(默认 http://localhost:8787,可用 ?api= 覆盖);
+ * 连上就走真实接口(Bearer 令牌、401 自动刷新、退出时吊销),
+ * 连不上则切到浏览器内的演示后端 —— 与服务端同一份接口契约、同样的校验文案。
+ */
+(function () {
+  'use strict';
+
+  const DEFAULT_BASE = 'http://localhost:8787';
+  const DEMO_ACCOUNT = { account: '13800138000', password: 'tripwise' };
+
+  // ---------- 存储:localStorage 不可用时退回内存 ----------
+  const mem = {};
+  let ls = null;
+  try { ls = window.localStorage; ls.setItem('__tw', '1'); ls.removeItem('__tw'); } catch (e) { ls = null; }
+  const store = {
+    get(k) {
+      let raw = null;
+      if (ls) { try { raw = ls.getItem(k); } catch (e) { raw = null; } }
+      if (raw == null && k in mem) raw = mem[k];
+      if (raw == null) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    },
+    set(k, v) {
+      const raw = JSON.stringify(v);
+      mem[k] = raw;
+      if (ls) { try { ls.setItem(k, raw); } catch (e) { /* 配额满时只留内存 */ } }
+    },
+    del(k) {
+      delete mem[k];
+      if (ls) { try { ls.removeItem(k); } catch (e) { /* ignore */ } }
+    },
+  };
+
+  class ApiError extends Error {
+    constructor(status, code, message) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const uid = () => {
+    if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : ((r & 3) | 8)).toString(16);
+    });
+  };
+
+  // ---------- 连接状态 ----------
+  const C = { mode: 'pending', base: DEFAULT_BASE, authMode: null, service: null, checkedAt: null };
+  let session = null;
+  let refreshing = null;
+  const lostHandlers = [];
+
+  function initialBase() {
+    let q = null;
+    try { q = new URLSearchParams(location.search).get('api'); } catch (e) { q = null; }
+    if (q) return q;
+    return store.get('tw.base') || DEFAULT_BASE;
+  }
+  const normBase = (b) => String(b || '').trim().replace(/\/+$/, '');
+  const sessionKey = () => 'tw.session.' + (C.mode === 'remote' ? 'remote@' + C.base : 'demo');
+
+  async function connect(base) {
+    const target = normBase(base || initialBase()) || DEFAULT_BASE;
+    C.mode = 'pending';
+    C.base = target;
+    try {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = setTimeout(() => ctrl && ctrl.abort(), 1800);
+      const res = await fetch(target + '/api/health', { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' });
+      clearTimeout(timer);
+      const data = await res.json();
+      if (!res.ok || !data || data.status !== 'ok') throw new Error('unhealthy');
+      Object.assign(C, { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null });
+      store.set('tw.base', target);
+    } catch (e) {
+      Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
+    }
+    C.checkedAt = Date.now();
+    session = store.get(sessionKey());
+    return conn();
+  }
+
+  const conn = () => ({ ...C });
+  const getSession = () => (session ? { ...session, user: session.user ? { ...session.user } : null } : null);
+
+  function setSession(data) {
+    const prev = session || {};
+    session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || prev.refresh_token || null,
+      expires_at: Date.now() + (Number(data.expires_in) || 7200) * 1000,
+      user: data.user || prev.user || null,
+    };
+    store.set(sessionKey(), session);
+  }
+  function clearSession() {
+    session = null;
+    store.del(sessionKey());
+  }
+
+  // ---------- 传输 ----------
+  async function raw(method, path, body, token) {
+    if (C.mode === 'demo') return demoHandle(method, path, body, token);
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = 'Bearer ' + token;
+    let res;
+    try {
+      res = await fetch(C.base + path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        cache: 'no-store',
+      });
+    } catch (e) {
+      throw new ApiError(0, 'network', '连不上服务,请确认后端正在运行');
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    return { status: res.status, data };
+  }
+
+  function refreshOnce() {
+    if (!refreshing) {
+      const rt = session && session.refresh_token;
+      if (!rt) return Promise.resolve(false);
+      refreshing = raw('POST', '/api/auth/refresh', { refresh_token: rt })
+        .then((r) => {
+          if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
+          return false;
+        })
+        .catch(() => false)
+        .finally(() => { refreshing = null; });
+    }
+    return refreshing;
+  }
+
+  function fallbackMessage(status) {
+    if (status >= 500) return '服务暂时出错了,请稍后再试';
+    if (status === 404) return '内容不存在或已被删除';
+    return '请求没有成功,请重试';
+  }
+
+  async function send(method, path, body) {
+    const isAuth = path.indexOf('/api/auth/') === 0;
+    let r = await raw(method, path, body, session && session.access_token);
+    if (r.status === 401 && !isAuth && session) {
+      if (await refreshOnce()) r = await raw(method, path, body, session && session.access_token);
+    }
+    if (r.status === 401 && !isAuth) {
+      clearSession();
+      lostHandlers.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
+      throw new ApiError(401, 'session_expired', '登录已过期,请重新登录');
+    }
+    if (r.status < 200 || r.status >= 300) {
+      const d = r.data || {};
+      throw new ApiError(r.status, d.error || 'http_' + r.status, d.error_description || fallbackMessage(r.status));
+    }
+    return r.data;
+  }
+
+  // ---------- 认证 ----------
+  async function login(account, password) {
+    const data = await send('POST', '/api/auth/login', { account, password });
+    setSession(data);
+    return data.user;
+  }
+  async function register(account, nickname, password) {
+    await send('POST', '/api/auth/register', { account, nickname, password });
+    return login(account, password);
+  }
+  async function logout() {
+    const s = session;
+    clearSession();
+    if (!s) return;
+    try {
+      await raw('POST', '/api/auth/logout', { refresh_token: s.refresh_token, access_token: s.access_token });
+    } catch (e) { /* 本地会话已清除,吊销失败不影响退出 */ }
+  }
+  async function me() {
+    const d = await send('GET', '/api/me');
+    if (session) { session.user = d.user; store.set(sessionKey(), session); }
+    return d.user;
+  }
+  async function introspect() {
+    if (!session) return { active: false };
+    return send('POST', '/api/introspect', { token: session.access_token });
+  }
+
+  /* =====================================================================
+   * 演示后端:与 src/routes/*.js 同契约,数据存在本浏览器
+   * ===================================================================== */
+
+  // 与服务端 src/catalog.js 保持一致
+  const kDestinations = [
+    {
+      id: 'kyoto',
+      name: '京都',
+      region: '日本 · 关西',
+      tags: ['古都', '人文', '步行友好', '美食'],
+      summary: '千年古都,寺庙神社与町屋街巷交错。清水寺、伏见稻荷的千本鸟居、岚山竹林各有性格,适合慢节奏步行探索,春天樱花与秋天红叶是两个高峰。',
+      bestSeason: '3-4月樱花季 / 11月红叶季',
+      suggestedDays: 4,
+      highlights: ['清水寺', '伏见稻荷大社', '岚山竹林', '祇园花见小路', '哲学之道'],
+      dailyPlan: [
+        ['清水寺', '二年坂 · 三年坂', '祇园花见小路'],
+        ['伏见稻荷大社', '东福寺', '锦市场'],
+        ['岚山竹林', '天龙寺', '渡月桥'],
+        ['哲学之道', '银阁寺', '南禅寺'],
+      ],
+    },
+    {
+      id: 'dali',
+      name: '大理',
+      region: '中国 · 云南',
+      tags: ['湖泊', '慢生活', '白族风情', '骑行'],
+      summary: '苍山洱海之间的慢城。环洱海骑行看日出,古城里晒太阳喝咖啡,喜洲稻田与双廊水岸都适合发呆,四季皆宜的高原目的地。',
+      bestSeason: '3-5月 / 9-11月',
+      suggestedDays: 3,
+      highlights: ['洱海生态廊道', '大理古城', '喜洲古镇', '双廊', '苍山索道'],
+      dailyPlan: [
+        ['大理古城', '洱海门', '人民路夜市'],
+        ['洱海生态廊道骑行', '喜洲古镇', '海舍公园'],
+        ['双廊古镇', '小普陀', '挖色码头日落'],
+      ],
+    },
+    {
+      id: 'chengdu',
+      name: '成都',
+      region: '中国 · 四川',
+      tags: ['美食', '大熊猫', '市井', '茶馆'],
+      summary: '一座以悠闲著称的美食之都。上午看大熊猫,下午人民公园喝盖碗茶掏耳朵,晚上火锅串串,周边还有都江堰与青城山可做一日延伸。',
+      bestSeason: '3-6月 / 9-11月',
+      suggestedDays: 3,
+      highlights: ['大熊猫繁育研究基地', '宽窄巷子', '人民公园', '都江堰', '东郊记忆'],
+      dailyPlan: [
+        ['大熊猫繁育研究基地', '文殊院', '建设路小吃街'],
+        ['人民公园鹤鸣茶社', '宽窄巷子', '九眼桥夜景'],
+        ['都江堰', '青城山前山'],
+      ],
+    },
+    {
+      id: 'chiangmai',
+      name: '清迈',
+      region: '泰国 · 北部',
+      tags: ['古城', '夜市', '咖啡', '高性价比'],
+      summary: '泰北玫瑰,古城内外寺庙遍布,周末夜市与创意市集热闹,物价友好适合长住。宁曼路的咖啡馆与素贴山日出是标配。',
+      bestSeason: '11-2月凉季',
+      suggestedDays: 4,
+      highlights: ['契迪龙寺', '宁曼路', '素贴山双龙寺', '周末夜市', '大象营地'],
+      dailyPlan: [
+        ['塔佩门', '契迪龙寺', '周日夜市'],
+        ['素贴山双龙寺', '蒲屏皇宫', '宁曼路咖啡'],
+        ['大象营地半日', '手工艺村博桑', '泰式按摩'],
+        ['美萍河边早市', '艺术文化中心', '烹饪课程'],
+      ],
+    },
+    {
+      id: 'iceland',
+      name: '冰岛环岛',
+      region: '北欧 · 冰岛',
+      tags: ['自然', '极光', '自驾', '瀑布'],
+      summary: '冰与火之地。黄金圈一日串起间歇泉与断层,南岸瀑布黑沙滩连成线,冬季追极光,夏季午夜阳光,适合自驾环岛。',
+      bestSeason: '9-3月极光季 / 6-8月自驾季',
+      suggestedDays: 5,
+      highlights: ['黄金圈', '塞里雅兰瀑布', '黑沙滩', '杰古沙龙冰河湖', '蓝湖温泉'],
+      dailyPlan: [
+        ['辛格维利尔国家公园', '盖歇尔间歇泉', '黄金瀑布'],
+        ['塞里雅兰瀑布', '斯科加瀑布', '迪霍拉里黑沙滩'],
+        ['杰古沙龙冰河湖', '钻石沙滩', '瓦特纳冰川徒步'],
+        ['东部峡湾自驾', '塞济斯菲厄泽'],
+        ['蓝湖温泉', '雷克雅未克市区'],
+      ],
+    },
+    {
+      id: 'santorini',
+      name: '圣托里尼',
+      region: '希腊 · 爱琴海',
+      tags: ['海岛', '日落', '蜜月', '蓝白小镇'],
+      summary: '爱琴海上的月牙形火山岛。伊亚的蓝顶教堂与世界级日落,费拉悬崖步道,红沙滩与火山岛游船,适合度假放空。',
+      bestSeason: '5-6月 / 9-10月',
+      suggestedDays: 3,
+      highlights: ['伊亚日落', '费拉悬崖步道', '红沙滩', '火山岛游船', '蓝顶教堂'],
+      dailyPlan: [
+        ['费拉小镇', '悬崖步道徒步', '费拉夜景'],
+        ['伊亚小镇', '蓝顶教堂打卡', '日落观景台'],
+        ['火山岛游船', '温泉湾', '红沙滩'],
+      ],
+    },
+  ];
+
+  const EXPENSE_CATEGORIES = ['transport', 'hotel', 'food', 'ticket', 'shopping', 'other'];
+  const ACTIVITY_TYPES = ['sightseeing', 'transport', 'food', 'hotel', 'shopping', 'free'];
+  const BOOKING_TYPES = ['flight', 'hotel', 'train', 'other'];
+  const MOODS = ['okay', 'fine', 'happy', 'surprised', 'unforgettable'];
+  const PACKING_TEMPLATE = [
+    '身份证 / 护照', '充电器与充电宝', '换洗衣物', '舒适步行鞋', '洗漱包',
+    '常用药', '防晒霜', '雨伞', '水杯', '相机 / 存储卡',
+  ];
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  const PHONE_RE = /^1[3-9]\d{9}$/;
+
+  // ---------- 演示种子数据 ----------
+  function rel(n) {
+    const d = new Date();
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  const at = (date, hm) => new Date(date + 'T' + hm).toISOString();
+  const nowIso = () => new Date().toISOString();
+
+  function seed() {
+    const userId = uid();
+    const acts = (rows) => rows.map(([dayIndex, time, type, title, note, done]) => ({
+      id: uid(), dayIndex, title, time: time || null, type, note: note || null, done: Boolean(done),
+    }));
+    const items = (names, doneCount) => names.map((name, i) => ({ id: uid(), name, done: i < doneCount }));
+    const todos = (rows) => rows.map(([title, done]) => ({ id: uid(), title, done: Boolean(done) }));
+    const spend = (rows) => rows.map(([title, amount, category]) => ({ id: uid(), title, amount, category }));
+    const trip = (t) => ({
+      id: uid(), userId, note: '', budget: null,
+      activities: [], todos: [], packing: [], expenses: [], bookings: [], journal: [], members: [],
+      createdAt: nowIso(), updatedAt: nowIso(), ...t,
+    });
+
+    const kyotoStart = rel(12);
+    const kyotoEnd = rel(15);
+    const kyoto = trip({
+      title: '京都 · 初冬红叶',
+      destination: '京都',
+      startDate: kyotoStart,
+      endDate: kyotoEnd,
+      note: '第一次去关西,想慢慢走,不赶景点。',
+      budget: 8000,
+      activities: acts([
+        [0, '08:35', 'transport', '上海浦东 → 大阪关西', 'MU729,提前 2 小时到机场'],
+        [0, '15:00', 'hotel', '入住祇园町屋民宿', null],
+        [0, '16:30', 'sightseeing', '清水寺', '傍晚光线最好'],
+        [0, '19:00', 'food', '二年坂 · 三年坂晚餐', null],
+        [1, '07:30', 'sightseeing', '伏见稻荷大社', '早去人少,能走到山顶'],
+        [1, '12:30', 'sightseeing', '东福寺', '通天桥红叶'],
+        [1, '15:30', 'food', '锦市场', null],
+        [2, '08:30', 'sightseeing', '岚山竹林', null],
+        [2, '10:30', 'sightseeing', '天龙寺', null],
+        [2, '17:00', 'free', '渡月桥看日落', null],
+        [3, '09:30', 'sightseeing', '哲学之道', null],
+        [3, '12:00', 'food', '南禅寺汤豆腐', null],
+        [3, '18:30', 'transport', '关西机场返程', null],
+      ]),
+      todos: todos([['办理日本签证', true], ['预订往返机票', true], ['兑换 3 万日元现金', false], ['下载离线地图', false], ['买 ICOCA 交通卡', false]]),
+      packing: items(PACKING_TEMPLATE, 4),
+      expenses: spend([['往返机票', 3280, 'transport'], ['民宿 3 晚', 2400, 'hotel']]),
+      bookings: [
+        {
+          id: uid(), type: 'flight', title: '上海浦东 → 大阪关西', provider: '东方航空',
+          confirmationNo: 'M7QX2K', start: at(kyotoStart, '08:35'), end: at(kyotoStart, '12:05'),
+          note: '经济舱 · 托运 23kg',
+        },
+        {
+          id: uid(), type: 'hotel', title: '祇园町屋民宿', provider: 'Booking.com',
+          confirmationNo: 'HM4Y8ZPQ', start: at(kyotoStart, '15:00'), end: at(kyotoEnd, '11:00'),
+          note: '含早餐,步行到花见小路 5 分钟',
+        },
+      ],
+      members: ['林夏', '阿哲'],
+    });
+
+    const dali = trip({
+      title: '大理 · 洱海慢行',
+      destination: '大理',
+      startDate: rel(45),
+      endDate: rel(47),
+      note: '带上相机,环洱海骑一圈。',
+      activities: acts([
+        [0, '14:00', 'hotel', '入住古城客栈', null],
+        [0, '18:30', 'food', '人民路夜市', null],
+        [1, '07:00', 'transport', '洱海生态廊道骑行', '看日出'],
+      ]),
+      todos: todos([['订往返机票', false], ['预订古城客栈', false]]),
+    });
+
+    const chengdu = trip({
+      title: '成都 · 周末吃货团',
+      destination: '成都',
+      startDate: rel(-41),
+      endDate: rel(-39),
+      note: '三个人,目标是吃遍建设路。',
+      budget: 3000,
+      activities: acts([
+        [0, '08:00', 'sightseeing', '大熊猫繁育研究基地', '一定要早到', true],
+        [0, '12:30', 'sightseeing', '文殊院', null, true],
+        [0, '19:00', 'food', '建设路小吃街', null, true],
+        [1, '09:30', 'free', '人民公园鹤鸣茶社', null, true],
+        [1, '14:00', 'sightseeing', '宽窄巷子', null, true],
+        [1, '19:30', 'food', '老码头火锅', null, true],
+        [2, '09:00', 'sightseeing', '都江堰', null, true],
+        [2, '17:30', 'transport', '返程高铁', null, true],
+      ]),
+      todos: todos([['订高铁票', true], ['查好熊猫基地开放时间', true]]),
+      packing: items(['身份证 / 护照', '充电器与充电宝', '换洗衣物', '舒适步行鞋', '肠胃药'], 5),
+      expenses: spend([
+        ['高铁往返', 1060, 'transport'], ['酒店 2 晚', 880, 'hotel'], ['老码头火锅', 386, 'food'],
+        ['熊猫基地门票', 55, 'ticket'], ['建设路串串', 128, 'food'], ['蜀绣书签', 96, 'shopping'],
+      ]),
+      journal: [
+        {
+          id: uid(), dayIndex: 0, title: '早起看熊猫', mood: 'unforgettable', createdAt: nowIso(),
+          text: '七点半就到了基地,运气很好赶上它们吃早饭,一只团子抱着竹子睡着了。',
+        },
+        {
+          id: uid(), dayIndex: 1, title: null, mood: 'happy', createdAt: nowIso(),
+          text: '鹤鸣茶社的盖碗茶 15 块一杯,可以坐一下午,旁边大爷在下象棋。',
+        },
+      ],
+      members: ['林夏', '小周', '阿哲'],
+    });
+
+    const iceland = trip({
+      title: '冰岛环岛',
+      destination: '冰岛',
+      startDate: rel(-215),
+      endDate: rel(-211),
+      note: '南岸自驾,追极光。',
+      budget: 30000,
+      activities: acts([
+        [0, '09:00', 'sightseeing', '辛格维利尔国家公园', null, true],
+        [0, '13:30', 'sightseeing', '盖歇尔间歇泉', null, true],
+        [1, '10:00', 'sightseeing', '斯科加瀑布', null, true],
+        [1, '15:00', 'sightseeing', '迪霍拉里黑沙滩', null, true],
+        [2, '10:30', 'sightseeing', '杰古沙龙冰河湖', null, true],
+        [3, '09:00', 'transport', '东部峡湾自驾', null, true],
+        [4, '11:00', 'free', '蓝湖温泉', null, true],
+      ]),
+      todos: todos([['国际驾照公证', true]]),
+      expenses: spend([
+        ['往返机票', 9800, 'transport'], ['租车 5 天', 4200, 'transport'], ['住宿 4 晚', 6800, 'hotel'],
+        ['冰河湖游船', 1210, 'ticket'], ['蓝湖温泉', 900, 'ticket'], ['餐饮', 2800, 'food'],
+      ]),
+      journal: [
+        {
+          id: uid(), dayIndex: 2, title: '冰河湖', mood: 'surprised', createdAt: nowIso(),
+          text: '浮冰在湖面上慢慢漂,海豹探出头来。风很大,但完全值得。',
+        },
+      ],
+      members: ['林夏', '阿哲'],
+    });
+
+    return {
+      version: 1,
+      users: [{ id: userId, account: DEMO_ACCOUNT.account, nickname: '林夏', source: 'local', password: DEMO_ACCOUNT.password }],
+      tokens: {},
+      favorites: { [userId]: ['kyoto', 'santorini', 'chiangmai'] },
+      trips: [kyoto, dali, chengdu, iceland],
+    };
+  }
+
+  const DB_KEY = 'tw.demo.db.v1';
+  let db = null;
+  function loadDb() {
+    if (db) return db;
+    const saved = store.get(DB_KEY);
+    db = saved && saved.version === 1 ? saved : seed();
+    if (!Array.isArray(db.destinations)) db.destinations = clone(kDestinations);
+    if (!Array.isArray(db.adminEvents)) db.adminEvents = [];
+    store.set(DB_KEY, db);
+    return db;
+  }
+  const saveDb = () => store.set(DB_KEY, db);
+  function resetDemo() {
+    db = seed();
+    db.destinations = clone(kDestinations);
+    db.adminEvents = [];
+    saveDb();
+    if (C.mode === 'demo') clearSession();
+  }
+
+  // Management only changes this browser's demo store, never remote admin data.
+  function reloadDemo() { db = null; return loadDb(); }
+  function demoDestinations() { return loadDb().destinations.filter((d) => d.published !== false); }
+  function managementEvent(label) {
+    db.adminEvents.unshift({ id: uid(), label, at: nowIso() });
+    db.adminEvents = db.adminEvents.slice(0, 40);
+    saveDb();
+    store.set('tw.demo.changed', Date.now());
+  }
+  const demoAdmin = {
+    snapshot() {
+      const d = reloadDemo();
+      return clone({
+        users: d.users.map((u) => ({ ...publicUser(u), disabled: Boolean(u.disabled), createdAt: u.createdAt || null })),
+        trips: d.trips, destinations: d.destinations, events: d.adminEvents,
+      });
+    },
+    saveUser(input) {
+      const d = reloadDemo();
+      const existing = input.id ? d.users.find((u) => u.id === input.id) : null;
+      if (input.id && !existing) throw new Error('用户已不存在，请刷新列表');
+      const account = str(input.account).toLowerCase();
+      const invalid = validateAccount(account) || validateNickname(input.nickname) || (!existing ? validatePassword(input.password) : null);
+      if (invalid) throw new Error(invalid);
+      if (d.users.some((u) => u.account === account && u.id !== input.id)) throw new Error('该账号已存在');
+      const user = existing || { id: uid(), source: 'local', password: String(input.password), createdAt: nowIso() };
+      Object.assign(user, { account, nickname: str(input.nickname), disabled: Boolean(input.disabled) });
+      if (!existing) { d.users.push(user); d.favorites[user.id] = []; }
+      if (user.disabled) for (const [key, token] of Object.entries(d.tokens)) if (token.sub === user.id) delete d.tokens[key];
+      managementEvent((existing ? '更新用户：' : '添加用户：') + user.nickname);
+      return { id: user.id };
+    },
+    removeUser(id) {
+      const d = reloadDemo();
+      const user = d.users.find((u) => u.id === id);
+      if (!user) throw new Error('用户已不存在');
+      d.users = d.users.filter((u) => u.id !== id);
+      d.trips = d.trips.filter((t) => t.userId !== id);
+      delete d.favorites[id];
+      for (const [key, token] of Object.entries(d.tokens)) if (token.sub === id) delete d.tokens[key];
+      managementEvent('删除用户及关联行程：' + user.nickname);
+    },
+    saveTrip(input) {
+      const d = reloadDemo();
+      const existing = input.id ? d.trips.find((t) => t.id === input.id) : null;
+      if (input.id && !existing) throw new Error('行程已不存在，请刷新列表');
+      if (!d.users.some((u) => u.id === input.userId)) throw new Error('请选择有效的所属用户');
+      const parsed = parseTripBody(input, false);
+      if (parsed.error) throw new Error(parsed.error);
+      const trip = existing || { id: uid(), activities: [], todos: [], packing: [], expenses: [], bookings: [], journal: [], members: [], createdAt: nowIso() };
+      Object.assign(trip, parsed.value, { userId: input.userId, updatedAt: nowIso() });
+      if (!existing) d.trips.push(trip);
+      managementEvent((existing ? '更新行程：' : '添加行程：') + trip.title);
+      return { id: trip.id };
+    },
+    removeTrip(id) {
+      const d = reloadDemo();
+      const trip = d.trips.find((t) => t.id === id);
+      if (!trip) throw new Error('行程已不存在');
+      d.trips = d.trips.filter((t) => t.id !== id);
+      managementEvent('删除行程：' + trip.title);
+    },
+    saveDestination(input) {
+      const d = reloadDemo();
+      const existing = input.id ? d.destinations.find((x) => x.id === input.id) : null;
+      if (input.id && !existing) throw new Error('目的地已不存在，请刷新列表');
+      const name = str(input.name);
+      if (!name || name.length > 40) throw new Error('目的地名称需为 1–40 个字');
+      if (d.destinations.some((x) => x.name === name && x.id !== input.id)) throw new Error('该目的地名称已存在');
+      if (!str(input.region) || !str(input.summary)) throw new Error('请填写所属地区和目的地介绍');
+      const days = Number(input.suggestedDays);
+      if (!Number.isInteger(days) || days < 1 || days > 14) throw new Error('建议天数需为 1–14 的整数');
+      const destination = existing || { id: 'dest-' + uid(), highlights: [], dailyPlan: [] };
+      Object.assign(destination, { name, region: str(input.region), summary: str(input.summary), bestSeason: str(input.bestSeason), suggestedDays: days,
+        tags: (Array.isArray(input.tags) ? input.tags : []).map(str).filter(Boolean).slice(0, 8), published: Boolean(input.published) });
+      if (!existing) d.destinations.push(destination);
+      managementEvent((existing ? '更新目的地：' : '添加目的地：') + name);
+      return { id: destination.id };
+    },
+    removeDestination(id) {
+      const d = reloadDemo();
+      const destination = d.destinations.find((x) => x.id === id);
+      if (!destination) throw new Error('目的地已不存在');
+      d.destinations = d.destinations.filter((x) => x.id !== id);
+      for (const key of Object.keys(d.favorites)) d.favorites[key] = d.favorites[key].filter((x) => x !== id);
+      managementEvent('删除目的地：' + destination.name);
+    },
+  };
+
+  const SSO_KEY = 'tw.sso.entry.v1';
+  const sso = {
+    get() {
+      const value = store.get(SSO_KEY) || {};
+      return { enabled: value.enabled === true, organization: str(value.organization) || '统一身份认证', startUrl: str(value.startUrl) };
+    },
+    save(input) {
+      const value = { enabled: Boolean(input.enabled), organization: str(input.organization) || '统一身份认证', startUrl: str(input.startUrl) };
+      if (value.organization.length > 40) throw new Error('认证名称不能超过 40 个字');
+      if (value.startUrl) {
+        let url;
+        try { url = new URL(value.startUrl); } catch (e) { throw new Error('请填写完整的统一认证地址'); }
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) throw new Error('统一认证地址需使用 HTTPS，本机开发可使用 HTTP');
+      }
+      if (value.enabled && !value.startUrl) throw new Error('开启入口前请填写后端提供的授权发起地址');
+      store.set(SSO_KEY, value);
+      return { ...value };
+    },
+  };
+
+  // ---------- 演示路由 ----------
+  const routes = [];
+  function on(method, pattern, handler, isPublic) {
+    const keys = [];
+    const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
+    routes.push({ method, re, keys, handler, isPublic: Boolean(isPublic) });
+  }
+  const reply = (status, data) => ({ status, data });
+  const bad = (msg) => reply(400, { error: 'invalid_request', error_description: msg });
+  const notFound = (msg) => reply(404, { error: 'not_found', error_description: msg });
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const publicUser = (u) => ({ id: u.id, account: u.account, nickname: u.nickname, source: u.source });
+
+  function issueTokens(user) {
+    const d = loadDb();
+    const now = Date.now();
+    for (const [t, v] of Object.entries(d.tokens)) if (v.exp < now) delete d.tokens[t];
+    const access = 'demo.at.' + uid();
+    const refresh = 'demo.rt.' + uid();
+    d.tokens[access] = { sub: user.id, typ: 'access', exp: now + 7200 * 1000 };
+    d.tokens[refresh] = { sub: user.id, typ: 'refresh', exp: now + 2592000 * 1000 };
+    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 7200 };
+  }
+  function verifyToken(token, typ) {
+    const v = token && loadDb().tokens[token];
+    if (!v || v.typ !== typ || v.exp < Date.now()) return null;
+    if (!loadDb().users.some((u) => u.id === v.sub && !u.disabled)) return null;
+    return v;
+  }
+
+  async function demoHandle(method, path, body, token) {
+    const isAi = method === 'POST' && path.indexOf('/api/ai/') === 0;
+    await sleep(isAi ? 900 + Math.random() * 600 : 120 + Math.random() * 180);
+    const [pathname, qs] = path.split('?');
+    const clean = pathname.replace(/\/+$/, '') || '/';
+    const query = {};
+    new URLSearchParams(qs || '').forEach((v, k) => { query[k] = v; });
+    for (const r of routes) {
+      if (r.method !== method) continue;
+      const m = r.re.exec(clean);
+      if (!m) continue;
+      const params = {};
+      r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+      const d = loadDb();
+      let auth = null;
+      if (!r.isPublic) {
+        const v = verifyToken(token, 'access');
+        const user = v && d.users.find((u) => u.id === v.sub);
+        if (!user) return reply(401, { error: 'invalid_token', error_description: '缺少或无效的访问令牌' });
+        auth = { sub: user.id, user };
+      }
+      const out = r.handler({ params, query, body: clone(body) || {}, auth, db: d, token });
+      saveDb();
+      return { status: out.status, data: clone(out.data) };
+    }
+    return reply(404, { error: 'not_found', error_description: '无此接口: ' + method + ' ' + clean });
+  }
+
+  // health / auth
+  on('GET', '/api/health', () => reply(200, {
+    status: 'ok', service: 'tripwise-demo', authMode: 'local', time: nowIso(),
+  }), true);
+
+  function validateAccount(account) {
+    const v = String(account || '').trim();
+    if (!v) return '请输入账号';
+    if (!PHONE_RE.test(v) && !EMAIL_RE.test(v)) return '请输入正确的手机号或邮箱';
+    return null;
+  }
+  function validateNickname(nickname) {
+    const v = String(nickname || '').trim();
+    if (!v) return '请输入昵称';
+    if (v.length > 20) return '昵称不能超过 20 个字';
+    return null;
+  }
+  const validatePassword = (pw) => (String(pw || '').length < 6 ? '密码至少 6 位' : null);
+
+  on('POST', '/api/auth/register', ({ body, db: d }) => {
+    const invalid = validateAccount(body.account) || validateNickname(body.nickname) || validatePassword(body.password);
+    if (invalid) return bad(invalid);
+    const account = String(body.account).trim().toLowerCase();
+    if (d.users.some((u) => u.account === account)) {
+      return reply(409, { error: 'account_exists', error_description: '该账号已注册,请直接登录' });
+    }
+    const user = { id: uid(), account, nickname: String(body.nickname).trim(), source: 'local', password: String(body.password) };
+    d.users.push(user);
+    d.favorites[user.id] = [];
+    return reply(201, { user: publicUser(user) });
+  }, true);
+
+  on('POST', '/api/auth/login', ({ body, db: d }) => {
+    const invalid = validateAccount(body.account) || validatePassword(body.password);
+    if (invalid) return bad(invalid);
+    const account = String(body.account).trim().toLowerCase();
+    const user = d.users.find((u) => u.account === account);
+    if (user && user.disabled) return reply(403, { error: 'account_disabled', error_description: '该账号已停用，请联系管理员' });
+    if (!user || user.password !== String(body.password)) {
+      return reply(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
+    }
+    return reply(200, { ...issueTokens(user), user: publicUser(user) });
+  }, true);
+
+  on('POST', '/api/auth/huawei', ({ body }) => {
+    if (!str(body.authorizationCode)) return bad('缺少 Huawei authorizationCode');
+    return reply(501, { error: 'huawei_login_failed', error_description: '华为账号登录仅在鸿蒙 App 内可用' });
+  }, true);
+
+  on('POST', '/api/auth/refresh', ({ body, db: d }) => {
+    const rt = body.refresh_token;
+    if (!rt) return bad('缺少 refresh_token');
+    const v = verifyToken(rt, 'refresh');
+    if (!v) return reply(401, { error: 'invalid_grant', error_description: 'refresh_token 无效或已过期' });
+    const user = d.users.find((u) => u.id === v.sub);
+    if (!user) return reply(401, { error: 'invalid_grant', error_description: '用户不存在' });
+    delete d.tokens[rt];
+    return reply(200, { ...issueTokens(user), user: publicUser(user) });
+  }, true);
+
+  on('POST', '/api/auth/logout', ({ body, db: d }) => {
+    if (body.refresh_token) delete d.tokens[body.refresh_token];
+    if (body.access_token) delete d.tokens[body.access_token];
+    return reply(200, { revoked: true });
+  }, true);
+
+  on('POST', '/api/introspect', ({ body, db: d }) => {
+    if (!body.token) return bad('缺少 token');
+    const v = verifyToken(body.token, 'access') || verifyToken(body.token, 'refresh');
+    const user = v && d.users.find((u) => u.id === v.sub);
+    if (!user) return reply(200, { active: false });
+    return reply(200, {
+      active: true, sub: user.id, username: user.account, iss: 'tripwise-demo',
+      exp: Math.floor(v.exp / 1000), scope: 'tripwise',
+    });
+  }, true);
+
+  on('GET', '/api/me', ({ auth }) => reply(200, { user: publicUser(auth.user) }));
+
+  // trips
+  function parseTripBody(body, partial) {
+    const out = {};
+    if (!partial || body.title !== undefined) {
+      out.title = str(body.title);
+      if (!out.title) return { error: '请填写行程名称' };
+    }
+    if (!partial || body.destination !== undefined) {
+      out.destination = str(body.destination);
+      if (!out.destination) return { error: '请填写目的地' };
+    }
+    if (!partial || body.startDate !== undefined) {
+      out.startDate = new Date(str(body.startDate));
+      if (Number.isNaN(out.startDate.getTime())) return { error: '出发日期无效' };
+    }
+    if (!partial || body.endDate !== undefined) {
+      out.endDate = new Date(str(body.endDate));
+      if (Number.isNaN(out.endDate.getTime())) return { error: '返回日期无效' };
+    }
+    if (out.startDate && out.endDate && out.endDate < out.startDate) {
+      return { error: '返回日期不能早于出发日期' };
+    }
+    if (body.note !== undefined) out.note = str(body.note);
+    if (body.budget !== undefined) {
+      if (body.budget === null) out.budget = null;
+      else {
+        const n = Number(body.budget);
+        if (!Number.isFinite(n) || n <= 0) return { error: '预算需为大于 0 的数字' };
+        out.budget = n;
+      }
+    }
+    if (out.startDate) out.startDate = out.startDate.toISOString().slice(0, 10);
+    if (out.endDate) out.endDate = out.endDate.toISOString().slice(0, 10);
+    return { value: out };
+  }
+  const myTrips = (d, auth) => d.trips.filter((t) => t.userId === auth.sub);
+  function withTrip(fn) {
+    return (ctx) => {
+      const trip = ctx.db.trips.find((t) => t.id === ctx.params.id && t.userId === ctx.auth.sub);
+      if (!trip) return notFound('行程不存在');
+      return fn(ctx, trip);
+    };
+  }
+  const touch = (trip) => { trip.updatedAt = nowIso(); };
+
+  on('GET', '/api/trips', ({ db: d, auth, query }) => {
+    let trips = myTrips(d, auth);
+    const scope = query.scope;
+    if (scope === 'upcoming' || scope === 'past') {
+      const today = new Date().toISOString().slice(0, 10);
+      trips = trips.filter((t) => (scope === 'upcoming' ? t.endDate >= today : t.endDate < today));
+      trips.sort((a, b) => (scope === 'upcoming' ? a.startDate.localeCompare(b.startDate) : b.endDate.localeCompare(a.endDate)));
+    }
+    return reply(200, { trips });
+  });
+
+  on('POST', '/api/trips', ({ db: d, auth, body }) => {
+    const parsed = parseTripBody(body, false);
+    if (parsed.error) return bad(parsed.error);
+    const v = parsed.value;
+    const trip = {
+      id: uid(), userId: auth.sub, title: v.title, destination: v.destination,
+      startDate: v.startDate, endDate: v.endDate, note: v.note || '',
+      budget: v.budget === undefined ? null : v.budget,
+      activities: [], todos: [], packing: [], expenses: [], bookings: [], journal: [], members: [],
+      createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    d.trips.push(trip);
+    return reply(201, { trip });
+  });
+
+  on('GET', '/api/trips/:id', withTrip((ctx, trip) => reply(200, { trip })));
+
+  on('PUT', '/api/trips/:id', withTrip(({ body }, trip) => {
+    const parsed = parseTripBody(body, true);
+    if (parsed.error) return bad(parsed.error);
+    const v = parsed.value;
+    if (v.startDate && !v.endDate && trip.endDate < v.startDate) return bad('返回日期不能早于出发日期');
+    if (v.endDate && !v.startDate && v.endDate < trip.startDate) return bad('返回日期不能早于出发日期');
+    Object.assign(trip, v);
+    touch(trip);
+    return reply(200, { trip });
+  }));
+
+  on('DELETE', '/api/trips/:id', withTrip(({ db: d }, trip) => {
+    d.trips = d.trips.filter((t) => t !== trip);
+    return reply(200, { deleted: true });
+  }));
+
+  on('PUT', '/api/trips/:id/budget', withTrip(({ body }, trip) => {
+    if (body.budget === null) trip.budget = null;
+    else {
+      const n = Number(body.budget);
+      if (!Number.isFinite(n) || n <= 0) return bad('预算需为大于 0 的数字');
+      trip.budget = n;
+    }
+    touch(trip);
+    return reply(200, { trip });
+  }));
+
+  // activities
+  on('POST', '/api/trips/:id/activities', withTrip(({ body }, trip) => {
+    const dayIndex = Number(body.dayIndex);
+    const title = str(body.title);
+    const time = str(body.time);
+    const type = str(body.type) || 'sightseeing';
+    const note = str(body.note);
+    if (!Number.isInteger(dayIndex) || dayIndex < 0) return bad('dayIndex 无效');
+    if (!title) return bad('请填写安排内容');
+    if (!ACTIVITY_TYPES.includes(type)) return bad('安排类型无效');
+    const activity = { id: uid(), dayIndex, title, time: time || null, type, note: note || null, done: false };
+    trip.activities.push(activity);
+    touch(trip);
+    return reply(201, { activity });
+  }));
+  on('PUT', '/api/trips/:id/activities/:aid', withTrip(({ body, params }, trip) => {
+    const a = trip.activities.find((x) => x.id === params.aid);
+    if (!a) return notFound('安排不存在');
+    if (body.title !== undefined && str(body.title)) a.title = str(body.title);
+    if (body.time !== undefined) a.time = str(body.time) || null;
+    if (body.done !== undefined) a.done = Boolean(body.done);
+    touch(trip);
+    return reply(200, { activity: a });
+  }));
+  on('DELETE', '/api/trips/:id/activities/:aid', withTrip(({ params }, trip) => {
+    trip.activities = trip.activities.filter((a) => a.id !== params.aid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // todos
+  on('POST', '/api/trips/:id/todos', withTrip(({ body }, trip) => {
+    const title = str(body.title);
+    if (!title) return bad('请填写待办内容');
+    const todo = { id: uid(), title, done: false };
+    trip.todos.push(todo);
+    touch(trip);
+    return reply(201, { todo });
+  }));
+  on('PUT', '/api/trips/:id/todos/:tid', withTrip(({ body, params }, trip) => {
+    const t = trip.todos.find((x) => x.id === params.tid);
+    if (!t) return notFound('待办不存在');
+    if (body.title !== undefined && str(body.title)) t.title = str(body.title);
+    if (body.done !== undefined) t.done = Boolean(body.done);
+    touch(trip);
+    return reply(200, { todo: t });
+  }));
+  on('DELETE', '/api/trips/:id/todos/:tid', withTrip(({ params }, trip) => {
+    trip.todos = trip.todos.filter((t) => t.id !== params.tid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // packing
+  on('POST', '/api/trips/:id/packing/template', withTrip((ctx, trip) => {
+    const existing = new Set(trip.packing.map((p) => p.name));
+    for (const name of PACKING_TEMPLATE) {
+      if (!existing.has(name)) trip.packing.push({ id: uid(), name, done: false });
+    }
+    touch(trip);
+    return reply(200, { trip });
+  }));
+  on('POST', '/api/trips/:id/packing', withTrip(({ body }, trip) => {
+    const name = str(body.name);
+    if (!name) return bad('请填写行李名称');
+    if (trip.packing.some((p) => p.name === name)) {
+      return reply(409, { error: 'duplicate', error_description: '该行李已存在' });
+    }
+    const item = { id: uid(), name, done: false };
+    trip.packing.push(item);
+    touch(trip);
+    return reply(201, { item });
+  }));
+  on('PUT', '/api/trips/:id/packing/:pid', withTrip(({ body, params }, trip) => {
+    const item = trip.packing.find((x) => x.id === params.pid);
+    if (!item) return notFound('行李不存在');
+    if (body.name !== undefined && str(body.name)) item.name = str(body.name);
+    if (body.done !== undefined) item.done = Boolean(body.done);
+    touch(trip);
+    return reply(200, { item });
+  }));
+  on('DELETE', '/api/trips/:id/packing/:pid', withTrip(({ params }, trip) => {
+    trip.packing = trip.packing.filter((p) => p.id !== params.pid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // expenses
+  on('POST', '/api/trips/:id/expenses', withTrip(({ body }, trip) => {
+    const title = str(body.title);
+    const amount = Number(body.amount);
+    const category = str(body.category) || 'other';
+    if (!title) return bad('请填写花费项目');
+    if (!Number.isFinite(amount) || amount <= 0) return bad('金额需为大于 0 的数字');
+    if (!EXPENSE_CATEGORIES.includes(category)) return bad('花费分类无效');
+    const expense = { id: uid(), title, amount, category };
+    trip.expenses.push(expense);
+    touch(trip);
+    return reply(201, { expense });
+  }));
+  on('DELETE', '/api/trips/:id/expenses/:eid', withTrip(({ params }, trip) => {
+    trip.expenses = trip.expenses.filter((e) => e.id !== params.eid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // bookings
+  on('POST', '/api/trips/:id/bookings', withTrip(({ body }, trip) => {
+    const title = str(body.title);
+    const type = str(body.type) || 'other';
+    if (!title) return bad('请填写预订标题');
+    if (!BOOKING_TYPES.includes(type)) return bad('预订类型无效');
+    if (body.start && Number.isNaN(new Date(body.start).getTime())) return bad('开始日期无效');
+    if (body.end && Number.isNaN(new Date(body.end).getTime())) return bad('结束日期无效');
+    const booking = {
+      id: uid(), type, title,
+      provider: str(body.provider) || null,
+      confirmationNo: str(body.confirmationNo) || null,
+      start: body.start ? new Date(body.start).toISOString() : null,
+      end: body.end ? new Date(body.end).toISOString() : null,
+      note: str(body.note) || null,
+    };
+    trip.bookings.push(booking);
+    trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
+    touch(trip);
+    return reply(201, { booking });
+  }));
+  on('DELETE', '/api/trips/:id/bookings/:bid', withTrip(({ params }, trip) => {
+    trip.bookings = trip.bookings.filter((b) => b.id !== params.bid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // journal
+  on('POST', '/api/trips/:id/journal', withTrip(({ body }, trip) => {
+    const text = str(body.text);
+    const dayIndex = Number(body.dayIndex);
+    const mood = str(body.mood) || 'happy';
+    if (!text) return bad('日记内容不能为空');
+    if (!Number.isInteger(dayIndex) || dayIndex < 0) return bad('dayIndex 无效');
+    if (!MOODS.includes(mood)) return bad('mood 无效');
+    const entry = { id: uid(), dayIndex, title: str(body.title) || null, text, mood, createdAt: nowIso() };
+    trip.journal.push(entry);
+    touch(trip);
+    return reply(201, { entry });
+  }));
+  on('DELETE', '/api/trips/:id/journal/:jid', withTrip(({ params }, trip) => {
+    trip.journal = trip.journal.filter((j) => j.id !== params.jid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // members
+  on('PUT', '/api/trips/:id/members', withTrip(({ body }, trip) => {
+    const members = body.members;
+    if (!Array.isArray(members) || members.some((m) => typeof m !== 'string')) return bad('members 必须是字符串数组');
+    trip.members = members.map((m) => m.trim()).filter(Boolean);
+    touch(trip);
+    return reply(200, { trip });
+  }));
+
+  // favorites / destinations / stats
+  const favsOf = (d, auth) => d.favorites[auth.sub] || (d.favorites[auth.sub] = []);
+  on('GET', '/api/favorites', ({ db: d, auth }) => reply(200, { ids: favsOf(d, auth) }));
+  on('PUT', '/api/favorites', ({ db: d, auth, body }) => {
+    const ids = body.ids;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) return bad('ids 必须是字符串数组');
+    d.favorites[auth.sub] = Array.from(new Set(ids));
+    return reply(200, { ids: d.favorites[auth.sub] });
+  });
+  on('POST', '/api/favorites/:did', ({ db: d, auth, params }) => {
+    if (!demoDestinations().some((x) => x.id === params.did)) return notFound('目的地不存在');
+    const cur = favsOf(d, auth);
+    if (!cur.includes(params.did)) cur.push(params.did);
+    return reply(200, { ids: cur });
+  });
+  on('DELETE', '/api/favorites/:did', ({ db: d, auth, params }) => {
+    d.favorites[auth.sub] = favsOf(d, auth).filter((x) => x !== params.did);
+    return reply(200, { ids: d.favorites[auth.sub] });
+  });
+  on('GET', '/api/destinations', () => reply(200, { destinations: demoDestinations() }), true);
+  on('GET', '/api/destinations/:did', ({ params }) => {
+    const dest = demoDestinations().find((x) => x.id === params.did);
+    return dest ? reply(200, { destination: dest }) : notFound('目的地不存在');
+  }, true);
+  on('GET', '/api/stats', ({ db: d, auth }) => {
+    const trips = myTrips(d, auth);
+    const today = new Date().toISOString().slice(0, 10);
+    const past = trips.filter((t) => t.endDate < today);
+    const days = past.reduce((sum, t) => sum + Math.round((new Date(t.endDate) - new Date(t.startDate)) / 86400000) + 1, 0);
+    return reply(200, {
+      stats: {
+        trips: trips.length,
+        visitedDestinations: new Set(trips.map((t) => t.destination)).size,
+        openTodos: trips.reduce((s, t) => s + t.todos.filter((x) => !x.done).length, 0),
+        favorites: favsOf(d, auth).length,
+        traveledDays: days,
+        totalSpent: trips.reduce((s, t) => s + t.expenses.reduce((a, e) => a + e.amount, 0), 0),
+      },
+    });
+  });
+
+  // ---------- 演示 AI:不调用任何大模型,用目录数据拼出示例 ----------
+  const DEST_KEYS = {
+    kyoto: ['京都', 'kyoto', '关西', '日本'],
+    dali: ['大理', 'dali', '洱海', '云南'],
+    chengdu: ['成都', 'chengdu', '四川', '熊猫'],
+    chiangmai: ['清迈', 'chiang mai', 'chiangmai', '泰国'],
+    iceland: ['冰岛', 'iceland', '极光'],
+    santorini: ['圣托里尼', 'santorini', '希腊', '爱琴海'],
+  };
+  function matchDest(text) {
+    const t = String(text).toLowerCase();
+    return demoDestinations().find((d) => [d.name, ...(DEST_KEYS[d.id] || [])].some((k) => t.indexOf(k.toLowerCase()) >= 0)) || null;
+  }
+  const CN_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  function matchDays(text) {
+    const m = /(\d{1,2}|[一两二三四五六七八九十])\s*(?:天|日|晚|days?|nights?)/i.exec(text);
+    if (!m) return null;
+    const n = CN_NUM[m[1]] || parseInt(m[1], 10);
+    return Number.isFinite(n) ? Math.max(1, Math.min(14, n)) : null;
+  }
+  function guessType(title) {
+    if (/市场|夜市|小吃|火锅|串串|晚餐|午餐|咖啡|茶社|烹饪|早市|汤豆腐/.test(title)) return 'food';
+    if (/自驾|高铁|机场|航班|码头/.test(title)) return 'transport';
+    if (/手工艺|购物|市集/.test(title)) return 'shopping';
+    if (/温泉|按摩|日落|夜景|发呆|自由/.test(title)) return 'free';
+    if (/入住|酒店|民宿|客栈/.test(title)) return 'hotel';
+    return 'sightseeing';
+  }
+  const TIMES = ['09:00', '13:30', '18:30', '20:30'];
+
+  function demoItinerary(prompt, locale) {
+    const matched = matchDest(prompt);
+    const destinations = demoDestinations();
+    const dest = matched || destinations[prompt.length % destinations.length];
+    const n = matchDays(prompt) || dest.suggestedDays;
+    const en = /^en/i.test(locale || '');
+    const days = [];
+    for (let i = 0; i < n; i++) {
+      const plan = dest.dailyPlan[i];
+      const titles = plan || [
+        en ? 'Slow morning, explore the neighborhood' : '睡到自然醒,周边随意逛逛',
+        (en ? 'Explore ' : '探索 · ') + (dest.highlights[i % dest.highlights.length] || dest.name),
+        en ? 'Local dinner' : '当地特色晚餐',
+      ];
+      days.push({
+        dayIndex: i,
+        activities: titles.map((title, j) => ({
+          title,
+          time: TIMES[j] || null,
+          type: plan ? guessType(title) : (j === 0 ? 'free' : j === 2 ? 'food' : 'sightseeing'),
+          note: i === 0 && j === 0 ? (en ? 'Best season: ' : '最佳季节:') + dest.bestSeason : null,
+        })),
+      });
+    }
+    const overview = (matched ? '' : (en
+      ? 'This demo uses the local destination catalogue; here is ' + dest.name + '. '
+      : '演示模式使用本地目的地目录，先用「' + dest.name + '」给你示范。')) + dest.summary;
+    return {
+      destination: dest.name,
+      title: en ? dest.name + ' · ' + n + '-day trip' : dest.name + ' ' + n + ' 日 · ' + dest.tags.slice(0, 2).join('与') + '之旅',
+      overview,
+      days,
+    };
+  }
+
+  function demoChat(message) {
+    const dest = matchDest(message);
+    const t = message;
+    if (/签证|visa/i.test(t)) {
+      return (dest ? dest.name + '的签证政策请以官方渠道为准。' : '签证政策请以目的地官方渠道为准。')
+        + '一般建议:提前 4-6 周准备材料,护照有效期留足 6 个月以上,行程单和酒店预订单打印一份随身带。';
+    }
+    if (/预算|花费|多少钱|贵|省钱/.test(t)) {
+      return '预算可以按「交通 40% · 住宿 30% · 餐饮 20% · 门票与购物 10%」先粗分,再按目的地调整。'
+        + '在行程详情的「预算」页设好总额,每笔花费记进去,超支会直接标红提醒你。';
+    }
+    if (/行李|带什么|打包|装备/.test(t)) {
+      return '基础清单:证件、充电器与充电宝、换洗衣物、舒适步行鞋、洗漱包、常用药、防晒、雨伞。'
+        + '在行程的「行李」页点「按模板补齐」,这些会一次性加进去。';
+    }
+    if (dest) {
+      return dest.name + '(' + dest.region + '):' + dest.summary + '\n\n最佳季节:' + dest.bestSeason
+        + '。建议玩 ' + dest.suggestedDays + ' 天,别错过' + dest.highlights.slice(0, 3).join('、') + '。';
+    }
+    return '我可以帮你比较目的地、估算预算、列行李清单。试试问我「京都几月去最好」或「大理三天怎么安排」。'
+      + '如果想直接拿到一份按天的安排,切到「生成行程」更方便。';
+  }
+
+  function validatePrompt(body, field) {
+    const v = body && body[field];
+    const locale = body && body.locale !== undefined ? body.locale : 'en';
+    if (typeof v !== 'string' || v.length < 1 || v.length > 4000 || !v.trim()) return null;
+    if (typeof locale !== 'string' || locale.length > 16) return null;
+    return { text: v.trim(), locale: locale || 'en' };
+  }
+  const AI_BAD = { error: 'invalid_request', error_description: 'Invalid AI request' };
+
+  on('GET', '/api/ai/status', () => reply(200, { configured: demoDestinations().length > 0, model: 'demo-sample' }));
+  on('POST', '/api/ai/chat', ({ body }) => {
+    const p = validatePrompt(body, 'message');
+    if (!p) return reply(400, AI_BAD);
+    return reply(200, { reply: demoChat(p.text), model: 'demo-sample' });
+  });
+  on('POST', '/api/ai/itinerary', ({ body }) => {
+    const p = validatePrompt(body, 'prompt');
+    if (!p) return reply(400, AI_BAD);
+    if (!demoDestinations().length) return reply(503, { error: 'not_configured', error_description: '暂无已发布的演示目的地，请先在管理后台添加或发布目的地' });
+    return reply(200, { itinerary: demoItinerary(p.text, p.locale), model: 'demo-sample' });
+  });
+
+  // ---------- 导出 ----------
+  window.TW = {
+    connect,
+    conn,
+    session: getSession,
+    onAuthLost(fn) { lostHandlers.push(fn); },
+    login,
+    register,
+    logout,
+    me,
+    introspect,
+    get: (p) => send('GET', p),
+    post: (p, b) => send('POST', p, b === undefined ? {} : b),
+    put: (p, b) => send('PUT', p, b === undefined ? {} : b),
+    del: (p) => send('DELETE', p),
+    store,
+    sso,
+    demoAdmin,
+    reloadDemo,
+    resetDemo,
+    DEMO_ACCOUNT,
+    DEFAULT_BASE,
+    ApiError,
+  };
+})();

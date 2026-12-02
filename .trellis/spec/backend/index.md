@@ -19,7 +19,7 @@ src/auth.js          Token issue/verify, publicUser(), requireAuth() (+ requireA
 src/jwt.js           HS256 JWT sign/verify
 src/oauth2.js        azurekiln-oauth2 gateway (password grant, refresh, RFC 7662 introspection)
 src/huawei.js        Huawei Account Kit code exchange
-src/catalog.js       Destination seed data (now only used to seed db.destinations)
+src/catalog.js       Destination catalog (C2 migrates it to db.destinations seed data)
 src/routes/<area>.js Each exports registerRoutes(router)
 scripts/smoke.js     End-to-end smoke test (spawns the server on a random port with a temp DATA_DIR)
 test/*.test.js       node:test unit/integration tests
@@ -66,6 +66,8 @@ module.exports = { registerRoutes };
 - Short Chinese comments explaining *why*, matching existing files. User-facing messages in Chinese.
 
 ## Testing
+
+- Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
 - Integration tests spawn the real server (`spawn(process.execPath, ['src/server.js'], { env: { PORT, DATA_DIR } })`) on a random port with a temp `DATA_DIR`, wait for the `listening` log line, then use global `fetch`. Kill the child in `after()`.

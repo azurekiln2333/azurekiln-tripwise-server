@@ -1,0 +1,2500 @@
+/* 行程有谱 · 页面与交互
+ * 所有数据都经 window.TW(assets/api.js)读写:连上本地服务时是真实接口,否则是浏览器内演示后端。
+ */
+(function () {
+  'use strict';
+
+  const TW = window.TW;
+
+  // ============================ 常量 ============================
+  const TYPE = {
+    sightseeing: { label: '观光', icon: 'camera' },
+    transport: { label: '交通', icon: 'route' },
+    food: { label: '美食', icon: 'food' },
+    hotel: { label: '住宿', icon: 'bed' },
+    shopping: { label: '购物', icon: 'bag' },
+    free: { label: '自由活动', icon: 'coffee' },
+  };
+  const CAT = {
+    transport: { label: '交通', icon: 'route' },
+    hotel: { label: '住宿', icon: 'bed' },
+    food: { label: '餐饮', icon: 'food' },
+    ticket: { label: '门票', icon: 'ticket' },
+    shopping: { label: '购物', icon: 'bag' },
+    other: { label: '其他', icon: 'more' },
+  };
+  const BOOK = { flight: '机票', hotel: '酒店', train: '火车', other: '其他' };
+  const BOOK_ICON = { flight: 'plane', hotel: 'bed', train: 'train', other: 'ticket' };
+  const MOOD = { okay: '一般', fine: '还行', happy: '开心', surprised: '惊喜', unforgettable: '难忘' };
+  const PACKING_TEMPLATE = [
+    '身份证 / 护照', '充电器与充电宝', '换洗衣物', '舒适步行鞋', '洗漱包',
+    '常用药', '防晒霜', '雨伞', '水杯', '相机 / 存储卡',
+  ];
+  const QUICK_TODOS = ['办理签证', '预订机票', '预订酒店', '兑换外币', '购买旅行保险', '下载离线地图'];
+  const TIMES = ['09:00', '13:30', '18:30', '20:30'];
+  const PHOTOS = {
+    kyoto: { src: 'assets/stock/kyoto.jpg', w: 1280, h: 550, alt: '京都清水寺的朱红色三重塔与本堂' },
+    dali: { src: 'assets/stock/dali.jpg', w: 1400, h: 788, alt: '大理洱海湖面上停歇的海鸥与远山' },
+    chengdu: { src: 'assets/stock/chengdu.jpg', w: 1400, h: 933, alt: '成都的大熊猫在吃竹子' },
+    chiangmai: { src: 'assets/stock/chiangmai.jpg', w: 1280, h: 853, alt: '清迈的金色佛塔寺庙' },
+    iceland: { src: 'assets/stock/iceland.jpg', w: 1400, h: 933, alt: '冰岛斯科加瀑布与彩虹' },
+    santorini: { src: 'assets/stock/santorini.jpg', w: 1400, h: 934, alt: '圣托里尼的蓝顶教堂与爱琴海' },
+  };
+  const PLACES = {
+    kyoto: ['京都', 'kyoto', '关西'],
+    dali: ['大理', 'dali', '洱海'],
+    chengdu: ['成都', 'chengdu'],
+    chiangmai: ['清迈', 'chiang mai', 'chiangmai'],
+    iceland: ['冰岛', 'iceland', '雷克雅未克'],
+    santorini: ['圣托里尼', 'santorini'],
+  };
+  const NAV = [
+    { id: 'home', label: '首页', icon: 'home' },
+    { id: 'trips', label: '行程', icon: 'suitcase' },
+    { id: 'dests', label: '目的地', icon: 'compass' },
+  ];
+  const NAV_OF = { home: 'home', trips: 'trips', trip: 'trips', dests: 'dests', dest: 'dests', ai: 'trips' };
+  const TITLES = { home: '首页', trips: '我的行程', trip: '行程详情', dests: '目的地', dest: '目的地', ai: 'AI 助手' };
+  const TABS = [
+    { id: 'plan', label: '安排', icon: 'list' },
+    { id: 'todo', label: '待办', icon: 'checks' },
+    { id: 'pack', label: '行李', icon: 'luggage' },
+    { id: 'budget', label: '预算', icon: 'wallet' },
+    { id: 'book', label: '预订', icon: 'ticket' },
+    { id: 'journal', label: '日记', icon: 'book' },
+    { id: 'members', label: '同行', icon: 'users' },
+  ];
+  const TAG_FILTERS = ['全部', '美食', '人文', '自然', '海岛', '慢生活', '古城', '夜市'];
+  const AI_SUGGEST = [
+    '京都 4 天,秋天看红叶,节奏慢一点',
+    '大理 3 天,想骑行环洱海',
+    '成都周末 3 天,主要为了吃',
+    '冰岛 5 天自驾,冬天追极光',
+  ];
+  const CHAT_SUGGEST = ['京都几月去最好?', '去日本要准备哪些签证材料?', '三天两晚的预算怎么分?', '出国旅行行李带什么?'];
+  const PHONE_RE = /^1[3-9]\d{9}$/;
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',
+    suitcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    left: '<path d="M15 5l-7 7 7 7"/>',
+    right: '<path d="m9 5 7 7-7 7"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+    trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+    heart: '<path d="M12 20s-7-4.4-9-9a4.8 4.8 0 0 1 9-3 4.8 4.8 0 0 1 9 3c-2 4.6-9 9-9 9z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+    bed: '<path d="M3 18V7"/><path d="M21 18v-5a3 3 0 0 0-3-3h-7v6"/><path d="M3 15h18"/><circle cx="7" cy="11.5" r="2"/>',
+    train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><path d="m8 21 2-4M16 21l-2-4"/><path d="M9 14h.01M15 14h.01"/>',
+    ticket: '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>',
+    wallet: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M16 15h2"/><path d="M6 6V5a2 2 0 0 1 2-2h9"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M8 7h7"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+    checks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+    luggage: '<rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V4h6v3"/><path d="M10 11v5M14 11v5"/><path d="M9 20v1M15 20v1"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+    send: '<path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.5 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.9-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    food: '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6a2 2 0 0 0 2 2M11 3v6a2 2 0 0 1-2 2"/><path d="M17 21V3c-2 1-3 4-3 8h3"/>',
+    bag: '<path d="M6 8h12l-1 12H7z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+    coffee: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/>',
+    more: '<path d="M6 12h.01M12 12h.01M18 12h.01"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  };
+  const ic = (name) => '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="4" style="fill:var(--accent)"/><path d="M8 22.5c2.5-5 7-1.5 9.5-6S21 9 24 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="0.1 4.2"/><circle cx="8" cy="22.5" r="2.4" fill="#fff"/><path d="M24 6.5a3.2 3.2 0 0 1 3.2 3.2c0 2.4-3.2 5.3-3.2 5.3s-3.2-2.9-3.2-5.3A3.2 3.2 0 0 1 24 6.5z" fill="#fff"/></svg>';
+
+  // ============================ 状态 ============================
+  const S = {
+    conn: null,
+    user: null,
+    view: null,
+    params: {},
+    seq: 0,
+    pushNav: false,
+    scroll: {},
+    catalog: null,
+    favs: [],
+    stats: null,
+    upcoming: [],
+    scope: 'upcoming',
+    tripsData: [],
+    trip: null,
+    tab: 'plan',
+    day: null,
+    bkType: 'flight',
+    jnMood: 'happy',
+    dest: null,
+    destQ: '',
+    destTag: '全部',
+    favOnly: false,
+    ai: {
+      tab: 'gen', status: null, prompt: '', locale: 'zh-CN', result: null, model: null,
+      loading: false, error: null, start: 0, messages: [], sending: false,
+      editing: false, from: 'home',
+    },
+    authMode: 'login',
+    lf: { nick: '', acc: '', pw: '' },
+    loginNotice: null,
+    connOpen: false,
+    dlg: null,
+    dlgReturn: null,
+    dlgReturnKey: null,
+    menuOpen: false,
+    createOpen: false,
+    createReturn: null,
+    theme: 'system',
+  };
+
+  // ============================ 工具 ============================
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const money = (n) => '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  const sum = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const initial = (s) => String(s || '?').trim().charAt(0).toUpperCase() || '?';
+  const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+
+  const WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function localToday() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function addDays(s, n) {
+    const d = new Date(s + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  const diffDays = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+  const validDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
+  const validDT = (s) => !Number.isNaN(new Date(s).getTime());
+  function md(s) { const p = s.split('-'); return Number(p[1]) + '月' + Number(p[2]) + '日'; }
+  const wd = (s) => WD[new Date(s + 'T00:00:00Z').getUTCDay()];
+  const dotDate = (s) => s.slice(5).replace('-', '.');
+  function fmtRange(a, b) {
+    const now = String(new Date().getFullYear());
+    const pre = a.slice(0, 4) !== now ? a.slice(0, 4) + '年' : '';
+    if (a === b) return pre + md(a);
+    return pre + md(a) + ' – ' + (b.slice(0, 4) !== a.slice(0, 4) ? b.slice(0, 4) + '年' : '') + md(b);
+  }
+  function fmtDT(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  const tripDays = (t) => Math.max(1, diffDays(t.startDate, t.endDate) + 1);
+  function statusOf(t) {
+    const today = localToday();
+    if (today < t.startDate) return { k: 'upcoming', n: diffDays(today, t.startDate) };
+    if (today > t.endDate) return { k: 'past', n: diffDays(t.endDate, today) };
+    return { k: 'ongoing', n: diffDays(t.startDate, today) + 1 };
+  }
+  function statusBadge(t, onPhoto) {
+    const s = statusOf(t);
+    if (s.k === 'ongoing') return '<span class="badge badge-accent">旅行中 · 第 ' + s.n + ' 天</span>';
+    const cls = onPhoto ? 'badge badge-photo' : 'badge';
+    if (s.k === 'upcoming') return '<span class="' + cls + '">' + (s.n === 1 ? '明天出发' : s.n + ' 天后出发') + '</span>';
+    return '<span class="' + cls + '">已结束</span>';
+  }
+
+  function placeOf(text) {
+    const t = String(text || '').toLowerCase();
+    for (const id of Object.keys(PLACES)) if (PLACES[id].some((k) => t.indexOf(k) >= 0)) return id;
+    return null;
+  }
+  const photoOf = (text) => { const id = placeOf(text); return id ? PHOTOS[id] : null; };
+  function imgHTML(p, ratio, fallback) {
+    if (!p) return '<span class="ph" style="aspect-ratio:' + ratio + '" aria-hidden="true">' + esc(initial(fallback)) + '</span>';
+    return '<img class="od-media od-media-cover" style="--od-ratio:' + ratio + '" src="' + p.src + '" alt="' + esc(p.alt) + '" width="' + p.w + '" height="' + p.h + '" loading="lazy" decoding="async">';
+  }
+  const bgStyle = (p) => (p ? ' style="background-image:url(\'' + p.src + '\')"' : '');
+
+  function guessType(title) {
+    if (/市场|夜市|小吃|火锅|串串|晚餐|午餐|咖啡|茶社|烹饪|早市|汤豆腐/.test(title)) return 'food';
+    if (/自驾|高铁|机场|航班|码头/.test(title)) return 'transport';
+    if (/手工艺|购物|市集/.test(title)) return 'shopping';
+    if (/温泉|按摩|日落|夜景|发呆|自由/.test(title)) return 'free';
+    if (/入住|酒店|民宿|客栈/.test(title)) return 'hotel';
+    return 'sightseeing';
+  }
+
+  // ============================ 反馈 ============================
+  let toastTimer = null;
+  function toast(msg, kind) {
+    const t = $('#toast');
+    t.className = 'toast is-on' + (kind === 'bad' ? ' is-bad' : '');
+    t.innerHTML = ic(kind === 'bad' ? 'alert' : 'check') + '<span>' + esc(msg) + '</span>';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('is-on'), kind === 'bad' ? 4000 : 2600);
+  }
+  function handleError(e) {
+    if (!e || e.code === 'session_expired') return;
+    toast(e.message || '操作没有成功,请重试', 'bad');
+  }
+
+  const BUSY = new WeakMap();
+  function busy(btn, on, label) {
+    if (!btn) return;
+    if (on) {
+      if (!BUSY.has(btn)) BUSY.set(btn, btn.innerHTML);
+      btn.setAttribute('aria-busy', 'true');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + esc(label || '处理中…') + '</span>';
+    } else {
+      if (BUSY.has(btn)) { btn.innerHTML = BUSY.get(btn); BUSY.delete(btn); }
+      btn.removeAttribute('aria-busy');
+      btn.disabled = false;
+    }
+  }
+
+  // 删除类操作:第一次点击变成「确认删除」,3 秒内再点才执行
+  const ARM = new WeakMap();
+  let armedEl = null;
+  let armTimer = null;
+  function disarm() {
+    clearTimeout(armTimer);
+    const b = armedEl;
+    armedEl = null;
+    if (!b) return;
+    const o = ARM.get(b);
+    if (o) {
+      b.innerHTML = o.html;
+      if (o.label) b.setAttribute('aria-label', o.label);
+      ARM.delete(b);
+    }
+    b.classList.remove('is-armed');
+  }
+  function armed(btn, text) {
+    if (btn.classList.contains('is-armed')) {
+      clearTimeout(armTimer);
+      armedEl = null;
+      return true;
+    }
+    disarm();
+    ARM.set(btn, { html: btn.innerHTML, label: btn.getAttribute('aria-label') });
+    btn.classList.add('is-armed');
+    btn.innerHTML = ic('trash') + '<span>' + esc(text || '确认删除') + '</span>';
+    if (btn.hasAttribute('aria-label')) btn.setAttribute('aria-label', '再次点击' + (text || '确认删除'));
+    armedEl = btn;
+    armTimer = setTimeout(disarm, 3000);
+    return false;
+  }
+
+  // ============================ 表单校验 ============================
+  const required = (msg) => (v) => (String(v).trim() ? '' : msg);
+  const positive = (msg) => (v) => {
+    const n = Number(String(v).trim());
+    return String(v).trim() && Number.isFinite(n) && n > 0 ? '' : msg;
+  };
+  const V = {
+    'lf-nick': (v) => (!v.trim() ? '请输入昵称' : v.trim().length > 20 ? '昵称不能超过 20 个字' : ''),
+    'lf-acc': (v) => (!v.trim() ? '请输入账号' : !PHONE_RE.test(v.trim()) && !EMAIL_RE.test(v.trim()) ? '请输入正确的手机号或邮箱' : ''),
+    'lf-pw': (v) => (v.length < 6 ? '密码至少 6 位' : ''),
+    'api-base': (v) => (/^https?:\/\/[^\s/]+/i.test(v.trim()) ? '' : '请输入以 http:// 或 https:// 开头的地址'),
+    'tf-title': required('请填写行程名称'),
+    'tf-dest': required('请填写目的地'),
+    'tf-start': (v) => (validDate(v) ? '' : '请选择出发日期'),
+    'tf-end': (v) => {
+      if (!validDate(v)) return '请选择返回日期';
+      const s = val('tf-start');
+      return validDate(s) && v < s ? '返回日期不能早于出发日期' : '';
+    },
+    'tf-budget': (v) => (!v.trim() || (Number.isFinite(Number(v)) && Number(v) > 0) ? '' : '预算需为大于 0 的数字'),
+    'act-title': required('请填写安排内容'),
+    'ea-title': required('请填写安排内容'),
+    'td-title': required('请填写待办内容'),
+    'pk-name': (v) => (!v.trim() ? '请填写行李名称' : S.trip && S.trip.packing.some((p) => p.name === v.trim()) ? '该行李已存在' : ''),
+    'bd-amount': positive('预算需为大于 0 的数字'),
+    'exp-title': required('请填写花费项目'),
+    'exp-amount': positive('金额需为大于 0 的数字'),
+    'bk-title': required('请填写预订标题'),
+    'bk-start': (v) => (!v || validDT(v) ? '' : '开始时间无效'),
+    'bk-end': (v) => {
+      if (!v) return '';
+      if (!validDT(v)) return '结束时间无效';
+      const s = val('bk-start');
+      return s && v < s ? '结束时间不能早于开始时间' : '';
+    },
+    'jn-text': required('日记内容不能为空'),
+    'mb-name': (v) => (!v.trim() ? '请填写成员名字' : v.trim().length > 20 ? '名字不超过 20 个字'
+      : S.trip && S.trip.members.indexOf(v.trim()) >= 0 ? '已经在同行名单里了' : ''),
+    'ai-prompt': (v) => (!v.trim() ? '先描述一下你的旅行想法' : v.length > 4000 ? '最多 4000 字' : ''),
+  };
+  const LABELS = {
+    'lf-nick': '昵称', 'lf-acc': '账号', 'lf-pw': '密码', 'tf-title': '行程名称', 'tf-dest': '目的地',
+    'tf-start': '出发日期', 'tf-end': '返回日期', 'tf-budget': '预算', 'exp-title': '花费项目', 'exp-amount': '金额',
+    'bk-title': '预订标题', 'bk-start': '开始时间', 'bk-end': '结束时间',
+  };
+
+  function setErr(id, msg) {
+    const el = document.getElementById(id);
+    const er = document.getElementById(id + '-err');
+    if (!el) return;
+    if (msg) {
+      el.setAttribute('aria-invalid', 'true');
+      if (er) { er.innerHTML = ic('alert') + '<span>' + esc(msg) + '</span>'; er.hidden = false; }
+    } else {
+      el.removeAttribute('aria-invalid');
+      if (er) { er.hidden = true; er.innerHTML = ''; }
+    }
+  }
+  function check(id) {
+    const el = document.getElementById(id);
+    if (!el || !V[id]) return '';
+    const msg = V[id](el.value);
+    setErr(id, msg);
+    return msg;
+  }
+  function checkAll(ids, sumId) {
+    const bad = [];
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.dataset.dirty = '1';
+      const m = check(id);
+      if (m) bad.push({ id, m });
+    });
+    const sumEl = sumId && document.getElementById(sumId);
+    if (sumEl) {
+      if (bad.length >= 2) {
+        sumEl.innerHTML = ic('alert') + '<div><strong>还有 ' + bad.length + ' 处需要修改</strong><ul>'
+          + bad.map((b) => '<li><button type="button" class="link-btn" data-act="focus-field" data-id="' + b.id + '">'
+            + esc((LABELS[b.id] || '') + (LABELS[b.id] ? ':' : '') + b.m) + '</button></li>').join('')
+          + '</ul></div>';
+        sumEl.hidden = false;
+      } else {
+        sumEl.hidden = true;
+        sumEl.innerHTML = '';
+      }
+    }
+    if (bad.length) {
+      const first = document.getElementById(bad[0].id);
+      if (first && bad.length < 2) first.focus();
+      else if (sumEl) sumEl.focus && sumEl.setAttribute('tabindex', '-1'), sumEl && sumEl.focus();
+      return false;
+    }
+    return true;
+  }
+  function showFormAlert(sumId, msg) {
+    const el = document.getElementById(sumId);
+    if (!el) { toast(msg, 'bad'); return; }
+    el.innerHTML = ic('alert') + '<span>' + esc(msg) + '</span>';
+    el.hidden = false;
+  }
+
+  function fieldHTML(o) {
+    const id = o.id;
+    const attrs = ' id="' + id + '" aria-describedby="' + id + '-err"' + (o.attrs ? ' ' + o.attrs : '');
+    let control;
+    if (o.tag === 'textarea') {
+      control = '<textarea class="textarea"' + attrs + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + '>' + esc(o.value || '') + '</textarea>';
+    } else if (o.tag === 'select') {
+      control = '<select class="select"' + attrs + '>' + o.options.map((op) => '<option value="' + esc(op.value) + '"' + (String(op.value) === String(o.value) ? ' selected' : '') + '>' + esc(op.label) + '</option>').join('') + '</select>';
+    } else {
+      control = '<input class="input" type="' + (o.type || 'text') + '"' + attrs + ' value="' + esc(o.value == null ? '' : o.value) + '"' + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + '>';
+    }
+    return '<div class="field' + (o.cls ? ' ' + o.cls : '') + '">'
+      + '<label for="' + id + '"' + (o.srLabel ? ' class="sr-only"' : '') + '>' + esc(o.label) + (o.opt ? ' <span class="opt">(选填)</span>' : '') + '</label>'
+      + control
+      + (o.hint ? '<p class="hint">' + esc(o.hint) + '</p>' : '')
+      + '<p class="err" id="' + id + '-err" hidden></p></div>';
+  }
+
+  // ============================ 主题 ============================
+  function applyTheme() {
+    const root = document.documentElement;
+    if (S.theme === 'light' || S.theme === 'dark') root.setAttribute('data-theme', S.theme);
+    else root.removeAttribute('data-theme');
+  }
+
+  // ============================ 启动与登录 ============================
+  async function boot() {
+    S.theme = TW.store.get('tw.theme') || 'system';
+    applyTheme();
+    wire();
+    TW.onAuthLost(() => {
+      if (!S.user) return;
+      S.user = null;
+      S.loginNotice = '登录已过期,请重新登录';
+      closeDialog();
+      showLogin();
+    });
+    S.conn = await TW.connect();
+    if (TW.session()) {
+      try {
+        S.user = await TW.me();
+        showApp();
+        return;
+      } catch (e) {
+        if (e.code !== 'session_expired') S.loginNotice = e.message;
+      }
+    }
+    if (S.conn.mode === 'demo' && !S.lf.acc) S.lf = { nick: '', acc: TW.DEMO_ACCOUNT.account, pw: TW.DEMO_ACCOUNT.password };
+    showLogin();
+  }
+
+  function connText(c) {
+    if (!c || c.mode === 'pending') return { title: '正在检测…', sub: '' };
+    if (c.mode === 'remote') {
+      return { title: '已连接本地服务', sub: c.base.replace(/^https?:\/\//, '') + ' · ' + (c.authMode === 'gateway' ? '网关认证' : '本地认证') };
+    }
+    return { title: '演示模式', sub: '没连上 ' + c.base.replace(/^https?:\/\//, '') + ',数据只存在这个浏览器里' };
+  }
+
+  function showLogin() {
+    ++S.seq;
+    closeMenu();
+    closeCreateMenu();
+    $('#boot').hidden = true;
+    $('#app').hidden = true;
+    const el = $('#login');
+    el.innerHTML = loginHTML();
+    el.hidden = false;
+    document.title = (S.authMode === 'register' ? '注册' : '登录') + ' · 行程有谱';
+  }
+
+  function loginHTML() {
+    const reg = S.authMode === 'register';
+    const demo = S.conn && S.conn.mode === 'demo';
+    return '<section class="login-art">'
+      + '<span class="logo">' + LOGO + '行程有谱</span>'
+      + '<div><h1>把旅行安排好。</h1>'
+      + '<p>规划每天的安排，整理清单、预订和开销。</p></div>'
+      + '</section>'
+      + '<main class="login-main"><div class="login-card">'
+      + '<div class="od-stack" style="--od-gap:6px"><h2 class="h2">' + (reg ? '创建账号' : '欢迎回来') + '</h2>'
+      + '<p class="muted">' + (reg ? '注册后会自动登录' : '登录后继续规划你的旅程') + '</p></div>'
+      + (S.loginNotice ? '<div class="alert alert-warn" role="status">' + ic('info') + '<span>' + esc(S.loginNotice) + '</span></div>' : '')
+      + '<div class="seg" role="tablist" aria-label="登录或注册">'
+      + '<button type="button" role="tab" aria-selected="' + !reg + '" tabindex="' + (reg ? -1 : 0) + '" data-act="auth-mode" data-mode="login">登录</button>'
+      + '<button type="button" role="tab" aria-selected="' + reg + '" tabindex="' + (reg ? 0 : -1) + '" data-act="auth-mode" data-mode="register">注册</button></div>'
+      + '<div class="conn-card" id="conn-card">' + connCardHTML() + '</div>'
+      + (demo && !reg ? '<div class="demo-hint">' + ic('info') + '<span class="od-fill">演示账号 <span class="mono">' + TW.DEMO_ACCOUNT.account + '</span> / <span class="mono">' + TW.DEMO_ACCOUNT.password + '</span></span>'
+        + '<button type="button" class="btn btn-ghost" data-act="fill-demo">一键填入</button></div>' : '')
+      + '<div class="od-stack" style="--od-gap:16px">'
+      + '<div class="alert alert-bad" id="lf-sum" role="alert" hidden></div>'
+      + (reg ? fieldHTML({ id: 'lf-nick', label: '昵称', value: S.lf.nick, placeholder: '旅伴们怎么称呼你', attrs: 'maxlength="20" autocomplete="nickname" data-enter="auth-submit"' }) : '')
+      + fieldHTML({ id: 'lf-acc', label: '账号', value: S.lf.acc, placeholder: '手机号或邮箱', attrs: 'autocomplete="username" inputmode="email" data-enter="auth-submit"' })
+      + '<div class="field"><label for="lf-pw">密码</label><div class="pw-wrap">'
+      + '<input class="input" type="password" id="lf-pw" aria-describedby="lf-pw-err" value="' + esc(S.lf.pw) + '" placeholder="至少 6 位" autocomplete="' + (reg ? 'new-password' : 'current-password') + '" data-enter="auth-submit">'
+      + '<button type="button" class="icon-btn" data-act="pw-toggle" aria-pressed="false" aria-label="显示密码">' + ic('eye') + '</button></div>'
+      + '<p class="err" id="lf-pw-err" hidden></p></div>'
+      + '<button type="button" class="btn btn-primary btn-block" data-act="auth-submit">' + (reg ? '注册并登录' : '登录') + '</button>'
+      + '</div>'
+      + '<div class="or">或</div>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-act="sso-login">' + ic('key') + '<span>SSO 单点登录</span></button>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-act="huawei">' + ic('user') + '<span>华为账号登录</span></button>'
+      + '<p class="hint" id="huawei-note" hidden>华为账号登录需要在鸿蒙 App 内拉起授权,网页版暂不支持,请使用账号密码登录。</p>'
+      + '</div></main>';
+  }
+
+  function connCardHTML() {
+    const c = S.conn || {};
+    const t = connText(c);
+    return '<div class="conn-row"><span class="dot dot-' + (c.mode || 'pending') + '" aria-hidden="true"></span>'
+      + '<span class="od-fill"><strong>' + esc(t.title) + '</strong><span class="sub">' + esc(t.sub) + '</span></span>'
+      + '<button type="button" class="btn btn-ghost" data-act="reconnect-login">' + ic('refresh') + '<span>重新检测</span></button></div>'
+      + (S.connOpen
+        ? '<div class="conn-base">' + fieldHTML({ id: 'api-base', label: '服务地址', srLabel: true, value: c.base || TW.DEFAULT_BASE, placeholder: TW.DEFAULT_BASE, attrs: 'inputmode="url" autocomplete="off" data-enter="connect-base"' })
+          + '<button type="button" class="btn" data-act="connect-base">连接</button></div>'
+        : '<div><button type="button" class="link-btn" data-act="conn-open">连接其他地址' + ic('right') + '</button></div>');
+  }
+
+  async function afterConnect(prevKey) {
+    const key = S.conn.mode + '@' + S.conn.base;
+    if (prevKey === key) return false;
+    S.catalog = null;
+    if (TW.session()) {
+      try {
+        S.user = await TW.me();
+        showApp();
+        return true;
+      } catch (e) { /* 继续走登录 */ }
+    }
+    if (S.conn.mode === 'demo') S.lf = { nick: '', acc: TW.DEMO_ACCOUNT.account, pw: TW.DEMO_ACCOUNT.password };
+    return false;
+  }
+
+  // ============================ 应用外壳 ============================
+  function showApp() {
+    $('#boot').hidden = true;
+    $('#login').hidden = true;
+    $('#login').innerHTML = '';
+    $('#app').hidden = false;
+    S.loginNotice = null;
+    renderChrome();
+    S.pushNav = true;
+    route(parseHash());
+  }
+
+  function renderChrome() {
+    renderNav();
+    const c = S.conn;
+    const chip = $('#conn-chip');
+    const t = connText(c);
+    chip.innerHTML = '<span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="txt">' + (c.mode === 'remote' ? '本地服务' : '演示数据') + '</span>';
+    chip.title = t.title + (t.sub ? ' · ' + t.sub : '');
+    chip.setAttribute('aria-label', '数据连接:' + t.title);
+    const nick = S.user ? S.user.nickname : '';
+    const me = $('#me-btn');
+    me.innerHTML = '<span class="avatar">' + esc(initial(nick)) + '</span><span class="name">' + esc(nick) + '</span>' + ic('down');
+    me.setAttribute('aria-label', '账号菜单:' + nick);
+    if (S.menuOpen) $('#me-menu').innerHTML = menuHTML();
+  }
+
+  function renderNav() {
+    const cur = NAV_OF[S.view] || 'home';
+    const html = NAV.map((n) => '<button type="button" data-go="' + n.id + '"' + (cur === n.id ? ' aria-current="page"' : '') + '>' + ic(n.icon) + '<span>' + n.label + '</span></button>').join('');
+    $('#nav-top').innerHTML = html;
+    $('#nav-bottom').innerHTML = html;
+  }
+
+  function menuHTML() {
+    const u = S.user || {};
+    const c = S.conn;
+    const t = connText(c);
+    const themeBtn = (k, label, icon) => '<button type="button" data-act="theme" data-theme="' + k + '" aria-pressed="' + (S.theme === k) + '">' + ic(icon) + '<span>' + label + '</span></button>';
+    return '<div class="menu-head"><span class="avatar avatar-lg">' + esc(initial(u.nickname)) + '</span><div class="od-fill"><strong>' + esc(u.nickname) + '</strong><span>' + esc(u.account) + '</span></div></div>'
+      + '<div class="menu-sep"></div>'
+      + '<div class="menu-label">数据连接</div>'
+      + '<div class="conn-row"><span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="od-fill"><strong>' + esc(t.title) + '</strong><span class="sub">' + esc(t.sub) + '</span></span>'
+      + '<button type="button" class="icon-btn" data-act="reconnect" aria-label="重新检测连接">' + ic('refresh') + '</button></div>'
+      + '<button type="button" class="menu-item" data-act="account">' + ic('key') + '<span>账号与登录状态</span></button>'
+      + '<button type="button" class="menu-item" data-act="open-chat">' + ic('chat') + '<span>旅行问答</span></button>'
+      + '<a class="menu-item" href="admin.html">' + ic('monitor') + '<span>管理后台</span></a>'
+      + '<div class="menu-sep"></div>'
+      + '<div class="menu-label">外观</div>'
+      + '<div class="seg" role="group" aria-label="主题">' + themeBtn('system', '跟随系统', 'monitor') + themeBtn('light', '浅色', 'sun') + themeBtn('dark', '深色', 'moon') + '</div>'
+      + '<div class="menu-sep"></div>'
+      + (c.mode === 'demo' ? '<button type="button" class="menu-item" data-act="reset-demo">' + ic('refresh') + '<span>重置演示数据</span></button>' : '')
+      + '<button type="button" class="menu-item danger" data-act="logout">' + ic('logout') + '<span>退出登录</span></button>';
+  }
+  function openMenu() {
+    S.menuOpen = true;
+    const m = $('#me-menu');
+    m.innerHTML = menuHTML();
+    m.hidden = false;
+    $('#me-btn').setAttribute('aria-expanded', 'true');
+  }
+  function closeMenu(refocus) {
+    if (!S.menuOpen) return;
+    S.menuOpen = false;
+    $('#me-menu').hidden = true;
+    $('#me-btn').setAttribute('aria-expanded', 'false');
+    if (refocus) $('#me-btn').focus();
+  }
+
+  // ============================ 路由 ============================
+  function closeCreateMenu(refocus) {
+    const menu = $('#create-menu');
+    const trigger = S.createReturn;
+    if (menu) {
+      if (typeof menu.hidePopover === 'function' && menu.matches(':popover-open')) menu.hidePopover();
+      menu.hidden = true;
+    }
+    S.createOpen = false;
+    S.createReturn = null;
+    if (trigger && trigger.isConnected) {
+      trigger.setAttribute('aria-expanded', 'false');
+      if (refocus) trigger.focus({ preventScroll: true });
+    }
+  }
+  function openCreateMenu(trigger) {
+    if (S.createOpen && S.createReturn === trigger) { closeCreateMenu(true); return; }
+    closeCreateMenu();
+    closeMenu();
+    const menu = $('#create-menu');
+    S.createOpen = true;
+    S.createReturn = trigger;
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-controls', 'create-menu');
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.hidden = false;
+    if (typeof menu.showPopover === 'function') menu.showPopover();
+    const bounds = trigger.getBoundingClientRect();
+    const left = Math.max(16, Math.min(bounds.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 16));
+    const below = bounds.bottom + 8;
+    const top = below + menu.offsetHeight <= window.innerHeight - 16 ? below : Math.max(16, bounds.top - menu.offsetHeight - 8);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    const first = menu.querySelector('button');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function openSso() {
+    const settings = TW.sso.get();
+    const ready = settings.enabled && settings.startUrl;
+    openDialog(dlgHead('SSO 单点登录', settings.organization)
+      + '<div class="dlg-body"><p class="lead">' + (ready ? '使用统一身份账号继续登录。' : '暂未配置统一认证') + '</p>'
+      + '<p class="muted">' + (ready ? '将打开已配置的认证页面。登录回调和会话建立需要服务端支持。' : '管理员需要先填写后端提供的授权发起地址，并完成登录回调接入。你仍可以使用账号密码登录。') + '</p>'
+      + (ready ? '<div class="sso-address">' + esc(settings.startUrl) + '</div>' : '')
+      + '</div><div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">返回</button>'
+      + (ready ? '<a class="btn btn-primary" href="' + esc(settings.startUrl) + '" target="_blank" rel="noopener noreferrer">前往统一认证' + ic('arrow') + '</a>' : '<button type="button" class="btn btn-primary" data-act="sso-password">使用账号密码</button>')
+      + '</div>', { cls: 'dlg-sm' });
+  }
+
+  function parseHash() {
+    try {
+      const parts = location.hash.replace(/^#\/?/, '').split('/');
+      const view = parts[0];
+      const id = parts[1] ? decodeURIComponent(parts[1]) : null;
+      if ((view === 'trip' || view === 'dest') && id) return { view, params: { id } };
+      if (['home', 'trips', 'dests', 'ai'].indexOf(view) >= 0) return { view, params: {} };
+    } catch (e) { /* 地址格式错误时仍可进入首页。 */ }
+    return { view: 'home', params: {} };
+  }
+  const hashOf = (view, params) => '#/' + view + (params && params.id ? '/' + encodeURIComponent(params.id) : '');
+
+  function go(view, params) {
+    if (!LOADERS[view]) return Promise.resolve();
+    if (view === 'ai' && S.view && S.view !== 'ai') S.ai.from = S.view === 'trips' ? 'trips' : 'home';
+    const next = { view, params: params || {} };
+    if (S.view) S.scroll[hashOf(S.view, S.params)] = window.scrollY;
+    const returning = (S.view === 'trip' && view === 'trips') || (S.view === 'dest' && view === 'dests');
+    S.pushNav = !returning;
+    const h = hashOf(view, next.params);
+    try {
+      if (location.hash !== h) window.history.pushState(null, '', h);
+    } catch (e) { /* 内嵌预览可能限制地址更新，界面仍正常切换。 */ }
+    return route(next);
+  }
+
+  const LOADERS = {
+    home: loadHome,
+    trips: loadTrips,
+    trip: loadTrip,
+    dests: loadDests,
+    dest: loadDest,
+    ai: loadAi,
+  };
+
+  async function route(next) {
+    if (!S.user) return;
+    const r = next || (S.view ? { view: S.view, params: S.params } : parseHash());
+    const isPush = S.pushNav;
+    S.pushNav = false;
+    const seq = ++S.seq;
+    if (r.view === 'trip' && (!S.trip || S.trip.id !== r.params.id)) {
+      S.tab = 'plan';
+      S.day = null;
+    }
+    S.view = r.view;
+    S.params = r.params;
+    closeMenu();
+    closeCreateMenu();
+    disarm();
+    renderNav();
+    const main = $('#main');
+    main.setAttribute('aria-busy', 'true');
+    const skelTimer = setTimeout(() => { if (seq === S.seq) main.innerHTML = skeleton(r.view); }, 300);
+    let html;
+    try {
+      html = await LOADERS[r.view](r.params);
+    } catch (e) {
+      if (e.code === 'session_expired') { clearTimeout(skelTimer); return; }
+      html = errorHTML(e);
+    }
+    clearTimeout(skelTimer);
+    if (seq !== S.seq) return;
+    main.removeAttribute('aria-busy');
+    main.innerHTML = '<div class="view-enter">' + html + '</div>';
+    document.title = (r.view === 'trip' && S.trip ? S.trip.title : r.view === 'dest' && S.dest ? S.dest.name : TITLES[r.view]) + ' · 行程有谱';
+    const key = hashOf(r.view, r.params);
+    if (!isPush && S.scroll[key] != null) {
+      window.scrollTo(0, S.scroll[key]);
+    } else {
+      window.scrollTo(0, 0);
+      if (isPush) main.focus({ preventScroll: true });
+    }
+  }
+
+  function skeleton(view) {
+    if (view === 'trip' || view === 'dest') {
+      return '<div class="skel" style="height:320px;border-radius:0"></div><div class="wrap" style="padding-top:32px"><div class="od-stack" style="--od-gap:14px">'
+        + '<div class="skel" style="height:64px"></div><div class="skel skel-line" style="width:60%"></div><div class="skel skel-line" style="width:40%"></div><div class="skel" style="height:200px"></div></div></div>';
+    }
+    return '<div class="wrap"><div class="od-stack" style="--od-gap:12px;padding-top:36px"><div class="skel skel-line" style="width:120px"></div><div class="skel" style="height:40px;width:min(420px,80%)"></div></div>'
+      + '<div class="od-grid cards" style="margin-top:32px">' + '<div class="skel" style="height:300px"></div>'.repeat(3) + '</div></div>';
+  }
+
+  function errorHTML(e) {
+    const nf = e && e.status === 404;
+    return '<div class="wrap error-page"><div class="empty">' + ic('alert')
+      + '<h2 class="h3">' + (nf ? '没有找到这个内容' : '加载失败') + '</h2>'
+      + '<p>' + esc(e && e.message ? e.message : '请稍后再试') + '</p>'
+      + '<div class="od-cluster" style="justify-content:center">'
+      + (nf ? '' : '<button type="button" class="btn btn-primary" data-act="retry">' + ic('refresh') + '<span>重试</span></button>')
+      + '<button type="button" class="btn btn-ghost" data-go="home">回到首页</button></div></div></div>';
+  }
+
+  async function catalog() {
+    if (!S.catalog) S.catalog = (await TW.get('/api/destinations')).destinations;
+    return S.catalog;
+  }
+
+  // ============================ 首页 ============================
+  async function loadHome() {
+    const res = await Promise.all([
+      TW.get('/api/stats'),
+      TW.get('/api/trips?scope=upcoming'),
+      TW.get('/api/favorites'),
+      catalog(),
+    ]);
+    S.stats = res[0].stats;
+    S.upcoming = res[1].trips;
+    S.favs = res[2].ids;
+    return homeHTML();
+  }
+
+  function greeting() {
+    const h = new Date().getHours();
+    if (h < 6) return '夜深了';
+    if (h < 11) return '早上好';
+    if (h < 13) return '中午好';
+    if (h < 18) return '下午好';
+    return '晚上好';
+  }
+
+  function homeHTML() {
+    const next = S.upcoming[0];
+    const today = localToday();
+    let line = '还没有计划中的旅程,挑一个目的地开始吧。';
+    if (next) {
+      const s = statusOf(next);
+      line = s.k === 'ongoing' ? '「' + next.title + '」进行中,今天是第 ' + s.n + ' 天。' : '距离「' + next.title + '」出发还有 ' + s.n + ' 天。';
+    }
+    const st = S.stats || {};
+    const stat = (icon, k, v, unit) => '<div class="stat"><span class="k">' + k + '</span><span class="v">' + v + (unit ? '<small>' + unit + '</small>' : '') + '</span></div>';
+    const rest = S.upcoming.slice(1);
+    const favDests = (S.catalog || []).filter((d) => S.favs.indexOf(d.id) >= 0);
+    const tiles = favDests.length ? favDests : (S.catalog || []).slice(0, 3);
+    return '<div class="wrap">'
+      + '<section class="page-head"><div class="od-stack"><span class="eyebrow">' + md(today) + ' · ' + wd(today) + '</span>'
+      + '<h1 class="h1">' + greeting() + ',' + esc(S.user.nickname) + '</h1><p class="lead">' + esc(line) + '</p></div>'
+      + '<button type="button" class="btn btn-primary" data-act="new-trip" aria-haspopup="menu" aria-expanded="false">' + ic('plus') + '<span>创建行程</span></button></section>'
+      + '<section class="section" aria-label="下一段旅程">' + passHTML(next) + '</section>'
+      + '<section class="section" aria-labelledby="h-stats"><div class="section-head"><h2 class="h2" id="h-stats">旅行足迹</h2></div>'
+      + '<div class="stats">'
+      + stat('suitcase', '行程', st.trips || 0, '段')
+      + stat('pin', '去过的目的地', st.visitedDestinations || 0, '个')
+      + stat('calendar', '已旅行', st.traveledDays || 0, '天')
+      + stat('checks', '未完成待办', st.openTodos || 0, '项')
+      + stat('heart', '收藏', st.favorites || 0, '个')
+      + stat('wallet', '累计花费', '<span class="od-nowrap">' + money(st.totalSpent) + '</span>', '')
+      + '</div></section>'
+      + (rest.length ? '<section class="section" aria-labelledby="h-next"><div class="section-head"><h2 class="h2" id="h-next">接下来</h2>'
+        + '<button type="button" class="link-btn" data-go="trips">全部行程' + ic('right') + '</button></div>'
+        + '<div class="card card-pad" style="padding-block:8px"><div class="row-list">' + rest.map(rowTripHTML).join('') + '</div></div></section>' : '')
+      + '<section class="section" aria-labelledby="h-fav"><div class="section-head"><h2 class="h2" id="h-fav">' + (favDests.length ? '你收藏的目的地' : '热门目的地') + '</h2>'
+      + '<button type="button" class="link-btn" data-go="dests">浏览全部' + ic('right') + '</button></div>'
+      + '<div class="tiles od-rail">' + tiles.map(tileHTML).join('') + '</div></section>'
+      + '</div>';
+  }
+
+  function passHTML(t) {
+    if (!t) {
+      return '<article class="pass pass-empty"><div class="pass-main"><span class="eyebrow">下一段旅程</span>'
+        + '<h2 class="pass-title">还没有计划中的旅程</h2><p class="muted">从目的地挑一条推荐路线,或者让 AI 先帮你排一版。</p>'
+        + '<div class="od-cluster"><button type="button" class="btn btn-primary" data-act="new-trip" aria-haspopup="menu" aria-expanded="false">' + ic('plus') + '<span>创建行程</span></button>'
+        + '<button type="button" class="btn btn-ghost" data-go="dests">' + ic('compass') + '<span>看看目的地</span></button></div></div></article>';
+    }
+    const p = photoOf(t.destination);
+    const s = statusOf(t);
+    const doneTodos = t.todos.filter((x) => x.done).length;
+    const donePack = t.packing.filter((x) => x.done).length;
+    const spent = sum(t.expenses, (e) => e.amount);
+    const prog = (label, a, b, over) => '<div class="od-cell"><span class="lbl"><span>' + label + '</span><b>' + a + '</b></span>'
+      + '<span class="bar' + (over ? ' is-over' : '') + '"><i style="--p:' + (b ? Math.min(1, b).toFixed(3) : 0) + '"></i></span></div>';
+    return '<article class="pass">'
+      + '<div class="pass-photo"' + bgStyle(p) + (p ? ' role="img" aria-label="' + esc(p.alt) + '"' : '') + '>' + statusBadge(t, true) + '</div>'
+      + '<div class="pass-main">'
+      + '<div class="pass-route"><div class="od-cell"><span class="code">' + dotDate(t.startDate) + '</span><span class="city">出发 · ' + wd(t.startDate) + '</span></div>'
+
+      + '<div class="od-cell" style="text-align:right"><span class="code">' + dotDate(t.endDate) + '</span><span class="city">返回 · ' + wd(t.endDate) + '</span></div></div>'
+      + '<h2 class="pass-title">' + esc(t.title) + '</h2>'
+      + '<div class="pass-meta"><div class="od-cell"><span>目的地</span><span class="od-truncate">' + esc(t.destination) + '</span></div>'
+      + '<div class="od-cell"><span>天数</span><span>' + tripDays(t) + ' 天</span></div>'
+      + '<div class="od-cell"><span>同行</span><span>' + (t.members.length ? t.members.length + ' 人' : '独自出发') + '</span></div></div>'
+      + '<div class="pass-prog">'
+      + prog('待办', doneTodos + '/' + t.todos.length, t.todos.length ? doneTodos / t.todos.length : 0)
+      + prog('行李', donePack + '/' + t.packing.length, t.packing.length ? donePack / t.packing.length : 0)
+      + prog('预算', t.budget ? Math.round((spent / t.budget) * 100) + '%' : '未设', t.budget ? spent / t.budget : 0, t.budget && spent > t.budget)
+      + '</div></div>'
+      + '<div class="pass-stub"><div class="countdown">'
+      + (s.k === 'ongoing'
+        ? '<span class="big">D' + s.n + '</span><span class="unit">旅行进行中</span>'
+        : '<span class="big">' + s.n + '</span><span class="unit">' + (s.n === 1 ? '天后 · 明天出发' : '天后出发') + '</span>')
+      + '</div>'
+      + '<button type="button" class="btn btn-primary" data-go="trip" data-id="' + esc(t.id) + '"><span>查看行程</span>' + ic('arrow') + '</button></div>'
+      + '</article>';
+  }
+
+  function rowTripHTML(t) {
+    const p = photoOf(t.destination);
+    return '<div class="row-item"><button type="button" class="row-link" data-go="trip" data-id="' + esc(t.id) + '">'
+      + '<span class="thumb">' + (p ? '<img class="od-media od-media-cover" style="--od-ratio:1/1" src="' + p.src + '" alt="" width="64" height="64" loading="lazy">' : '<span class="ph" style="width:100%;height:100%">' + esc(initial(t.destination)) + '</span>') + '</span>'
+      + '<span class="od-fill"><b class="od-truncate">' + esc(t.title) + '</b><span class="muted small od-truncate">' + esc(t.destination) + ' · ' + fmtRange(t.startDate, t.endDate) + ' · ' + tripDays(t) + ' 天</span></span>'
+      + statusBadge(t, false) + '</button></div>';
+  }
+
+  function tileHTML(d) {
+    return '<button type="button" class="tile" data-go="dest" data-id="' + esc(d.id) + '">'
+      + imgHTML(PHOTOS[d.id], '4/3', d.name)
+      + '<span class="cap"><b>' + esc(d.name) + '</b><span>' + esc(d.region) + ' · 建议 ' + d.suggestedDays + ' 天</span></span></button>';
+  }
+
+  function aiStatusText() {
+    const st = S.ai.status;
+    if (S.conn.mode === 'demo') return '演示模式:用内置目的地数据生成示例,不调用大模型';
+    if (!st) return '';
+    return st.configured ? '已接入模型 ' + st.model : '服务端还没有配置 AI 模型';
+  }
+
+  // ============================ 行程列表 ============================
+  async function fetchTrips() {
+    const d = await TW.get('/api/trips' + (S.scope === 'all' ? '' : '?scope=' + S.scope));
+    let trips = d.trips;
+    if (S.scope === 'all') trips = trips.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
+    S.tripsData = trips;
+  }
+  async function loadTrips() {
+    await fetchTrips();
+    return tripsHTML();
+  }
+  function tripsHTML() {
+    const scopeBtn = (k, label) => '<button type="button" data-act="scope" data-scope="' + k + '" aria-pressed="' + (S.scope === k) + '">' + label + '</button>';
+    return '<div class="wrap"><section class="page-head"><div class="od-stack"><span class="eyebrow">我的行程</span><h1 class="h1">我的行程</h1></div>'
+      + '<button type="button" class="btn btn-primary" data-act="new-trip" aria-haspopup="menu" aria-expanded="false">' + ic('plus') + '<span>创建行程</span></button></section>'
+      + '<div style="margin-top:24px"><div class="seg" role="group" aria-label="筛选行程">' + scopeBtn('upcoming', '即将出发') + scopeBtn('past', '已结束') + scopeBtn('all', '全部') + '</div></div>'
+      + '<div id="trips-body" style="margin-top:24px" aria-live="polite">' + tripsBody() + '</div></div>';
+  }
+  function tripsBody() {
+    const list = S.tripsData;
+    if (!list.length) {
+      const msg = S.scope === 'past' ? ['还没有已结束的行程', '旅行回来后,行程会出现在这里。'] : ['还没有计划中的行程', '新建一个,或者从目的地的推荐路线开始。'];
+      return '<div class="empty">' + ic('suitcase') + '<h2 class="h3">' + msg[0] + '</h2><p>' + msg[1] + '</p>'
+        + '<div class="od-cluster" style="justify-content:center"><button type="button" class="btn btn-primary" data-act="new-trip" aria-haspopup="menu" aria-expanded="false">' + ic('plus') + '<span>创建行程</span></button>'
+        + '<button type="button" class="btn btn-ghost" data-go="dests">看看目的地</button></div></div>';
+    }
+    return '<div class="od-grid cards">' + list.map(tripCard).join('')
+      + (S.scope !== 'past' ? '<button type="button" class="trip-card-new" data-act="new-trip" aria-haspopup="menu" aria-expanded="false">' + ic('plus') + '<span>创建行程</span></button>' : '')
+      + '</div>';
+  }
+  function tripCard(t) {
+    const p = photoOf(t.destination);
+    const spent = sum(t.expenses, (e) => e.amount);
+    return '<button type="button" class="card trip-card hover-lift" data-go="trip" data-id="' + esc(t.id) + '">'
+      + '<span class="media">' + imgHTML(p, '16/10', t.destination) + statusBadge(t, true) + '</span>'
+      + '<span class="body"><span class="title od-clamp-2">' + esc(t.title) + '</span>'
+      + '<span class="sub">' + ic('pin') + '<span class="od-truncate">' + esc(t.destination) + '</span></span>'
+      + '<span class="sub">' + ic('calendar') + '<span>' + fmtRange(t.startDate, t.endDate) + ' · ' + tripDays(t) + ' 天</span></span>'
+      + '<span class="foot"><span>' + ic('list') + t.activities.length + ' 项安排</span>'
+      + (t.members.length ? '<span>' + ic('users') + t.members.length + ' 人</span>' : '')
+      + (spent ? '<span>' + ic('wallet') + money(spent) + '</span>' : '')
+      + '</span></span></button>';
+  }
+
+  // ============================ 行程详情 ============================
+  async function loadTrip(params) {
+    const res = await Promise.all([TW.get('/api/trips/' + encodeURIComponent(params.id)), catalog().catch(() => null)]);
+    S.trip = res[0].trip;
+    return tripHTML();
+  }
+  const tp = (sub) => '/api/trips/' + encodeURIComponent(S.trip.id) + (sub || '');
+
+  function tripHTML() {
+    const t = S.trip;
+    const p = photoOf(t.destination);
+    const sel = TABS.find((x) => x.id === S.tab) || TABS[0];
+    return '<section class="hero trip-hero"' + bgStyle(p) + '><div class="wrap">'
+      + '<div class="hero-top"><button type="button" class="back-btn" data-go="trips">' + ic('left') + '<span>我的行程</span></button>'
+      + '<div class="hero-actions"><button type="button" class="btn btn-on-photo" data-act="share-trip">' + ic('share') + '<span>分享</span></button><button type="button" class="btn btn-on-photo" data-act="edit-trip">' + ic('edit') + '<span>编辑</span></button>'
+      + '<button type="button" class="btn btn-on-photo btn-icon" data-act="delete-trip" aria-label="删除行程">' + ic('trash') + '</button></div></div>'
+      + '<div id="trip-hero-meta">' + heroMetaHTML() + '</div></div></section>'
+      + '<div class="wrap"><div class="trip-summary" id="trip-summary">' + summaryHTML() + '</div></div>'
+      + '<div class="tabs"><div class="wrap"><div class="od-rail" role="tablist" aria-label="行程内容" id="trip-tabs">' + tabsHTML() + '</div></div></div>'
+      + '<div class="wrap"><section class="panel" id="trip-panel" role="tabpanel" aria-labelledby="tab-' + sel.id + '">' + panelHTML() + '</section></div>';
+  }
+
+  function heroMetaHTML() {
+    const t = S.trip;
+    return statusBadge(t, true)
+      + '<h1 style="margin-top:12px">' + esc(t.title) + '</h1>'
+      + '<div class="meta"><span>' + ic('pin') + esc(t.destination) + '</span><span>' + ic('calendar') + fmtRange(t.startDate, t.endDate) + '</span>'
+      + '<span>' + ic('clock') + tripDays(t) + ' 天</span>' + (t.members.length ? '<span>' + ic('users') + esc(t.members.join('、')) + '</span>' : '') + '</div>'
+      + (t.note ? '<p class="note">' + esc(t.note) + '</p>' : '');
+  }
+
+  function counts() {
+    const t = S.trip;
+    return {
+      plan: t.activities.length, todo: t.todos.filter((x) => !x.done).length, pack: t.packing.length,
+      budget: t.expenses.length, book: t.bookings.length, journal: t.journal.length, members: t.members.length,
+    };
+  }
+  function tabsHTML() {
+    const c = counts();
+    return TABS.map((x) => '<button type="button" class="tab" role="tab" id="tab-' + x.id + '" aria-controls="trip-panel" aria-selected="' + (S.tab === x.id) + '" tabindex="' + (S.tab === x.id ? 0 : -1) + '" data-act="tab" data-tab="' + x.id + '">'
+      + ic(x.icon) + '<span>' + x.label + '</span>' + (c[x.id] ? '<span class="cnt" data-cnt="' + x.id + '">' + c[x.id] + '</span>' : '<span class="cnt" data-cnt="' + x.id + '" hidden></span>') + '</button>').join('');
+  }
+
+  function summaryHTML() {
+    const t = S.trip;
+    const doneA = t.activities.filter((x) => x.done).length;
+    const doneT = t.todos.filter((x) => x.done).length;
+    const doneP = t.packing.filter((x) => x.done).length;
+    const spent = sum(t.expenses, (e) => e.amount);
+    const card = (tab, icon, k, v, p, over) => '<button type="button" class="sum-card" data-act="tab" data-tab="' + tab + '"><span class="k">' + k + '</span>'
+      + '<span class="v">' + v + '</span><span class="bar' + (over ? ' is-over' : '') + '"><i style="--p:' + Math.min(1, p || 0).toFixed(3) + '"></i></span></button>';
+    return card('plan', 'list', '安排完成', doneA + '<small> / ' + t.activities.length + '</small>', t.activities.length ? doneA / t.activities.length : 0)
+      + card('todo', 'checks', '待办', doneT + '<small> / ' + t.todos.length + '</small>', t.todos.length ? doneT / t.todos.length : 0)
+      + card('pack', 'luggage', '行李', doneP + '<small> / ' + t.packing.length + '</small>', t.packing.length ? doneP / t.packing.length : 0)
+      + card('budget', 'wallet', '花费', '<span class="od-nowrap">' + money(spent) + '</span>' + (t.budget ? '<small> / ' + money(t.budget) + '</small>' : '<small> 未设预算</small>'),
+        t.budget ? spent / t.budget : 0, t.budget && spent > t.budget);
+  }
+
+  function panelHTML() {
+    switch (S.tab) {
+      case 'todo': return todoPanel();
+      case 'pack': return packPanel();
+      case 'budget': return budgetPanel();
+      case 'book': return bookPanel();
+      case 'journal': return journalPanel();
+      case 'members': return membersPanel();
+      default: return planPanel();
+    }
+  }
+
+  function focusKey(el) {
+    if (!el || el === document.body || !el.closest) return null;
+    if (el.id) return '#' + CSS.escape(el.id);
+    if (el.dataset && el.dataset.act) {
+      let k = '[data-act="' + el.dataset.act + '"]';
+      ['id', 'tab', 'day', 'i', 'mood', 'type'].forEach((a) => { if (el.dataset[a] != null) k += '[data-' + a + '="' + CSS.escape(el.dataset[a]) + '"]'; });
+      return k;
+    }
+    return null;
+  }
+
+  function refreshTrip(opts) {
+    opts = opts || {};
+    if (S.view !== 'trip' || !S.trip) return;
+    const panel = $('#trip-panel');
+    if (!panel) return;
+    const vals = {};
+    $$('input, textarea, select', panel).forEach((i) => { if (i.id) vals[i.id] = i.value; });
+    const fk = opts.focus || focusKey(document.activeElement);
+    $('#trip-summary').innerHTML = summaryHTML();
+    $('#trip-hero-meta').innerHTML = heroMetaHTML();
+    const c = counts();
+    $$('[data-cnt]').forEach((el) => { const n = c[el.dataset.cnt]; el.textContent = n || ''; el.hidden = !n; });
+    panel.innerHTML = panelHTML();
+    const clear = opts.clear || [];
+    Object.keys(vals).forEach((id) => {
+      if (clear.indexOf(id) >= 0) return;
+      const i = document.getElementById(id);
+      if (i) i.value = vals[id];
+    });
+    if (fk) {
+      const t = document.querySelector(fk);
+      if (t) t.focus({ preventScroll: true });
+    }
+  }
+
+  function switchTab(tab) {
+    if (!TABS.some((x) => x.id === tab)) return;
+    disarm();
+    S.tab = tab;
+    $$('#trip-tabs .tab').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    const panel = $('#trip-panel');
+    panel.setAttribute('aria-labelledby', 'tab-' + tab);
+    panel.innerHTML = panelHTML();
+    const sumEl = $('#trip-summary');
+    const topH = $('.topbar').offsetHeight;
+    const anchor = sumEl.getBoundingClientRect().bottom + window.scrollY - topH + 8;
+    if (window.scrollY > anchor) window.scrollTo(0, anchor);
+    const btn = $('#tab-' + tab);
+    if (btn) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  const emptySm = (icon, title, text) => '<div class="empty empty-sm">' + ic(icon) + '<p class="h3">' + title + '</p>' + (text ? '<p class="small">' + text + '</p>' : '') + '</div>';
+  const checkHTML = (on, act, id, label) => '<button type="button" class="check" role="checkbox" aria-checked="' + Boolean(on) + '" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="' + esc(label) + '"><span class="box">' + ic('check') + '</span></button>';
+  const delBtn = (act, id, label) => '<button type="button" class="icon-btn" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="' + esc(label) + '">' + ic('trash') + '</button>';
+  const progressHead = (label, a, b) => '<div class="progress-head"><span class="label">' + label + '</span><span class="num">' + a + '<small> / ' + b + '</small></span></div>'
+    + '<span class="bar" style="margin-bottom:20px"><i style="--p:' + (b ? (a / b).toFixed(3) : 0) + '"></i></span>';
+
+  // ---------- 安排 ----------
+  function curDay() {
+    const t = S.trip;
+    const n = tripDays(t);
+    if (S.day === 'out') return t.activities.some((a) => a.dayIndex >= n) ? 'out' : 0;
+    if (S.day == null) {
+      const s = statusOf(t);
+      S.day = s.k === 'ongoing' ? Math.min(n - 1, s.n - 1) : 0;
+    }
+    return Math.min(Math.max(0, S.day), n - 1);
+  }
+  const byTime = (a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99'));
+
+  function planPanel() {
+    const t = S.trip;
+    const n = tripDays(t);
+    const day = curDay();
+    S.day = day;
+    const outside = t.activities.filter((a) => a.dayIndex >= n);
+    let chips = '';
+    for (let i = 0; i < n; i++) {
+      const date = addDays(t.startDate, i);
+      const cnt = t.activities.filter((a) => a.dayIndex === i).length;
+      chips += '<button type="button" class="day-chip" data-act="day" data-day="' + i + '" aria-pressed="' + (day === i) + '"><b>D' + (i + 1) + '</b><span>' + dotDate(date) + ' ' + wd(date) + (cnt ? ' · ' + cnt + ' 项' : '') + '</span></button>';
+    }
+    if (outside.length) chips += '<button type="button" class="day-chip" data-act="day" data-day="out" aria-pressed="' + (day === 'out') + '"><b>日期外</b><span>' + outside.length + ' 项</span></button>';
+
+    const list = (day === 'out' ? outside : t.activities.filter((a) => a.dayIndex === day)).slice().sort(byTime);
+    const done = list.filter((a) => a.done).length;
+    const date = day === 'out' ? null : addDays(t.startDate, day);
+    const items = list.map((a) => '<div class="tl-item' + (a.done ? ' is-done' : '') + '" style="--dot:var(--t-' + a.type + ')">'
+      + '<span class="time' + (a.time ? '' : ' none') + '">' + (a.time ? esc(a.time) : '待定') + '</span><span class="rail"><i></i></span>'
+      + '<div class="tl-card">' + checkHTML(a.done, 'toggle-activity', a.id, '标记完成:' + a.title)
+      + '<div class="od-fill"><p class="item-title">' + esc(a.title) + '</p>' + (a.note ? '<p class="item-note">' + esc(a.note) + '</p>' : '')
+      + '<span class="tag tag-dot" style="--dot:var(--t-' + a.type + ')">' + (TYPE[a.type] ? TYPE[a.type].label : a.type) + (day === 'out' ? ' · 第 ' + (a.dayIndex + 1) + ' 天' : '') + '</span></div>'
+      + '<button type="button" class="icon-btn" data-act="edit-activity" data-id="' + esc(a.id) + '" aria-label="编辑:' + esc(a.title) + '">' + ic('edit') + '</button>'
+      + delBtn('del-activity', a.id, '删除:' + a.title) + '</div></div>').join('');
+
+    const main = '<div class="section-head"><div><h2 class="h2">' + (day === 'out' ? '日期范围外的安排' : '第 ' + (day + 1) + ' 天') + '</h2>'
+      + '<p class="muted small">' + (date ? md(date) + ' ' + wd(date) : '这些安排的天数超出了当前行程日期,可以编辑行程把日期放宽') + '</p></div>'
+      + (list.length ? '<span class="badge' + (done === list.length ? ' badge-ok' : '') + '">' + done + '/' + list.length + ' 已完成</span>' : '') + '</div>'
+      + (list.length ? '<div class="timeline">' + items + '</div>' : emptySm('list', '这一天还空着', '在右侧添加安排,或者点推荐路线里的地点。'));
+
+    let aside = '';
+    if (day !== 'out') {
+      aside = '<div class="add-box"><h3 class="h3">添加到第 ' + (day + 1) + ' 天</h3>'
+        + fieldHTML({ id: 'act-title', label: '做什么', placeholder: '例如:清水寺', attrs: 'maxlength="60" data-enter="add-activity"' })
+        + '<div class="form-grid">'
+        + fieldHTML({ id: 'act-time', label: '时间', type: 'time', opt: true, attrs: 'data-enter="add-activity"' })
+        + fieldHTML({ id: 'act-type', label: '类型', tag: 'select', value: 'sightseeing', options: Object.keys(TYPE).map((k) => ({ value: k, label: TYPE[k].label })) })
+        + '</div>'
+        + fieldHTML({ id: 'act-note', label: '备注', opt: true, placeholder: '例如:早去人少', attrs: 'maxlength="80" data-enter="add-activity"' })
+        + '<button type="button" class="btn btn-primary btn-block" data-act="add-activity">' + ic('plus') + '<span>添加安排</span></button></div>'
+        + suggestHTML(day);
+    }
+    return '<div class="days od-rail" aria-label="选择第几天">' + chips + '</div>'
+      + '<div class="panel-grid"><div>' + main + '</div><aside>' + aside + '</aside></div>';
+  }
+
+  function suggestHTML(day) {
+    const id = placeOf(S.trip.destination);
+    const dest = id && S.catalog ? S.catalog.find((d) => d.id === id) : null;
+    if (!dest) return '';
+    const have = new Set(S.trip.activities.map((a) => a.title));
+    const pool = (dest.dailyPlan[day] || dest.highlights).filter((x) => !have.has(x));
+    if (!pool.length) return '';
+    return '<div class="card card-pad suggest"><h3 class="h3">' + esc(dest.name) + '推荐 · ' + (dest.dailyPlan[day] ? '第 ' + (day + 1) + ' 天路线' : '必去亮点') + '</h3>'
+      + '<p class="muted small">点一下就加进这一天</p><div class="od-cluster">'
+      + pool.map((x, i) => '<button type="button" class="chip" data-act="add-suggest" data-title="' + esc(x) + '" data-i="' + i + '">' + ic('plus') + esc(x) + '</button>').join('')
+      + '</div></div>';
+  }
+
+  // ---------- 待办 ----------
+  function todoPanel() {
+    const t = S.trip;
+    const done = t.todos.filter((x) => x.done).length;
+    const have = new Set(t.todos.map((x) => x.title));
+    const quick = QUICK_TODOS.filter((x) => !have.has(x));
+    const list = t.todos.length
+      ? '<div class="card list-card">' + t.todos.map((x) => '<div class="li' + (x.done ? ' is-done' : '') + '">' + checkHTML(x.done, 'toggle-todo', x.id, '完成:' + x.title)
+        + '<span class="item-title">' + esc(x.title) + '</span>' + delBtn('del-todo', x.id, '删除待办:' + x.title) + '</div>').join('') + '</div>'
+      : emptySm('checks', '出发前要做的事,都记在这里', '签证、换汇、订票……做完一项勾一项。');
+    return '<div class="panel-grid"><div>' + (t.todos.length ? progressHead('出发前准备', done, t.todos.length) : '') + list + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">新增待办</h3>'
+      + fieldHTML({ id: 'td-title', label: '要做什么', srLabel: true, placeholder: '例如:兑换外币', attrs: 'maxlength="60" data-enter="add-todo"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-todo">' + ic('plus') + '<span>添加</span></button>'
+      + (quick.length ? '<div class="od-stack"><span class="label">常用</span><div class="od-cluster">' + quick.map((x) => '<button type="button" class="chip" data-act="add-todo-quick" data-title="' + esc(x) + '">' + ic('plus') + esc(x) + '</button>').join('') + '</div></div>' : '')
+      + '</div></aside></div>';
+  }
+
+  // ---------- 行李 ----------
+  function packPanel() {
+    const t = S.trip;
+    const done = t.packing.filter((x) => x.done).length;
+    const have = new Set(t.packing.map((x) => x.name));
+    const missing = PACKING_TEMPLATE.filter((x) => !have.has(x)).length;
+    const list = t.packing.length
+      ? '<div class="card list-card"><div class="pack-grid">' + t.packing.map((x) => '<div class="li' + (x.done ? ' is-done' : '') + '">' + checkHTML(x.done, 'toggle-pack', x.id, '已装好:' + x.name)
+        + '<span class="item-title">' + esc(x.name) + '</span>' + delBtn('del-pack', x.id, '删除行李:' + x.name) + '</div>').join('') + '</div></div>'
+      : '<div class="empty empty-sm">' + ic('luggage') + '<p class="h3">行李清单还是空的</p><p class="small">先用常用模板补齐 10 件必带物品,再按需增减。</p>'
+        + '<button type="button" class="btn btn-primary" data-act="pack-template">' + ic('checks') + '<span>按模板补齐</span></button></div>';
+    return '<div class="panel-grid"><div>' + (t.packing.length ? progressHead('已装箱', done, t.packing.length) : '') + list + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">加一件行李</h3>'
+      + fieldHTML({ id: 'pk-name', label: '物品名称', srLabel: true, placeholder: '例如:转换插头', attrs: 'maxlength="40" data-enter="add-pack"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-pack">' + ic('plus') + '<span>添加</span></button></div>'
+      + (t.packing.length ? '<div class="card card-pad od-stack" style="--od-gap:10px"><h3 class="h3">常用模板</h3><p class="muted small">'
+        + (missing ? '还差 ' + missing + ' 件常用物品,一键补上,已有的不会重复。' : '常用的 10 件都已在清单里了。') + '</p>'
+        + '<button type="button" class="btn btn-ghost" data-act="pack-template"' + (missing ? '' : ' disabled') + '>' + ic('checks') + '<span>按模板补齐</span></button></div>' : '')
+      + '</aside></div>';
+  }
+
+  // ---------- 预算 ----------
+  function budgetPanel() {
+    const t = S.trip;
+    const spent = sum(t.expenses, (e) => e.amount);
+    const over = t.budget && spent > t.budget;
+    const byCat = Object.keys(CAT).map((k) => ({ k, amt: sum(t.expenses.filter((e) => e.category === k), (e) => e.amount) })).filter((x) => x.amt > 0).sort((a, b) => b.amt - a.amt);
+    let status = '还没有设置预算,设一个总额,超支时会提醒你。';
+    if (t.budget) status = over ? '已超支 ' + money(spent - t.budget) : '还剩 ' + money(t.budget - spent) + ',已用 ' + Math.round((spent / t.budget) * 100) + '%';
+    const perHead = t.members.length > 1 && spent ? '<span class="badge">' + ic('users') + '人均 ' + money(spent / t.members.length) + ' · ' + t.members.length + ' 人</span>' : '';
+    const top = '<div class="card card-pad budget-top"><span class="eyebrow">已花费</span>'
+      + '<div class="budget-figure"><span class="num">' + money(spent) + '</span>' + (t.budget ? '<span class="of">/ 预算 ' + money(t.budget) + '</span>' : '') + '</div>'
+      + (t.budget ? '<span class="bar' + (over ? ' is-over' : '') + '"><i style="--p:' + Math.min(1, spent / t.budget).toFixed(3) + '"></i></span>' : '')
+      + '<div class="od-cluster"><span class="' + (over ? 'badge badge-warn' : 'muted small') + '">' + status + '</span>' + perHead + '</div>'
+      + '<div class="inline-form">' + fieldHTML({ id: 'bd-amount', label: t.budget ? '调整预算(元)' : '设置预算(元)', type: 'number', placeholder: t.budget ? String(t.budget) : '例如:8000', attrs: 'min="1" step="100" inputmode="decimal" data-enter="set-budget"' })
+      + '<button type="button" class="btn btn-primary" data-act="set-budget" style="margin-top:26px">保存预算</button>'
+      + (t.budget ? '<button type="button" class="btn btn-quiet" data-act="clear-budget" style="margin-top:26px">清除预算</button>' : '') + '</div></div>';
+    const breakdown = byCat.length ? '<div class="card card-pad od-stack" style="--od-gap:14px;margin-top:16px"><h3 class="h3">花在哪儿</h3>'
+      + '<div class="stack" role="img" aria-label="各分类花费占比">' + byCat.map((x) => '<i style="--c:var(--c-' + x.k + ');flex:' + x.amt + ' 1 0"></i>').join('') + '</div>'
+      + '<ul class="legend">' + byCat.map((x) => '<li style="--c:var(--c-' + x.k + ')"><span class="sw"></span><span>' + CAT[x.k].label + '</span><span class="amt">' + money(x.amt) + '</span><span class="pct">' + Math.round((x.amt / spent) * 100) + '%</span></li>').join('') + '</ul></div>' : '';
+    const list = t.expenses.length
+      ? '<div class="card" style="margin-top:16px;padding:6px 8px">' + t.expenses.map((e) => '<div class="exp-row" style="--c:var(--c-' + e.category + ')"><span class="cat-ic">' + ic(CAT[e.category] ? CAT[e.category].icon : 'more') + '</span>'
+        + '<span class="od-fill"><b class="od-truncate">' + esc(e.title) + '</b><span class="muted small">' + (CAT[e.category] ? CAT[e.category].label : e.category) + '</span></span>'
+        + '<span class="amt">' + money(e.amount) + '</span>' + delBtn('del-expense', e.id, '删除花费:' + e.title) + '</div>').join('') + '</div>'
+      : '<div style="margin-top:16px">' + emptySm('wallet', '还没有记账', '机票、住宿、吃饭……花一笔记一笔。') + '</div>';
+    return '<div class="panel-grid"><div>' + top + breakdown + list + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">记一笔</h3>'
+      + '<div class="alert alert-bad" id="exp-sum" role="alert" hidden></div>'
+      + fieldHTML({ id: 'exp-title', label: '花费项目', placeholder: '例如:往返机票', attrs: 'maxlength="40" data-enter="add-expense"' })
+      + '<div class="form-grid">' + fieldHTML({ id: 'exp-amount', label: '金额(元)', type: 'number', placeholder: '0', attrs: 'min="0.01" step="0.01" inputmode="decimal" data-enter="add-expense"' })
+      + fieldHTML({ id: 'exp-cat', label: '分类', tag: 'select', value: 'food', options: Object.keys(CAT).map((k) => ({ value: k, label: CAT[k].label })) }) + '</div>'
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-expense">' + ic('plus') + '<span>记下这笔</span></button></div></aside></div>';
+  }
+
+  // ---------- 预订 ----------
+  function bookPanel() {
+    const t = S.trip;
+    const tickets = t.bookings.length ? t.bookings.map((b) => '<article class="ticket bk-' + esc(b.type) + '">'
+      + '<div class="side">' + ic(BOOK_ICON[b.type] || 'ticket') + '<span>' + (BOOK[b.type] || '其他') + '</span></div>'
+      + '<div class="main"><div class="top"><div class="od-fill"><b>' + esc(b.title) + '</b>' + (b.provider ? '<span>' + esc(b.provider) + '</span>' : '') + '</div>'
+      + delBtn('del-booking', b.id, '删除预订:' + b.title) + '</div>'
+      + (b.start || b.end ? '<div class="when"><div class="od-cell"><span>开始</span><span>' + (b.start ? fmtDT(b.start) : '—') + '</span></div><span class="arrow">' + ic('arrow') + '</span>'
+        + '<div class="od-cell"><span>结束</span><span>' + (b.end ? fmtDT(b.end) : '—') + '</span></div></div>' : '')
+      + (b.confirmationNo ? '<div><span class="conf"><span>确认号 ' + esc(b.confirmationNo) + '</span><button type="button" class="icon-btn" data-act="copy" data-text="' + esc(b.confirmationNo) + '" aria-label="复制确认号">' + ic('copy') + '</button></span></div>' : '')
+      + (b.note ? '<p class="bk-note">' + esc(b.note) + '</p>' : '')
+      + '</div></article>').join('')
+      : emptySm('ticket', '机票、酒店、火车票都放这里', '确认号随时一键复制,按出发时间自动排序。');
+    const typeBtn = (k) => '<button type="button" class="chip" data-act="bk-type" data-type="' + k + '" aria-pressed="' + (S.bkType === k) + '">' + ic(BOOK_ICON[k]) + BOOK[k] + '</button>';
+    return '<div class="panel-grid"><div>' + tickets + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">添加预订</h3>'
+      + '<div class="alert alert-bad" id="bk-sum" role="alert" hidden></div>'
+      + '<div class="od-stack" style="--od-gap:6px"><span class="label">类型</span><div class="od-cluster" role="group" aria-label="预订类型">' + Object.keys(BOOK).map(typeBtn).join('') + '</div></div>'
+      + fieldHTML({ id: 'bk-title', label: '标题', placeholder: S.bkType === 'hotel' ? '例如:祇园町屋民宿' : '例如:上海 → 大阪', attrs: 'maxlength="60"' })
+      + '<div class="form-grid">' + fieldHTML({ id: 'bk-provider', label: '平台 / 公司', opt: true, placeholder: '例如:东方航空', attrs: 'maxlength="40"' })
+      + fieldHTML({ id: 'bk-conf', label: '确认号', opt: true, placeholder: '例如:M7QX2K', attrs: 'maxlength="40" autocapitalize="characters"' }) + '</div>'
+      + fieldHTML({ id: 'bk-start', label: '开始时间', type: 'datetime-local', opt: true })
+      + fieldHTML({ id: 'bk-end', label: '结束时间', type: 'datetime-local', opt: true })
+      + fieldHTML({ id: 'bk-note', label: '备注', opt: true, placeholder: '例如:含早餐', attrs: 'maxlength="80"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-booking">' + ic('plus') + '<span>保存预订</span></button></div></aside></div>';
+  }
+
+  // ---------- 日记 ----------
+  function journalPanel() {
+    const t = S.trip;
+    const n = tripDays(t);
+    const groups = {};
+    t.journal.forEach((j) => { (groups[j.dayIndex] = groups[j.dayIndex] || []).push(j); });
+    const days = Object.keys(groups).map(Number).sort((a, b) => a - b);
+    const entries = days.length ? days.map((d) => {
+      const date = addDays(t.startDate, d);
+      return '<div class="day-head"><b>D' + (d + 1) + '</b><span>' + md(date) + ' ' + wd(date) + '</span></div>'
+        + groups[d].map((j) => '<article class="entry"><div class="top"><b>' + esc(j.title || '无标题') + '</b>'
+          + '<span class="tag tag-dot" style="--dot:var(--m-' + esc(j.mood) + ')">' + (MOOD[j.mood] || j.mood) + '</span></div>'
+          + '<p class="text">' + esc(j.text) + '</p>'
+          + '<div class="foot"><span>' + (j.createdAt ? '写于 ' + fmtDT(j.createdAt) : '') + '</span>' + delBtn('del-journal', j.id, '删除这篇日记') + '</div></article>').join('');
+    }).join('') : emptySm('book', '写下旅途里的小事', '一天一篇也好,一句话也好,回来再看会很有意思。');
+    const s = statusOf(t);
+    const defDay = s.k === 'ongoing' ? s.n - 1 : s.k === 'past' ? n - 1 : 0;
+    const opts = [];
+    for (let i = 0; i < n; i++) opts.push({ value: i, label: '第 ' + (i + 1) + ' 天 · ' + md(addDays(t.startDate, i)) });
+    return '<div class="panel-grid"><div>' + entries + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">写一篇</h3>'
+      + fieldHTML({ id: 'jn-day', label: '哪一天', tag: 'select', value: defDay, options: opts })
+      + '<div class="od-stack" style="--od-gap:6px"><span class="label">心情</span><div class="moods" role="group" aria-label="心情">'
+      + Object.keys(MOOD).map((k) => '<button type="button" class="chip" style="--dot:var(--m-' + k + ')" data-act="jn-mood" data-mood="' + k + '" aria-pressed="' + (S.jnMood === k) + '">' + MOOD[k] + '</button>').join('') + '</div></div>'
+      + fieldHTML({ id: 'jn-title', label: '标题', opt: true, placeholder: '例如:早起看熊猫', attrs: 'maxlength="40"' })
+      + fieldHTML({ id: 'jn-text', label: '内容', tag: 'textarea', placeholder: '今天发生了什么?', attrs: 'maxlength="2000" rows="5"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-journal">' + ic('check') + '<span>保存日记</span></button></div></aside></div>';
+  }
+
+  // ---------- 同行 ----------
+  function membersPanel() {
+    const t = S.trip;
+    const spent = sum(t.expenses, (e) => e.amount);
+    const list = t.members.length
+      ? '<div class="card" style="padding:6px 8px"><div class="members">' + t.members.map((m, i) => '<div class="member"><span class="avatar" style="--h:' + hue(m) + '">' + esc(initial(m)) + '</span>'
+        + '<span class="od-fill"><b>' + esc(m) + '</b>' + (S.user && m === S.user.nickname ? '<span class="muted small"> · 我</span>' : '') + '</span>'
+        + '<button type="button" class="icon-btn" data-act="del-member" data-i="' + i + '" aria-label="移除 ' + esc(m) + '">' + ic('x') + '</button></div>').join('') + '</div></div>'
+      : emptySm('users', '一个人也很好', '和朋友同行的话,把他们加进来,预算会自动算人均。');
+    return '<div class="panel-grid"><div>' + list
+      + (t.members.length > 1 && spent ? '<div class="alert" style="margin-top:16px">' + ic('wallet') + '<span>目前共花费 ' + money(spent) + ',按 ' + t.members.length + ' 人平摊每人约 <b>' + money(spent / t.members.length) + '</b></span></div>' : '')
+      + '</div><aside><div class="add-box"><h3 class="h3">添加同行成员</h3>'
+      + fieldHTML({ id: 'mb-name', label: '名字', srLabel: true, placeholder: '例如:阿哲', attrs: 'maxlength="20" data-enter="add-member"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-member">' + ic('plus') + '<span>添加</span></button>'
+      + (S.user && t.members.indexOf(S.user.nickname) < 0 ? '<button type="button" class="btn btn-ghost btn-block" data-act="add-me">把我自己加进去</button>' : '')
+      + '</div></aside></div>';
+  }
+
+  // ============================ 目的地 ============================
+  async function loadDests() {
+    const res = await Promise.all([catalog(), TW.get('/api/favorites')]);
+    S.favs = res[1].ids;
+    return destsHTML();
+  }
+  function destsHTML() {
+    return '<div class="wrap"><section class="page-head"><div class="od-stack"><span class="eyebrow">目的地</span><h1 class="h1">探索目的地</h1>'
+      + '<p class="lead" id="dest-sub">' + destSub() + '</p></div></section>'
+      + '<div class="filters"><div class="search">' + ic('search') + '<label class="sr-only" for="dest-q">搜索目的地</label>'
+      + '<input class="input" id="dest-q" type="search" value="' + esc(S.destQ) + '" placeholder="搜城市、地区或关键词,比如「日落」" autocomplete="off"></div>'
+      + '<div class="od-rail" role="group" aria-label="按标签筛选">'
+      + TAG_FILTERS.map((tg) => '<button type="button" class="chip" data-act="dest-tag" data-tag="' + esc(tg) + '" aria-pressed="' + (S.destTag === tg) + '">' + esc(tg) + '</button>').join('')
+      + '<button type="button" class="chip" data-act="fav-only" aria-pressed="' + S.favOnly + '">' + ic('heart') + '只看收藏</button></div></div>'
+      + '<div id="dest-results" style="margin-top:24px" aria-live="polite">' + destResults() + '</div></div>';
+  }
+  const destSub = () => (S.catalog || []).length + ' 个精选目的地,你收藏了 ' + S.favs.length + ' 个。';
+  function destResults() {
+    const q = S.destQ.trim().toLowerCase();
+    const list = (S.catalog || []).filter((d) => {
+      if (S.favOnly && S.favs.indexOf(d.id) < 0) return false;
+      if (S.destTag !== '全部' && d.tags.indexOf(S.destTag) < 0) return false;
+      if (!q) return true;
+      return [d.name, d.region, d.summary, d.bestSeason].concat(d.tags, d.highlights).join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    const head = S.favOnly && S.favs.length
+      ? '<div class="od-row" style="justify-content:space-between;margin-bottom:16px"><span class="muted small">收藏夹里有 ' + S.favs.length + ' 个目的地</span>'
+        + '<button type="button" class="btn btn-quiet" data-act="clear-favs">' + ic('trash') + '<span>清空收藏</span></button></div>' : '';
+    if (!list.length) {
+      return head + '<div class="empty">' + ic('compass') + '<h2 class="h3">' + (S.favOnly && !S.favs.length ? '收藏夹还是空的' : '没有找到匹配的目的地') + '</h2>'
+        + '<p>' + (S.favOnly && !S.favs.length ? '点目的地卡片右上角的心形就能收藏。' : '换个关键词,或者清除筛选再看看。') + '</p>'
+        + '<button type="button" class="btn btn-ghost" data-act="reset-filters">清除筛选</button></div>';
+    }
+    return head + '<div class="od-grid cards">' + list.map(destCard).join('') + '</div>';
+  }
+  function favBtn(d, cls) {
+    const on = S.favs.indexOf(d.id) >= 0;
+    return '<button type="button" class="' + cls + '" data-act="fav" data-id="' + esc(d.id) + '" aria-pressed="' + on + '" aria-label="收藏' + esc(d.name) + '">' + ic('heart')
+      + (cls === 'fav-btn' ? '' : '<span class="fav-label">' + (on ? '已收藏' : '收藏') + '</span>') + '</button>';
+  }
+  function destCard(d) {
+    return '<article class="card dest-card hover-lift">'
+      + '<button type="button" class="open" data-go="dest" data-id="' + esc(d.id) + '">' + imgHTML(PHOTOS[d.id], '4/3', d.name)
+      + '<span class="body"><span class="name"><b>' + esc(d.name) + '</b><span>' + esc(d.region) + '</span></span>'
+      + '<span class="od-clamp-2 muted small">' + esc(d.summary) + '</span>'
+      + '<span class="meta"><span>' + ic('calendar') + esc(d.bestSeason) + '</span><span>' + ic('clock') + '建议 ' + d.suggestedDays + ' 天</span></span>'
+      + '<span class="od-cluster" style="--od-gap:6px;margin-top:4px">' + d.tags.map((x) => '<span class="tag">' + esc(x) + '</span>').join('') + '</span></span></button>'
+      + favBtn(d, 'fav-btn') + '</article>';
+  }
+
+  async function loadDest(params) {
+    const res = await Promise.all([TW.get('/api/destinations/' + encodeURIComponent(params.id)), TW.get('/api/favorites')]);
+    S.dest = res[0].destination;
+    S.favs = res[1].ids;
+    return destHTML();
+  }
+  function destHTML() {
+    const d = S.dest;
+    const p = PHOTOS[d.id];
+    const total = d.dailyPlan.reduce((s, x) => s + x.length, 0);
+    return '<section class="hero dest-hero"' + bgStyle(p) + (p ? ' role="img" aria-label="' + esc(p.alt) + '"' : '') + '><div class="wrap">'
+      + '<div class="hero-top"><button type="button" class="back-btn" data-go="dests">' + ic('left') + '<span>目的地</span></button>' + favBtn(d, 'btn btn-on-photo') + '</div>'
+      + '<div><span class="badge badge-photo">' + esc(d.region) + '</span><h1 style="margin-top:12px">' + esc(d.name) + '</h1>'
+      + '<p class="note">' + esc(d.summary) + '</p>'
+      + '<div class="od-cluster" style="margin-top:14px;--od-gap:6px">' + d.tags.map((x) => '<span class="badge badge-photo">' + esc(x) + '</span>').join('') + '</div></div>'
+      + '</div></section>'
+      + '<div class="wrap"><div class="panel-grid" style="padding-top:32px"><div>'
+      + '<div class="facts"><div class="fact"><span>最佳季节</span><span>' + esc(d.bestSeason) + '</span></div>'
+      + '<div class="fact"><span>建议天数</span><span>' + d.suggestedDays + ' 天</span></div>'
+      + '<div class="fact"><span>推荐地点</span><span>' + total + ' 处</span></div></div>'
+      + '<section class="section"><h2 class="h2" style="margin-bottom:14px">必去亮点</h2><ul class="highlights">' + d.highlights.map((h) => '<li>' + ic('pin') + esc(h) + '</li>').join('') + '</ul></section>'
+      + '<section class="section"><div class="section-head"><h2 class="h2">推荐路线</h2><span class="muted small">' + d.dailyPlan.length + ' 天 · ' + total + ' 个地点</span></div>'
+      + '<div class="card card-pad" style="padding-block:4px">' + d.dailyPlan.map((day, i) => '<div class="route-day"><div class="d">DAY<b>' + (i + 1) + '</b></div><ol>'
+        + day.map((x, j) => '<li><span class="time">' + (TIMES[j] || '') + '</span><span class="tag tag-dot" style="--dot:var(--t-' + guessType(x) + ')">' + TYPE[guessType(x)].label + '</span><span>' + esc(x) + '</span></li>').join('')
+        + '</ol></div>').join('') + '</div></section>'
+      + '</div><aside><div class="card card-pad od-stack" style="--od-gap:14px">'
+      + '<h2 class="h3">按这条路线出发</h2><p class="muted small">选好日期,会自动创建行程并把每天的推荐地点导入「安排」,之后随时可以改。</p>'
+      + '<button type="button" class="btn btn-primary btn-block" data-act="create-from-dest">' + ic('plus') + '<span>用这条路线建行程</span></button>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-act="ai-from-dest">' + ic('route') + '<span>让 AI 按我的偏好改</span></button>'
+      + '</div></aside></div></div>';
+  }
+
+  function planActs(dest, days) {
+    const acts = [];
+    for (let i = 0; i < Math.min(days, 14); i++) {
+      const plan = dest.dailyPlan[i];
+      if (!plan) continue;
+      plan.forEach((title, j) => acts.push({ dayIndex: i, title, time: TIMES[j], type: guessType(title) }));
+    }
+    return acts;
+  }
+
+  // ============================ AI ============================
+  async function loadAi() {
+    try { S.ai.status = await TW.get('/api/ai/status'); } catch (e) {
+      if (e.code === 'session_expired') throw e;
+      S.ai.status = null;
+    }
+    return aiHTML();
+  }
+  const aiReady = () => S.ai.status && S.ai.status.configured;
+  function aiHTML() {
+    const tabBtn = (k, label, icon) => '<button type="button" role="tab" id="ai-tab-' + k + '" aria-controls="ai-body" aria-selected="' + (S.ai.tab === k) + '" tabindex="' + (S.ai.tab === k ? 0 : -1) + '" data-act="ai-tab" data-tab="' + k + '">' + ic(icon) + '<span>' + label + '</span></button>';
+    return '<div class="wrap"><div class="creation-breadcrumb"><button type="button" class="link-btn" data-act="create-back">' + ic('left') + '返回' + (S.ai.from === 'trips' ? '我的行程' : '首页') + '</button></div><section class="page-head ai-page-head"><div class="od-stack"><span class="eyebrow">' + (S.ai.tab === 'chat' ? '旅行问答' : '创建行程 / 智能生成') + '</span><h1 class="h1">' + (S.ai.tab === 'chat' ? '旅行问答' : 'AI 智能生成') + '</h1>'
+      + '<p class="ai-status"><span class="dot ' + (aiReady() ? (S.conn.mode === 'demo' ? 'dot-demo' : 'dot-remote') : 'dot-pending') + '" aria-hidden="true"></span>' + esc(aiStatusText() || 'AI 状态未知') + '</p></div>'
+      + '<div class="seg" role="tablist" aria-label="AI 功能">' + tabBtn('gen', '生成行程', 'route') + tabBtn('chat', '自由问答', 'chat') + '</div></section>'
+      + (S.ai.status && !S.ai.status.configured ? '<div class="alert alert-warn" style="margin-top:20px">' + ic('info') + '<span>' + (S.conn.mode === 'demo' ? '暂无已发布的演示目的地，请先在管理后台发布目的地。' : '服务端尚未配置 AI 服务，暂时无法生成或问答；你仍可手动创建行程。') + '</span></div>' : '')
+      + (!S.ai.status ? '<div class="alert alert-warn" style="margin-top:20px">' + ic('info') + '<span>暂时拿不到 AI 状态,可以先试试,失败会给出原因。</span></div>' : '')
+      + '<div id="ai-body" role="tabpanel" aria-labelledby="ai-tab-' + S.ai.tab + '">' + (S.ai.tab === 'chat' ? aiChatHTML() : aiGenHTML()) + '</div></div>';
+  }
+  function aiGenHTML() {
+    const off = S.ai.status && !S.ai.status.configured;
+    return '<div class="ai-layout"><div class="card card-pad ai-form">'
+      + '<div class="field"><label for="ai-prompt">你的想法</label>'
+      + '<textarea class="textarea" id="ai-prompt" aria-describedby="ai-prompt-err ai-count" maxlength="4000" rows="5" placeholder="例如:十一月去京都 4 天,两个人,喜欢寺庙和小吃,不想太赶">' + esc(S.ai.prompt) + '</textarea>'
+      + '<div class="od-row"><p class="err od-fill" id="ai-prompt-err" hidden></p><span class="counter od-fill" id="ai-count">' + S.ai.prompt.length + ' / 4000</span></div></div>'
+      + fieldHTML({ id: 'ai-locale', label: '输出语言', tag: 'select', value: S.ai.locale, options: [{ value: 'zh-CN', label: '中文' }, { value: 'en', label: 'English' }] })
+      + '<div class="od-stack"><span class="label">试试这些</span><div class="od-cluster">' + AI_SUGGEST.map((s) => '<button type="button" class="chip" data-act="ai-suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div></div>'
+      + '<button type="button" class="btn btn-primary btn-block" id="ai-go" data-act="ai-generate"' + (off || S.ai.loading ? ' disabled' : '') + '>' + ic('route') + '<span>' + (S.ai.loading ? '生成中…' : '生成行程') + '</span></button>'
+      + '</div><div id="ai-out">' + aiOutHTML() + '</div></div>';
+  }
+  function aiOutHTML() {
+    if (S.ai.loading) {
+      return '<div class="card card-pad od-stack" style="--od-gap:14px" role="status"><div class="od-row"><span class="spinner" aria-hidden="true"></span><b>正在按天排行程…</b><span class="muted small od-fill" style="text-align:right">已用 <span id="ai-elapsed">' + Math.floor((Date.now() - S.ai.start) / 1000) + '</span> 秒</span></div>'
+        + '<div class="skel" style="height:96px"></div><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line" style="width:55%"></div><div class="skel skel-line" style="width:62%"></div><div class="skel" style="height:120px"></div></div>';
+    }
+    if (S.ai.error) {
+      return '<div class="alert alert-bad" role="alert">' + ic('alert') + '<div><strong>没能生成</strong><p>' + esc(S.ai.error) + '</p>'
+        + '<button type="button" class="link-btn" data-act="ai-generate">重试</button></div></div>';
+    }
+    if (S.ai.result) return itinHTML(S.ai.result, S.ai.model);
+    return '<div class="ai-empty">' + ic('route') + '<p class="h3">生成的行程会出现在这里</p><p class="small">写清楚目的地、天数和偏好,结果会更贴合。满意的话可以一键保存成行程。</p></div>';
+  }
+  function itinHTML(it, model) {
+    if (S.ai.editing) return itineraryEditHTML(it);
+    const total = it.days.reduce((s, d) => s + d.activities.length, 0);
+    return '<article class="card itin"><header class="itin-head"><span class="eyebrow">' + esc(it.destination) + ' · ' + it.days.length + ' 天 · ' + total + ' 项安排</span>'
+      + '<h2 class="h2">' + esc(it.title) + '</h2><p>' + esc(it.overview) + '</p></header>'
+      + '<div class="itin-days">' + it.days.map((d) => '<div class="itin-day"><div class="d">DAY<b>' + (d.dayIndex + 1) + '</b></div><div>'
+        + d.activities.map((a) => '<div class="itin-act"><span class="time">' + (a.time ? esc(a.time) : '—') + '</span><div><b>' + esc(a.title) + '</b>'
+          + '<span class="tag tag-dot" style="--dot:var(--t-' + esc(a.type) + ')">' + (TYPE[a.type] ? TYPE[a.type].label : esc(a.type)) + '</span>'
+          + (a.note ? '<p>' + esc(a.note) + '</p>' : '') + '</div></div>').join('') + '</div></div>').join('') + '</div>'
+      + '<footer class="itin-foot"><span class="muted small od-fill" style="align-self:center">由 ' + esc(model || 'AI') + ' 生成,仅供参考</span>'
+      + '<button type="button" class="btn btn-ghost" data-act="ai-edit">' + ic('edit') + '<span>编辑安排</span></button>'
+      + '<button type="button" class="btn btn-ghost" data-act="ai-generate">' + ic('refresh') + '<span>重新生成</span></button>'
+      + '<button type="button" class="btn btn-primary" data-act="ai-save">' + ic('plus') + '<span>保存为行程</span></button></footer></article>';
+  }
+  function itineraryEditHTML(it) {
+    const rootAttrs = (key) => 'data-ai-root="' + key + '"';
+    return '<article class="card itin"><header class="itin-head"><h2 class="h2">编辑生成结果</h2><p>修改后再保存，当前内容尚未创建为行程。</p></header>'
+      + '<div class="itin-days od-stack" style="--od-gap:24px">'
+      + fieldHTML({ id: 'ar-title', label: '行程名称', value: it.title, attrs: 'maxlength="40" ' + rootAttrs('title') })
+      + fieldHTML({ id: 'ar-destination', label: '目的地', value: it.destination, attrs: 'maxlength="40" ' + rootAttrs('destination') })
+      + fieldHTML({ id: 'ar-overview', label: '行程介绍', tag: 'textarea', value: it.overview, attrs: 'rows="3" maxlength="2000" ' + rootAttrs('overview') })
+      + it.days.map((day, di) => '<section class="ai-edit-day"><h3 class="h3">第 ' + (di + 1) + ' 天</h3>'
+        + day.activities.map((a, ai) => {
+          const prefix = 'ar-' + di + '-' + ai + '-';
+          const attr = (key) => 'data-ai-prop="' + key + '" data-day="' + di + '" data-activity="' + ai + '"';
+          return '<div class="ai-edit-activity"><div class="ai-edit-fields">'
+            + fieldHTML({ id: prefix + 'time', label: '时间', type: 'time', value: a.time || '', attrs: attr('time') })
+            + fieldHTML({ id: prefix + 'title', label: '安排 ' + (ai + 1), value: a.title, attrs: 'maxlength="120" ' + attr('title') })
+            + '</div><div class="form-grid">'
+            + fieldHTML({ id: prefix + 'type', label: '类型', tag: 'select', value: a.type, options: Object.keys(TYPE).map((key) => ({ value: key, label: TYPE[key].label })), attrs: attr('type') })
+            + fieldHTML({ id: prefix + 'note', label: '备注', opt: true, value: a.note || '', attrs: 'maxlength="300" ' + attr('note') }) + '</div></div>';
+        }).join('') + '</section>').join('')
+      + '</div><footer class="itin-foot"><button type="button" class="btn btn-ghost" data-act="ai-edit">完成编辑</button>'
+      + '<button type="button" class="btn btn-primary" data-act="ai-save">确认并保存</button></footer></article>';
+  }
+  function validateAiResult() {
+    const it = S.ai.result;
+    if (!it) return false;
+    let field = !String(it.title || '').trim() ? 'ar-title' : !String(it.destination || '').trim() ? 'ar-destination' : null;
+    it.days.forEach((day, di) => day.activities.forEach((a, ai) => { if (!field && !String(a.title || '').trim()) field = 'ar-' + di + '-' + ai + '-title'; }));
+    if (!field) return true;
+    S.ai.editing = true;
+    renderAiOut();
+    const el = document.getElementById(field);
+    if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); }
+    toast('请补全行程名称、目的地和各项安排', 'bad');
+    return false;
+  }
+  function updateAiField(el) {
+    if (!S.ai.result) return;
+    if (el.dataset.aiRoot) S.ai.result[el.dataset.aiRoot] = el.value;
+    if (el.dataset.aiProp) {
+      const day = S.ai.result.days[Number(el.dataset.day)];
+      const activity = day && day.activities[Number(el.dataset.activity)];
+      if (activity) activity[el.dataset.aiProp] = el.value || (el.dataset.aiProp === 'time' ? null : '');
+    }
+    if ((el.dataset.aiRoot || el.dataset.aiProp) && el.value.trim()) el.removeAttribute('aria-invalid');
+  }
+  function chatLogHTML() {
+    const msgs = S.ai.messages;
+    let html = msgs.length ? '' : '<div class="msg bot">你好,我是行程有谱的 AI 助手。可以问我目的地、季节、签证、预算或者行李清单,也可以直接说「帮我排一个大理三天的行程」。</div>';
+    html += msgs.map((m) => '<div class="msg ' + (m.role === 'me' ? 'me' : m.role === 'err' ? 'bot err' : 'bot') + '">' + esc(m.text) + (m.model ? '<span class="by">' + esc(m.model) + '</span>' : '') + '</div>').join('');
+    if (S.ai.sending) html += '<div class="msg bot" aria-label="正在输入"><span class="typing"><i></i><i></i><i></i></span></div>';
+    return html;
+  }
+  function aiChatHTML() {
+    const off = S.ai.status && !S.ai.status.configured;
+    return '<div class="card chat" style="margin-top:24px"><div class="chat-log" id="chat-log" role="log" aria-live="polite">' + chatLogHTML() + '</div>'
+      + '<div class="chat-input"><div class="od-rail" aria-label="推荐问题">' + CHAT_SUGGEST.map((s) => '<button type="button" class="chip" data-act="chat-suggest" data-text="' + esc(s) + '"' + (off ? ' disabled' : '') + '>' + esc(s) + '</button>').join('') + '</div>'
+      + '<div class="chat-row"><label class="sr-only" for="chat-msg">输入问题</label><textarea class="textarea od-fill" id="chat-msg" rows="1" maxlength="4000" data-enter="chat-send" placeholder="问点什么,Enter 发送,Shift+Enter 换行"' + (off ? ' disabled' : '') + '></textarea>'
+      + '<button type="button" class="btn btn-primary btn-icon" data-act="chat-send" aria-label="发送"' + (off ? ' disabled' : '') + '>' + ic('send') + '</button></div></div></div>';
+  }
+  function renderAiOut() {
+    const out = $('#ai-out');
+    if (out) out.innerHTML = aiOutHTML();
+    const b = $('#ai-go');
+    if (b) {
+      b.disabled = S.ai.loading || Boolean(S.ai.status && !S.ai.status.configured);
+      b.innerHTML = ic('route') + '<span>' + (S.ai.loading ? '生成中…' : '生成行程') + '</span>';
+    }
+  }
+  function renderChat() {
+    const log = $('#chat-log');
+    if (!log) return;
+    log.innerHTML = chatLogHTML();
+    log.scrollTop = log.scrollHeight;
+  }
+  function aiErrorMessage(e) {
+    switch (e.code) {
+      case 'ai_unavailable': return '服务端还没有配置 AI 模型。';
+      case 'ai_upstream_error': return 'AI 服务返回了异常结果,请稍后重试。';
+      case 'ai_timeout': return 'AI 响应超时了,可以把描述写短一点再试。';
+      case 'invalid_request': return '请输入 1 到 4000 字的描述。';
+      default: return e.message || '请求没有成功,请重试。';
+    }
+  }
+
+  // ============================ 对话框 ============================
+  function openDialog(html, opts) {
+    const d = $('#dlg');
+    if (!d.open) {
+      S.dlgReturn = document.activeElement;
+      S.dlgReturnKey = focusKey(document.activeElement);
+    }
+    S.dlg = opts || {};
+    d.className = 'dlg' + (S.dlg.cls ? ' ' + S.dlg.cls : '');
+    d.innerHTML = html;
+    if (!d.open) d.showModal();
+    const first = d.querySelector('[autofocus]') || d.querySelector('.dlg-body input, .dlg-body textarea, .dlg-body select') || d.querySelector('.dlg-foot .btn-primary, .dlg-foot .btn-danger');
+    requestAnimationFrame(() => {
+      if (d.open && first && first.isConnected) first.focus({ preventScroll: true });
+    });
+  }
+  function closeDialog() {
+    const d = $('#dlg');
+    if (d.open) d.close();
+  }
+  function dlgHead(title, sub) {
+    return '<div class="dlg-head"><div class="od-fill"><h2 id="dlg-title">' + esc(title) + '</h2>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div>'
+      + '<button type="button" class="icon-btn" data-act="dlg-close" aria-label="关闭">' + ic('x') + '</button></div>';
+  }
+
+  function openConfirm(o) {
+    openDialog(dlgHead(o.title) + '<div class="dlg-body"><p class="lead">' + esc(o.text) + '</p><div class="alert alert-bad" id="cf-sum" role="alert" hidden></div></div>'
+      + '<div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button>'
+      + '<button type="button" class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" data-act="dlg-ok">' + esc(o.ok || '确定') + '</button></div>', { cls: 'dlg-sm', onOk: o.onOk });
+  }
+
+  function openTripForm(o) {
+    const t = o.trip || {};
+    const pre = o.preset || {};
+    const start = t.startDate || pre.startDate || addDays(localToday(), 14);
+    const end = t.endDate || pre.endDate || addDays(start, 2);
+    const names = (S.catalog || []).map((d) => d.name);
+    const title = o.mode === 'edit' ? '编辑行程' : o.mode === 'plan' ? '保存为行程' : '手动创建行程';
+    const sub = o.mode === 'plan'
+      ? (o.acts ? '会同时导入 ' + o.acts.length + ' 项安排' : '会按推荐路线自动导入每天的安排')
+      : o.mode === 'edit' ? '修改名称、日期、预算或备注' : '先填基本信息,安排、待办、行李之后再加';
+    openDialog(dlgHead(title, sub)
+      + '<div class="dlg-body"><div class="alert alert-bad" id="tf-sum" role="alert" hidden></div>'
+      + fieldHTML({ id: 'tf-title', label: '行程名称', value: t.title || pre.title || '', placeholder: '例如:京都 · 初冬红叶', attrs: 'maxlength="40" data-enter="tf-save"' })
+      + fieldHTML({ id: 'tf-dest', label: '目的地', value: t.destination || pre.destination || '', placeholder: '例如:京都', attrs: 'maxlength="40" list="dl-dests" data-enter="tf-save"' })
+      + '<datalist id="dl-dests">' + names.map((n) => '<option value="' + esc(n) + '"></option>').join('') + '</datalist>'
+      + '<div class="form-grid">' + fieldHTML({ id: 'tf-start', label: '出发日期', type: 'date', value: start })
+      + fieldHTML({ id: 'tf-end', label: '返回日期', type: 'date', value: end }) + '</div>'
+      + fieldHTML({ id: 'tf-budget', label: '预算(元)', type: 'number', opt: true, value: t.budget != null ? t.budget : pre.budget || '', placeholder: '例如:8000', attrs: 'min="1" step="100" inputmode="decimal" data-enter="tf-save"' })
+      + fieldHTML({ id: 'tf-note', label: '备注', tag: 'textarea', opt: true, value: t.note || pre.note || '', placeholder: '这次旅行想要什么感觉?', attrs: 'maxlength="200" rows="3"' })
+      + '</div><div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button>'
+      + '<button type="button" class="btn btn-primary" data-act="tf-save">' + (o.mode === 'edit' ? '保存修改' : '创建行程') + '</button></div>',
+    { mode: o.mode, acts: o.acts || null, planFrom: o.planFrom || null });
+  }
+
+  async function createTripWithPlan(body, acts, btn) {
+    busy(btn, true, '正在创建行程…');
+    let trip;
+    try {
+      trip = (await TW.post('/api/trips', body)).trip;
+    } catch (e) {
+      busy(btn, false);
+      if (e.code === 'session_expired') return;
+      showFormAlert('tf-sum', e.message);
+      return;
+    }
+    let failed = 0;
+    for (let i = 0; i < acts.length; i++) {
+      const label = btn.querySelector('span:last-child');
+      if (label) label.textContent = '正在导入安排 ' + (i + 1) + '/' + acts.length;
+      try {
+        await TW.post('/api/trips/' + encodeURIComponent(trip.id) + '/activities', acts[i]);
+      } catch (e) {
+        if (e.code === 'session_expired') return;
+        failed++;
+      }
+    }
+    closeDialog();
+    go('trip', { id: trip.id });
+    if (failed) toast('行程已创建,' + failed + ' 项安排导入失败', 'bad');
+    else toast(acts.length ? '行程已创建,导入了 ' + acts.length + ' 项安排' : '行程已创建');
+  }
+
+  async function openAccount() {
+    closeMenu();
+    openDialog(dlgHead('账号与登录状态') + '<div class="dlg-body" id="acct-body"><div class="skel" style="height:160px"></div></div>'
+      + '<div class="dlg-foot"><button type="button" class="btn btn-primary" data-act="dlg-close">好的</button></div>', { cls: 'dlg-sm' });
+    try {
+      const res = await Promise.all([TW.me(), TW.introspect().catch(() => ({ active: false }))]);
+      const u = res[0];
+      const it = res[1];
+      S.user = u;
+      renderChrome();
+      const src = { local: '账号密码', gateway: 'OAuth2 网关', huawei: '华为账号' };
+      const mins = it.active && it.exp ? Math.max(0, Math.round((it.exp * 1000 - Date.now()) / 60000)) : null;
+      const body = $('#acct-body');
+      if (!body) return;
+      body.innerHTML = '<div class="od-row" style="--od-gap:14px"><span class="avatar avatar-lg">' + esc(initial(u.nickname)) + '</span><div class="od-fill"><b>' + esc(u.nickname) + '</b><span class="muted small" style="display:block">' + esc(u.account) + '</span></div></div>'
+        + '<dl class="kv"><dt>登录方式</dt><dd>' + esc(src[u.source] || u.source) + '</dd>'
+        + '<dt>用户 ID</dt><dd class="mono small">' + esc(u.id) + '</dd>'
+        + '<dt>数据来源</dt><dd>' + (S.conn.mode === 'remote' ? '本地服务 ' + esc(S.conn.base) : '演示数据(本浏览器)') + '</dd>'
+        + '<dt>认证模式</dt><dd>' + (S.conn.authMode === 'gateway' ? 'OAuth2 网关' : '本地 JWT') + '</dd>'
+        + '<dt>访问令牌</dt><dd>' + (it.active ? '<span class="badge badge-ok">有效</span>' + (mins != null ? ' <span class="muted small">约 ' + mins + ' 分钟后过期,到期会自动续期</span>' : '') : '<span class="badge badge-warn">已失效</span>') + '</dd></dl>';
+    } catch (e) {
+      const body = $('#acct-body');
+      if (body) body.innerHTML = '<div class="alert alert-bad">' + ic('alert') + '<span>' + esc(e.message) + '</span></div>';
+    }
+  }
+
+  // ============================ 操作 ============================
+  function findIn(list, id) { return S.trip ? S.trip[list].find((x) => x.id === id) : null; }
+
+  async function toggleItem(list, el, path, key) {
+    const item = findIn(list, el.dataset.id);
+    if (!item) return;
+    const next = !item.done;
+    item.done = next;
+    refreshTrip();
+    try {
+      const r = await TW.put(tp(path + encodeURIComponent(item.id)), { done: next });
+      Object.assign(item, r[key]);
+    } catch (e) {
+      item.done = !next;
+      refreshTrip();
+      handleError(e);
+    }
+  }
+  async function deleteItem(list, el, path, focusId, msg) {
+    if (!armed(el)) return;
+    const id = el.dataset.id;
+    busy(el, true, '删除中');
+    try {
+      await TW.del(tp(path + encodeURIComponent(id)));
+      S.trip[list] = S.trip[list].filter((x) => x.id !== id);
+      refreshTrip({ focus: focusId });
+      toast(msg);
+    } catch (e) {
+      busy(el, false);
+      disarm();
+      handleError(e);
+    }
+  }
+  async function addActivity(body, btn, clear) {
+    if (btn) busy(btn, true, '添加中…');
+    try {
+      const r = await TW.post(tp('/activities'), body);
+      S.trip.activities.push(r.activity);
+      refreshTrip({ clear: clear || [], focus: clear ? '#act-title' : null });
+      toast('已添加到第 ' + (body.dayIndex + 1) + ' 天');
+    } catch (e) {
+      if (btn) busy(btn, false);
+      handleError(e);
+    }
+  }
+  async function setFav(id, on, btn) {
+    const prev = S.favs.slice();
+    S.favs = on ? Array.from(new Set(S.favs.concat(id))) : S.favs.filter((x) => x !== id);
+    syncFavButtons(id);
+    try {
+      const r = on ? await TW.post('/api/favorites/' + encodeURIComponent(id)) : await TW.del('/api/favorites/' + encodeURIComponent(id));
+      S.favs = r.ids;
+      syncFavButtons(id);
+      if (S.view === 'dests') {
+        const sub = $('#dest-sub');
+        if (sub) sub.textContent = destSub();
+        if (S.favOnly) { $('#dest-results').innerHTML = destResults(); }
+      }
+      toast(on ? '已收藏' : '已取消收藏');
+    } catch (e) {
+      S.favs = prev;
+      syncFavButtons(id);
+      handleError(e);
+    }
+    if (btn && document.body.contains(btn)) btn.focus();
+  }
+  function syncFavButtons(id) {
+    const on = S.favs.indexOf(id) >= 0;
+    $$('[data-act="fav"][data-id="' + CSS.escape(id) + '"]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(on));
+      const l = b.querySelector('.fav-label');
+      if (l) l.textContent = on ? '已收藏' : '收藏';
+    });
+  }
+
+  async function doReconnect(btn, base, fromLogin) {
+    const prev = S.conn.mode + '@' + S.conn.base;
+    busy(btn, true, '检测中…');
+    S.conn = await TW.connect(base || S.conn.base);
+    busy(btn, false);
+    const changed = prev !== S.conn.mode + '@' + S.conn.base;
+    if (fromLogin) {
+      if (await afterConnect(prev)) { toast('已恢复登录'); return; }
+      if (base && S.conn.mode === 'demo') S.loginNotice = '连不上 ' + base + ',先用演示数据。确认后端已启动后可以再试一次。';
+      else S.loginNotice = null;
+      if (S.conn.mode === 'remote') S.connOpen = false;
+      showLogin();
+      toast(S.conn.mode === 'remote' ? '已连接本地服务' : '仍未连上本地服务,继续使用演示数据', S.conn.mode === 'remote' ? null : 'bad');
+      return;
+    }
+    if (changed) {
+      S.user = null;
+      closeMenu();
+      if (await afterConnect(prev)) { toast('已切换数据来源'); return; }
+      S.loginNotice = S.conn.mode === 'remote' ? '已连上本地服务,请用服务端的账号登录。' : '本地服务断开了,已切换到演示数据,请重新登录。';
+      showLogin();
+      return;
+    }
+    renderChrome();
+    toast(S.conn.mode === 'remote' ? '本地服务连接正常' : '仍未连上本地服务,继续使用演示数据', S.conn.mode === 'remote' ? null : 'bad');
+  }
+
+  const ACT = {
+    // ---- 通用 ----
+    retry() { route(); },
+    'dlg-close'() { closeDialog(); },
+    async 'dlg-ok'(btn) {
+      if (!S.dlg || !S.dlg.onOk) return closeDialog();
+      busy(btn, true);
+      try { await S.dlg.onOk(); } catch (e) {
+        busy(btn, false);
+        if (e.code !== 'session_expired') showFormAlert('cf-sum', e.message);
+      }
+    },
+    'focus-field'(el) { const f = document.getElementById(el.dataset.id); if (f) f.focus(); },
+    async copy(el) {
+      const text = el.dataset.text;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('确认号已复制');
+      } catch (e) {
+        toast('复制没有成功,确认号是 ' + text, 'bad');
+      }
+    },
+
+    // ---- 登录 ----
+    'sso-login'() { openSso(); },
+    'sso-password'() { closeDialog(); setTimeout(() => { const input = $('#lf-acc'); if (input) input.focus(); }, 0); },
+    'auth-mode'(el) {
+      S.authMode = el.dataset.mode;
+      S.loginNotice = null;
+      showLogin();
+      const t = $('#login [data-act="auth-mode"][data-mode="' + S.authMode + '"]');
+      if (t) t.focus();
+    },
+    'fill-demo'() {
+      S.lf.acc = TW.DEMO_ACCOUNT.account;
+      S.lf.pw = TW.DEMO_ACCOUNT.password;
+      $('#lf-acc').value = S.lf.acc;
+      $('#lf-pw').value = S.lf.pw;
+      setErr('lf-acc', '');
+      setErr('lf-pw', '');
+      $('#lf-sum').hidden = true;
+      $('[data-act="auth-submit"]').focus();
+    },
+    'pw-toggle'(btn) {
+      const i = $('#lf-pw');
+      const show = i.type === 'password';
+      i.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', String(show));
+      btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+      btn.innerHTML = ic(show ? 'eyeoff' : 'eye');
+    },
+    huawei() {
+      const n = $('#huawei-note');
+      n.hidden = false;
+      n.setAttribute('role', 'status');
+    },
+    'conn-open'() {
+      S.connOpen = true;
+      $('#conn-card').innerHTML = connCardHTML();
+      $('#api-base').focus();
+    },
+    async 'reconnect-login'(btn) { await doReconnect(btn, null, true); },
+    async 'connect-base'() {
+      if (!checkAll(['api-base'])) return;
+      await doReconnect($('#conn-card [data-act="connect-base"]'), val('api-base').trim().replace(/\/+$/, ''), true);
+    },
+    async 'auth-submit'() {
+      const btn = $('#login [data-act="auth-submit"]');
+      const reg = S.authMode === 'register';
+      if (!checkAll(reg ? ['lf-nick', 'lf-acc', 'lf-pw'] : ['lf-acc', 'lf-pw'], 'lf-sum')) return;
+      const acc = val('lf-acc').trim();
+      const pw = val('lf-pw');
+      const nick = reg ? val('lf-nick').trim() : '';
+      busy(btn, true, reg ? '正在注册…' : '正在登录…');
+      try {
+        S.user = reg ? await TW.register(acc, nick, pw) : await TW.login(acc, pw);
+        S.lf = { nick: '', acc: '', pw: '' };
+        S.authMode = 'login';
+        showApp();
+        toast(reg ? '注册成功,欢迎你,' + S.user.nickname : '欢迎回来,' + S.user.nickname);
+      } catch (e) {
+        busy(btn, false);
+        if (e.code === 'account_exists') setErr('lf-acc', e.message);
+        else if (e.code === 'invalid_grant') setErr('lf-pw', e.message);
+        else showFormAlert('lf-sum', e.message);
+      }
+    },
+
+    // ---- 外壳 ----
+    menu() { if (S.menuOpen) closeMenu(); else openMenu(); },
+    theme(el) {
+      S.theme = el.dataset.theme;
+      TW.store.set('tw.theme', S.theme);
+      applyTheme();
+      $('#me-menu').innerHTML = menuHTML();
+      const b = $('#me-menu [data-act="theme"][data-theme="' + S.theme + '"]');
+      if (b) b.focus();
+    },
+    async reconnect(btn) { await doReconnect(btn, null, false); },
+    account() { return openAccount(); },
+    'open-chat'() { closeMenu(); S.ai.tab = 'chat'; return go('ai'); },
+    'reset-demo'() {
+      closeMenu();
+      openConfirm({
+        title: '重置演示数据?',
+        text: '你在演示模式里新建或修改的行程、收藏都会被清掉,恢复成初始示例,并需要重新登录。',
+        ok: '重置',
+        danger: true,
+        onOk: async () => {
+          TW.resetDemo();
+          S.user = null;
+          S.trip = null;
+          S.lf = { nick: '', acc: TW.DEMO_ACCOUNT.account, pw: TW.DEMO_ACCOUNT.password };
+          S.loginNotice = '演示数据已恢复初始状态,请重新登录。';
+          closeDialog();
+          showLogin();
+        },
+      });
+    },
+    async logout(btn) {
+      busy(btn, true, '正在退出…');
+      await TW.logout();
+      S.user = null;
+      S.trip = null;
+      S.ai.messages = [];
+      S.ai.result = null;
+      closeMenu();
+      if (S.conn.mode === 'demo') S.lf = { nick: '', acc: TW.DEMO_ACCOUNT.account, pw: '' };
+      showLogin();
+      toast('已退出登录');
+    },
+
+    // ---- 首页 / 列表 ----
+    'new-trip'(el) { openCreateMenu(el); },
+    'manual-trip'() { closeCreateMenu(true); return catalog().catch(() => null).then(() => openTripForm({ mode: 'new' })); },
+    async 'smart-trip'() {
+      closeCreateMenu(true);
+      S.ai.tab = 'gen';
+      if (!S.ai.loading) { S.ai.result = null; S.ai.error = null; S.ai.editing = false; }
+      await go('ai');
+      const prompt = $('#ai-prompt');
+      if (prompt) prompt.focus();
+    },
+    'create-back'() { return go(S.ai.from === 'trips' ? 'trips' : 'home'); },
+    async scope(el) {
+      if (S.scope === el.dataset.scope) return;
+      S.scope = el.dataset.scope;
+      $$('[data-act="scope"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === S.scope)));
+      const body = $('#trips-body');
+      body.setAttribute('aria-busy', 'true');
+      const seq = S.seq;
+      const timer = setTimeout(() => { body.innerHTML = '<div class="od-grid cards">' + '<div class="skel" style="height:300px"></div>'.repeat(3) + '</div>'; }, 300);
+      try {
+        await fetchTrips();
+        clearTimeout(timer);
+        if (seq !== S.seq) return;
+        body.innerHTML = tripsBody();
+      } catch (e) {
+        clearTimeout(timer);
+        body.innerHTML = errorHTML(e);
+        handleError(e);
+      }
+      body.removeAttribute('aria-busy');
+    },
+
+    // ---- 行程 ----
+    tab(el) { switchTab(el.dataset.tab); },
+    'share-trip'(button) { if (S.trip && window.TripShare) TripShare.open(S.trip, button); },
+    'edit-trip'() { openTripForm({ mode: 'edit', trip: S.trip }); },
+    'delete-trip'() {
+      const t = S.trip;
+      openConfirm({
+        title: '删除这段行程?',
+        text: '「' + t.title + '」的安排、待办、行李、花费、预订和日记会一起删除,无法恢复。',
+        ok: '删除行程',
+        danger: true,
+        onOk: async () => {
+          await TW.del('/api/trips/' + encodeURIComponent(t.id));
+          closeDialog();
+          S.trip = null;
+          go('trips');
+          toast('行程已删除');
+        },
+      });
+    },
+    async 'tf-save'() {
+      const btn = $('#dlg [data-act="tf-save"]');
+      if (!checkAll(['tf-title', 'tf-dest', 'tf-start', 'tf-end', 'tf-budget'], 'tf-sum')) return;
+      const b = val('tf-budget').trim();
+      const body = {
+        title: val('tf-title').trim(),
+        destination: val('tf-dest').trim(),
+        startDate: val('tf-start'),
+        endDate: val('tf-end'),
+        note: val('tf-note').trim(),
+      };
+      const dlg = S.dlg || {};
+      if (dlg.mode === 'edit') {
+        body.budget = b ? Number(b) : null;
+        busy(btn, true, '保存中…');
+        try {
+          const r = await TW.put(tp(), body);
+          S.trip = r.trip;
+          closeDialog();
+          $('#main').innerHTML = '<div>' + tripHTML() + '</div>';
+          document.title = S.trip.title + ' · 行程有谱';
+          toast('行程已更新');
+        } catch (e) {
+          busy(btn, false);
+          if (e.code !== 'session_expired') showFormAlert('tf-sum', e.message);
+        }
+        return;
+      }
+      if (b) body.budget = Number(b);
+      let acts = dlg.acts || [];
+      if (dlg.planFrom) acts = planActs(dlg.planFrom, diffDays(body.startDate, body.endDate) + 1);
+      await createTripWithPlan(body, acts, btn);
+    },
+
+    day(el) {
+      S.day = el.dataset.day === 'out' ? 'out' : Number(el.dataset.day);
+      refreshTrip({ focus: '[data-act="day"][data-day="' + el.dataset.day + '"]' });
+    },
+    'toggle-activity'(el) { toggleItem('activities', el, '/activities/', 'activity'); },
+    'del-activity'(el) { deleteItem('activities', el, '/activities/', '#act-title', '安排已删除'); },
+    async 'add-activity'() {
+      if (!checkAll(['act-title'])) return;
+      const body = { dayIndex: S.day, title: val('act-title').trim(), type: val('act-type') || 'sightseeing' };
+      if (val('act-time')) body.time = val('act-time');
+      if (val('act-note').trim()) body.note = val('act-note').trim();
+      await addActivity(body, $('#trip-panel [data-act="add-activity"]'), ['act-title', 'act-time', 'act-note']);
+    },
+    async 'add-suggest'(el) {
+      const title = el.dataset.title;
+      const taken = new Set(S.trip.activities.filter((a) => a.dayIndex === S.day && a.time).map((a) => a.time));
+      const time = TIMES.find((x) => !taken.has(x)) || null;
+      const body = { dayIndex: S.day, title, type: guessType(title) };
+      if (time) body.time = time;
+      el.disabled = true;
+      await addActivity(body, null, null);
+    },
+    'edit-activity'(el) {
+      const a = findIn('activities', el.dataset.id);
+      if (!a) return;
+      openDialog(dlgHead('编辑安排', '第 ' + (a.dayIndex + 1) + ' 天 · ' + (TYPE[a.type] ? TYPE[a.type].label : a.type))
+        + '<div class="dlg-body">' + fieldHTML({ id: 'ea-title', label: '做什么', value: a.title, attrs: 'maxlength="60" data-enter="ea-save"' })
+        + fieldHTML({ id: 'ea-time', label: '时间', type: 'time', opt: true, value: a.time || '', hint: '留空表示时间待定', attrs: 'data-enter="ea-save"' })
+        + '<div class="alert alert-bad" id="ea-sum" role="alert" hidden></div></div>'
+        + '<div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button><button type="button" class="btn btn-primary" data-act="ea-save">保存</button></div>',
+      { cls: 'dlg-sm', id: a.id });
+    },
+    async 'ea-save'() {
+      if (!checkAll(['ea-title'])) return;
+      const btn = $('#dlg [data-act="ea-save"]');
+      const a = findIn('activities', S.dlg.id);
+      if (!a) return closeDialog();
+      busy(btn, true, '保存中…');
+      try {
+        const r = await TW.put(tp('/activities/' + encodeURIComponent(a.id)), { title: val('ea-title').trim(), time: val('ea-time') });
+        Object.assign(a, r.activity);
+        closeDialog();
+        refreshTrip();
+        toast('安排已更新');
+      } catch (e) {
+        busy(btn, false);
+        if (e.code !== 'session_expired') showFormAlert('ea-sum', e.message);
+      }
+    },
+
+    'toggle-todo'(el) { toggleItem('todos', el, '/todos/', 'todo'); },
+    'del-todo'(el) { deleteItem('todos', el, '/todos/', '#td-title', '待办已删除'); },
+    async 'add-todo'(el, title) {
+      const quick = typeof title === 'string';
+      if (!quick && !checkAll(['td-title'])) return;
+      const text = quick ? title : val('td-title').trim();
+      const btn = quick ? el : $('#trip-panel [data-act="add-todo"]');
+      busy(btn, true, '添加中…');
+      try {
+        const r = await TW.post(tp('/todos'), { title: text });
+        S.trip.todos.push(r.todo);
+        refreshTrip({ clear: quick ? [] : ['td-title'], focus: '#td-title' });
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'add-todo-quick'(el) { return ACT['add-todo'](el, el.dataset.title); },
+
+    'toggle-pack'(el) { toggleItem('packing', el, '/packing/', 'item'); },
+    'del-pack'(el) { deleteItem('packing', el, '/packing/', '#pk-name', '已从清单移除'); },
+    async 'add-pack'() {
+      if (!checkAll(['pk-name'])) return;
+      const btn = $('#trip-panel [data-act="add-pack"]');
+      busy(btn, true, '添加中…');
+      try {
+        const r = await TW.post(tp('/packing'), { name: val('pk-name').trim() });
+        S.trip.packing.push(r.item);
+        refreshTrip({ clear: ['pk-name'], focus: '#pk-name' });
+      } catch (e) {
+        busy(btn, false);
+        if (e.status === 409) setErr('pk-name', e.message);
+        else handleError(e);
+      }
+    },
+    async 'pack-template'(btn) {
+      const before = S.trip.packing.length;
+      busy(btn, true, '补齐中…');
+      try {
+        const r = await TW.post(tp('/packing/template'));
+        S.trip = r.trip;
+        refreshTrip({ focus: '#pk-name' });
+        const added = S.trip.packing.length - before;
+        toast(added ? '补上了 ' + added + ' 件常用物品' : '常用物品都已经在清单里了');
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+
+    async 'set-budget'() {
+      if (!checkAll(['bd-amount'])) return;
+      const btn = $('#trip-panel [data-act="set-budget"]');
+      busy(btn, true, '保存中…');
+      try {
+        const r = await TW.put(tp('/budget'), { budget: Number(val('bd-amount')) });
+        S.trip = r.trip;
+        refreshTrip({ clear: ['bd-amount'], focus: '#bd-amount' });
+        toast('预算已设为 ' + money(S.trip.budget));
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    async 'clear-budget'(btn) {
+      if (!armed(btn, '确认清除')) return;
+      busy(btn, true, '清除中…');
+      try {
+        const r = await TW.put(tp('/budget'), { budget: null });
+        S.trip = r.trip;
+        refreshTrip({ focus: '#bd-amount' });
+        toast('预算已清除');
+      } catch (e) {
+        busy(btn, false);
+        disarm();
+        handleError(e);
+      }
+    },
+    async 'add-expense'() {
+      if (!checkAll(['exp-title', 'exp-amount'], 'exp-sum')) return;
+      const btn = $('#trip-panel [data-act="add-expense"]');
+      busy(btn, true, '记录中…');
+      try {
+        const r = await TW.post(tp('/expenses'), { title: val('exp-title').trim(), amount: Number(val('exp-amount')), category: val('exp-cat') });
+        S.trip.expenses.push(r.expense);
+        refreshTrip({ clear: ['exp-title', 'exp-amount'], focus: '#exp-title' });
+        toast('记下了 ' + money(r.expense.amount));
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'del-expense'(el) { deleteItem('expenses', el, '/expenses/', '#exp-title', '花费已删除'); },
+
+    'bk-type'(el) {
+      S.bkType = el.dataset.type;
+      $$('#trip-panel [data-act="bk-type"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === S.bkType)));
+      const title = $('#bk-title');
+      if (title) title.placeholder = S.bkType === 'hotel' ? '例如:祇园町屋民宿' : S.bkType === 'other' ? '例如:冰河湖游船' : '例如:上海 → 大阪';
+    },
+    async 'add-booking'() {
+      if (!checkAll(['bk-title', 'bk-start', 'bk-end'], 'bk-sum')) return;
+      const btn = $('#trip-panel [data-act="add-booking"]');
+      const body = { type: S.bkType, title: val('bk-title').trim() };
+      const opt = { provider: 'bk-provider', confirmationNo: 'bk-conf', note: 'bk-note' };
+      Object.keys(opt).forEach((k) => { const v = val(opt[k]).trim(); if (v) body[k] = v; });
+      if (val('bk-start')) body.start = new Date(val('bk-start')).toISOString();
+      if (val('bk-end')) body.end = new Date(val('bk-end')).toISOString();
+      busy(btn, true, '保存中…');
+      try {
+        const r = await TW.post(tp('/bookings'), body);
+        S.trip.bookings.push(r.booking);
+        S.trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
+        refreshTrip({ clear: ['bk-title', 'bk-provider', 'bk-conf', 'bk-start', 'bk-end', 'bk-note'], focus: '#bk-title' });
+        toast('预订已保存');
+      } catch (e) {
+        busy(btn, false);
+        if (e.code !== 'session_expired') showFormAlert('bk-sum', e.message);
+      }
+    },
+    'del-booking'(el) { deleteItem('bookings', el, '/bookings/', '#bk-title', '预订已删除'); },
+
+    'jn-mood'(el) {
+      S.jnMood = el.dataset.mood;
+      $$('#trip-panel [data-act="jn-mood"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mood === S.jnMood)));
+    },
+    async 'add-journal'() {
+      if (!checkAll(['jn-text'])) return;
+      const btn = $('#trip-panel [data-act="add-journal"]');
+      const body = { dayIndex: Number(val('jn-day')), text: val('jn-text').trim(), mood: S.jnMood };
+      if (val('jn-title').trim()) body.title = val('jn-title').trim();
+      busy(btn, true, '保存中…');
+      try {
+        const r = await TW.post(tp('/journal'), body);
+        S.trip.journal.push(r.entry);
+        refreshTrip({ clear: ['jn-title', 'jn-text'], focus: '#jn-text' });
+        toast('日记已保存');
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'del-journal'(el) { deleteItem('journal', el, '/journal/', '#jn-text', '日记已删除'); },
+
+    async 'add-member'(el, name) {
+      const quick = typeof name === 'string';
+      if (!quick && !checkAll(['mb-name'])) return;
+      const who = quick ? name : val('mb-name').trim();
+      const btn = quick ? el : $('#trip-panel [data-act="add-member"]');
+      busy(btn, true, '添加中…');
+      try {
+        const r = await TW.put(tp('/members'), { members: S.trip.members.concat(who) });
+        S.trip = r.trip;
+        refreshTrip({ clear: quick ? [] : ['mb-name'], focus: '#mb-name' });
+        toast(who + ' 已加入同行');
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'add-me'(el) { return ACT['add-member'](el, S.user.nickname); },
+    async 'del-member'(el) {
+      if (!armed(el, '确认移除')) return;
+      const i = Number(el.dataset.i);
+      const who = S.trip.members[i];
+      busy(el, true, '移除中');
+      try {
+        const r = await TW.put(tp('/members'), { members: S.trip.members.filter((_, j) => j !== i) });
+        S.trip = r.trip;
+        refreshTrip({ focus: '#mb-name' });
+        toast(who + ' 已移出同行');
+      } catch (e) {
+        busy(el, false);
+        disarm();
+        handleError(e);
+      }
+    },
+
+    // ---- 目的地 ----
+    fav(el) { setFav(el.dataset.id, el.getAttribute('aria-pressed') !== 'true', el); },
+    'dest-tag'(el) {
+      S.destTag = el.dataset.tag;
+      $$('[data-act="dest-tag"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tag === S.destTag)));
+      $('#dest-results').innerHTML = destResults();
+    },
+    'fav-only'(el) {
+      S.favOnly = !S.favOnly;
+      el.setAttribute('aria-pressed', String(S.favOnly));
+      $('#dest-results').innerHTML = destResults();
+    },
+    'reset-filters'() {
+      S.destQ = '';
+      S.destTag = '全部';
+      S.favOnly = false;
+      $('#main').innerHTML = '<div>' + destsHTML() + '</div>';
+      $('#dest-q').focus();
+    },
+    async 'clear-favs'(btn) {
+      if (!armed(btn, '确认清空')) return;
+      busy(btn, true, '清空中…');
+      try {
+        const r = await TW.put('/api/favorites', { ids: [] });
+        S.favs = r.ids;
+        $('#dest-results').innerHTML = destResults();
+        $('#dest-sub').textContent = destSub();
+        toast('收藏已清空');
+      } catch (e) {
+        busy(btn, false);
+        disarm();
+        handleError(e);
+      }
+    },
+    'create-from-dest'() {
+      const d = S.dest;
+      const start = addDays(localToday(), 14);
+      openTripForm({
+        mode: 'plan',
+        planFrom: d,
+        preset: { title: d.name + ' · ' + d.suggestedDays + ' 日游', destination: d.name, startDate: start, endDate: addDays(start, d.suggestedDays - 1) },
+      });
+    },
+    async 'ai-from-dest'() {
+      const d = S.dest;
+      S.ai.tab = 'gen';
+      S.ai.prompt = d.name + ' ' + d.suggestedDays + ' 天,';
+      S.ai.result = null;
+      S.ai.error = null;
+      await go('ai');
+      const p = $('#ai-prompt');
+      if (p) { p.focus(); p.setSelectionRange(p.value.length, p.value.length); }
+    },
+
+    // ---- AI ----
+    'ai-edit'() {
+      if (S.ai.editing && !validateAiResult()) return;
+      S.ai.editing = !S.ai.editing;
+      renderAiOut();
+      const target = $('#ar-title') || $('#ai-out [data-act="ai-edit"]');
+      if (target) target.focus();
+    },
+    'ai-tab'(el) {
+      if (S.ai.tab === el.dataset.tab) return;
+      const p = $('#ai-prompt');
+      if (p) S.ai.prompt = p.value;
+      S.ai.tab = el.dataset.tab;
+      $$('[data-act="ai-tab"]').forEach((b) => {
+        const on = b.dataset.tab === S.ai.tab;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      const body = $('#ai-body');
+      body.setAttribute('aria-labelledby', 'ai-tab-' + S.ai.tab);
+      body.innerHTML = S.ai.tab === 'chat' ? aiChatHTML() : aiGenHTML();
+      if (S.ai.tab === 'chat') renderChat();
+    },
+    'ai-suggest'(el) {
+      S.ai.prompt = el.dataset.text;
+      const p = $('#ai-prompt');
+      if (p) {
+        p.value = S.ai.prompt;
+        $('#ai-count').textContent = p.value.length + ' / 4000';
+        setErr('ai-prompt', '');
+        p.focus();
+        return;
+      }
+      S.ai.tab = 'gen';
+      go('ai');
+    },
+    async 'ai-generate'() {
+      if (S.ai.loading) return;
+      const p = $('#ai-prompt');
+      if (p) {
+        S.ai.prompt = p.value;
+        if (!checkAll(['ai-prompt'])) return;
+      }
+      if (!S.ai.prompt.trim()) return;
+      S.ai.locale = val('ai-locale') || S.ai.locale;
+      S.ai.loading = true;
+      S.ai.error = null;
+      S.ai.start = Date.now();
+      renderAiOut();
+      if (window.innerWidth < 1024) { const out = $('#ai-out'); if (out) out.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      const timer = setInterval(() => {
+        const el = $('#ai-elapsed');
+        if (el) el.textContent = Math.floor((Date.now() - S.ai.start) / 1000);
+      }, 1000);
+      try {
+        const r = await TW.post('/api/ai/itinerary', { prompt: S.ai.prompt.trim(), locale: S.ai.locale });
+        S.ai.result = r.itinerary;
+        S.ai.model = r.model;
+        S.ai.editing = false;
+      } catch (e) {
+        if (e.code === 'session_expired') { clearInterval(timer); S.ai.loading = false; return; }
+        S.ai.error = aiErrorMessage(e);
+      }
+      clearInterval(timer);
+      S.ai.loading = false;
+      if (S.view === 'ai' && S.ai.tab === 'gen') {
+        renderAiOut();
+        const out = $('#ai-out .itin-head h2, #ai-out .alert');
+        if (out) { out.setAttribute('tabindex', '-1'); out.focus({ preventScroll: window.innerWidth >= 1024 }); }
+      } else if (S.ai.result && !S.ai.error) {
+        toast('AI 行程已生成,回到 AI 助手查看');
+      }
+    },
+    'ai-save'() {
+      const it = S.ai.result;
+      if (!it) return;
+      if (!validateAiResult()) return;
+      const acts = [];
+      it.days.forEach((d) => d.activities.forEach((a) => {
+        const x = { dayIndex: d.dayIndex, title: a.title, type: a.type };
+        if (a.time) x.time = a.time;
+        if (a.note) x.note = a.note;
+        acts.push(x);
+      }));
+      const start = addDays(localToday(), 14);
+      catalog().catch(() => null).then(() => openTripForm({
+        mode: 'plan',
+        acts,
+        preset: { title: it.title.slice(0, 40), destination: it.destination.slice(0, 40), startDate: start, endDate: addDays(start, it.days.length - 1), note: '' },
+      }));
+    },
+    'chat-suggest'(el) {
+      const m = $('#chat-msg');
+      m.value = el.dataset.text;
+      return ACT['chat-send']();
+    },
+    async 'chat-send'() {
+      const m = $('#chat-msg');
+      if (!m || S.ai.sending) return;
+      const text = m.value.trim();
+      if (!text) { m.focus(); return; }
+      S.ai.messages.push({ role: 'me', text });
+      S.ai.sending = true;
+      m.value = '';
+      m.style.height = '';
+      renderChat();
+      try {
+        const r = await TW.post('/api/ai/chat', { message: text, locale: 'zh-CN' });
+        S.ai.messages.push({ role: 'bot', text: r.reply, model: r.model });
+      } catch (e) {
+        if (e.code === 'session_expired') { S.ai.sending = false; return; }
+        S.ai.messages.push({ role: 'err', text: aiErrorMessage(e) });
+      }
+      S.ai.sending = false;
+      renderChat();
+      const again = $('#chat-msg');
+      if (again) again.focus();
+    },
+  };
+
+  // 点击与回车共用提交入口，防止同一异步操作重复提交。
+  const pendingActions = new Set();
+  async function invokeAction(name, element, event) {
+    const action = ACT[name];
+    if (!action || pendingActions.has(name)) return;
+    pendingActions.add(name);
+    try { await action(element, event); }
+    catch (e) { handleError(e); }
+    finally { pendingActions.delete(name); }
+  }
+
+  // ============================ 事件 ============================
+  function wire() {
+    document.addEventListener('click', (e) => {
+      if (S.createOpen && !e.target.closest('#create-menu') && !e.target.closest('[data-act="new-trip"]')) closeCreateMenu();
+      if (S.menuOpen && !e.target.closest('#me-menu') && !e.target.closest('#me-btn')) closeMenu();
+      const el = e.target.closest('[data-act],[data-go]');
+      if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+      if (armedEl && el !== armedEl) disarm();
+      if (el.dataset.act) {
+        e.preventDefault();
+        invokeAction(el.dataset.act, el, e);
+        return;
+      }
+      e.preventDefault();
+      closeMenu();
+      go(el.dataset.go, el.dataset.id ? { id: el.dataset.id } : null);
+    });
+
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.id) return;
+      updateAiField(t);
+      t.dataset.dirty = '1';
+      if (t.getAttribute('aria-invalid') === 'true' && V[t.id]) check(t.id);
+      if (t.id === 'lf-acc') S.lf.acc = t.value;
+      else if (t.id === 'lf-pw') S.lf.pw = t.value;
+      else if (t.id === 'lf-nick') S.lf.nick = t.value;
+      else if (t.id === 'dest-q') { S.destQ = t.value; $('#dest-results').innerHTML = destResults(); }
+      else if (t.id === 'ai-prompt') {
+        S.ai.prompt = t.value;
+        const c = $('#ai-count');
+        c.textContent = t.value.length + ' / 4000';
+        c.classList.toggle('is-over', t.value.length > 4000);
+      } else if (t.id === 'chat-msg') {
+        t.style.height = '';
+        t.style.height = Math.min(160, t.scrollHeight + 2) + 'px';
+      }
+      if (t.id === 'tf-start' && $('#tf-end') && $('#tf-end').dataset.dirty) check('tf-end');
+      if (t.id === 'bk-start' && $('#bk-end') && val('bk-end')) check('bk-end');
+    });
+
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      updateAiField(t);
+      if (t.id === 'ai-locale') S.ai.locale = t.value;
+    });
+
+    document.addEventListener('focusout', (e) => {
+      const t = e.target;
+      if (!t.id || !V[t.id] || !t.dataset.dirty) return;
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-act="dlg-close"]')) return;
+      check(t.id);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (S.createOpen && e.key === 'Escape') { e.preventDefault(); closeCreateMenu(true); return; }
+      if (S.createOpen && t.closest && t.closest('#create-menu') && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        const items = $$('#create-menu button');
+        let next = items.indexOf(t);
+        next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (next + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        e.preventDefault();
+        if (items[next]) items[next].focus();
+        return;
+      }
+      if (S.createOpen && e.key === 'Tab') closeCreateMenu(true);
+      if (e.key === 'Escape' && S.menuOpen) { closeMenu(true); return; }
+      if (e.key === 'Enter' && t.dataset && t.dataset.enter) {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (t.tagName === 'TEXTAREA' && e.shiftKey) return;
+        e.preventDefault();
+        invokeAction(t.dataset.enter, t, e);
+        return;
+      }
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') && t.getAttribute && t.getAttribute('role') === 'tab') {
+        const tabs = $$('[role="tab"]', t.parentElement);
+        const i = tabs.indexOf(t);
+        let n = i;
+        if (e.key === 'ArrowRight') n = (i + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') n = (i - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') n = 0;
+        else n = tabs.length - 1;
+        e.preventDefault();
+        tabs[n].focus();
+        tabs[n].click();
+      }
+    });
+
+    const dlg = $('#dlg');
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) closeDialog(); });
+    dlg.addEventListener('close', () => {
+      if (dlg.open) return;
+      S.dlg = null;
+      dlg.innerHTML = '';
+      const previous = S.dlgReturn;
+      const selector = S.dlgReturnKey;
+      S.dlgReturn = null;
+      S.dlgReturnKey = null;
+      requestAnimationFrame(() => {
+        if (dlg.open) return;
+        const appVisible = !$('#app').hidden;
+        let target = previous && previous.isConnected ? previous : selector ? document.querySelector(selector) : null;
+        if (!target || target.disabled || target.closest('[hidden]')) {
+          target = appVisible ? $('#main .btn-primary') || $('#me-btn') : $('#login [data-act="auth-submit"]');
+        }
+        if (target) target.focus({ preventScroll: true });
+      });
+    });
+
+    let historyTimer;
+    const restoreHistory = () => {
+      clearTimeout(historyTimer);
+      historyTimer = setTimeout(() => {
+        if (!S.user || $('#app').hidden) return;
+        const next = parseHash();
+        const currentKey = S.view ? hashOf(S.view, S.params) : null;
+        if (currentKey === hashOf(next.view, next.params)) return;
+        if (currentKey) S.scroll[currentKey] = window.scrollY;
+        S.pushNav = false;
+        route(next);
+      }, 0);
+    };
+    window.addEventListener('popstate', restoreHistory);
+    window.addEventListener('hashchange', restoreHistory);
+    window.addEventListener('resize', () => closeCreateMenu());
+    window.addEventListener('scroll', () => { if (S.createOpen) closeCreateMenu(); }, { passive: true });
+    let demoRefreshTimer;
+    function refreshDemoViews() {
+      clearTimeout(demoRefreshTimer);
+      demoRefreshTimer = setTimeout(async () => {
+        if (!S.conn || S.conn.mode !== 'demo' || document.visibilityState === 'hidden') return;
+        if (document.querySelector('dialog[open]')) return;
+        TW.reloadDemo();
+        S.catalog = null;
+        if (S.user && !$('#app').hidden) {
+          try {
+            const user = await TW.me();
+            if (document.querySelector('dialog[open]')) return;
+            S.user = user;
+            renderChrome();
+            route();
+          } catch (e) { handleError(e); }
+        }
+      }, 80);
+    }
+    window.addEventListener('focus', refreshDemoViews);
+    document.addEventListener('visibilitychange', refreshDemoViews);
+    window.addEventListener('storage', (e) => { if (e.key === 'tw.demo.changed') refreshDemoViews(); });
+  }
+
+  boot();
+})();
