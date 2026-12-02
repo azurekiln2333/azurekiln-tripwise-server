@@ -65,8 +65,8 @@
   C7 12-02-tw-final-integration：全量回归、README/spec、清分支、CI 全绿
 ```
 
-- [ ] A1 `task.py start .trellis/tasks/12-02-tw-repo-bootstrap`，完成 C1（见其 implement.md），`task.py finish` / `archive`。
-- [ ] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
+- [x] A1 `task.py start .trellis/tasks/12-02-tw-repo-bootstrap`，完成 C1（见其 implement.md），`task.py finish` / `archive`。
+- [x] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
 - [ ] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
 - [ ] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
 - [ ] B5 C6 完成后派发 C5。
@@ -93,3 +93,5 @@
 - [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（GHCR 可见性、IdP 注册回调）。
 
 - 2026-12-02：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库已确认为 private。
+
+- A1 完成：848812d；main CI 46799791713 success；PR #1 MERGED；引导分支已删除。

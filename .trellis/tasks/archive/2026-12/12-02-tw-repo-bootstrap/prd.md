@@ -20,17 +20,19 @@
 
 ## Acceptance Criteria
 
-- [ ] `git status` 干净（被忽略的本地文件除外）；C1 的提交均为 Conventional Commits 且无署名。
-- [ ] `npm start` 后：`GET /` 返回 `web/index.html`（`text/html`，`Cache-Control: no-cache`，带 CSP 与 nosniff），`GET /admin`、`GET /share` 同理；`GET /assets/style.css` 200 且带 `ETag`，带 `If-None-Match` 再请求返回 304；`/assets/../package.json`、`/%2e%2e/package.json`、`/.env` 均 404；`GET /api/nope` 仍为 JSON 404；`GET /api/health` 含 `version`。
-- [ ] `/admin/`（尾斜杠）301 到 `/admin`，保证页面内相对路径 `assets/...` 正确解析。
-- [ ] 浏览器打开 `http://localhost:8787/` 与 `/admin` 无 CSP 违规报错（控制台），字体与图片正常加载。
-- [ ] `npm test` 本地通过。
-- [ ] GitHub 私有仓库存在、默认分支 `main`；`gh run list --branch main --limit 1` 为 `completed success`。
-- [ ] `git branch -a` 只有 `main`、`remotes/origin/main`（+`origin/HEAD`）。
-- [ ] `00-bootstrap-guidelines` 已归档；本任务已 `finish` + `archive`。
+- [x] `git status` 干净（被忽略的本地文件除外）；C1 的提交均为 Conventional Commits 且无署名。
+- [x] `npm start` 后：`GET /` 返回 `web/index.html`（`text/html`，`Cache-Control: no-cache`，带 CSP 与 nosniff），`GET /admin`、`GET /share` 同理；`GET /assets/style.css` 200 且带 `ETag`，带 `If-None-Match` 再请求返回 304；`/assets/../package.json`、`/%2e%2e/package.json`、`/.env` 均 404；`GET /api/nope` 仍为 JSON 404；`GET /api/health` 含 `version`。
+- [x] `/admin/`（尾斜杠）301 到 `/admin`，保证页面内相对路径 `assets/...` 正确解析。
+- [x] 浏览器打开 `http://localhost:8787/` 与 `/admin` 无 CSP 违规报错（控制台），字体与图片正常加载。
+- [x] `npm test` 本地通过。
+- [x] GitHub 私有仓库存在、默认分支 `main`；`gh run list --branch main --limit 1` 为 `completed success`。
+- [x] `git branch -a` 只有 `main`、`remotes/origin/main`（+`origin/HEAD`）。
+- [x] `00-bootstrap-guidelines` 已归档；本任务已 `finish` + `archive`。
 
 ## Out of Scope
 
 - 不改 `web/` 内的任何前端逻辑（C4/C5）。
 - 不做 Docker / compose / 镜像发布（C6）。
 - 不做角色、管理 API、SSO（C2/C3）。
+
+验收证据：main@848812d、CI 46799791713 success、npm test 9/9 + smoke 120/120；无头 Edge 三页面无脚本/CSP 错误。

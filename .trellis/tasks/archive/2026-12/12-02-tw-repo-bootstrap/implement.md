@@ -7,11 +7,11 @@
 - [x] 4. 实现 `src/static.js`，改 `server.js` / `config.js` / `.env.example`（design §3、§4）→ 用 `curl -i` 手测 → 提交
 - [x] 5. 测试 helper + 测试 + `package.json` + `.node-version` + `scripts/ci-backend.sh` → `npm test` 绿 → 提交
 - [x] 6. `.github/workflows/ci.yml` → 提交
-- [ ] 7. 核对 spec 与实现一致（`.trellis/spec/backend/index.md` 的测试/目录描述），必要时修正并提交；归档 `00-bootstrap-guidelines`（`python ./.trellis/scripts/task.py archive 00-bootstrap-guidelines`，以脚本 `--help` 为准）
-- [ ] 8. `git branch -m master main` → `gh repo create ... --private --source . --remote origin --push` → `gh run watch` → 绿
-- [ ] 9. 全量提交检查：`git log --format='%h %s'` 全为 Conventional Commits；`git log --format=%B | grep -iE "co-authored-by|signed-off-by|generated with"` 无输出
-- [ ] 10. `task.py finish` → `task.py archive 12-02-tw-repo-bootstrap` → 提交 `chore(trellis): archive repo bootstrap task` → push → CI 绿
-- [ ] 11. 回到父任务 implement.md §4 的阶段 B（准备 pi、派发 C2/C3/C4/C6）
+- [x] 7. 核对 spec 与实现一致（`.trellis/spec/backend/index.md` 的测试/目录描述），必要时修正并提交；归档 `00-bootstrap-guidelines`（`python ./.trellis/scripts/task.py archive 00-bootstrap-guidelines`，以脚本 `--help` 为准）
+- [x] 8. `git branch -m master main` → `gh repo create ... --private --source . --remote origin --push` → `gh run watch` → 绿
+- [x] 9. 全量提交检查：`git log --format='%h %s'` 全为 Conventional Commits；`git log --format=%B | grep -iE "co-authored-by|signed-off-by|generated with"` 无输出
+- [x] 10. `task.py finish` → `task.py archive 12-02-tw-repo-bootstrap` → 提交 `chore(trellis): archive repo bootstrap task` → push → CI 绿
+- [x] 11. 回到父任务 implement.md §4 的阶段 B（准备 pi、派发 C2/C3/C4/C6）
 
 ## 验证命令
 
@@ -40,3 +40,5 @@ gh run list --branch main --limit 3
 - 原样导入 18 文件并字节验证；share.js 原件丢失正则转义，独立修复提交 2a2b746。
 - 静态托管验证通过；npm test 为 9 tests + 120 smoke；无头 Edge 在 18787 端口（api 参数指向同源）验证三个页面无 JS/CSP 错误、图片加载正常。
 - push CI run 46797176548 completed success，PR CI 等待确认。
+
+- 完成：main 合并 848812d，main CI 46799791713 success，PR #1 MERGED，分支已清理。归档后转父任务调度。

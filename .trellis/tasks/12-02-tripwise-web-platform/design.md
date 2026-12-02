@@ -154,7 +154,7 @@
 - 事务存内存 Map（10 分钟、上限 500），txid 放 `tw_oidc` cookie（HttpOnly; SameSite=Lax; Path=/api/auth/oidc; Secure 视请求而定）。
 - 一次性交换码存内存 Map（60 秒、单次使用），通过 URL **fragment** 交给前端，避免令牌出现在 URL/日志/Referer。
 - 用户匹配：按 `(ssoIssuer, ssoSubject)`；不存在且 `autoCreateUsers` → 新建 `source: 'sso'` 用户（account 取 `preferred_username`/email 规范化，冲突时加后缀），否则 403 `not_allowed`。**不按 email 自动关联已有本地账号**（防账号接管）。`allowedEmailDomains` 非空时校验 `email_verified` + 域名。
-- `adminSubjects`/`adminEmails` 命中 → 登录时提升为 admin。
+- `adminSubjects` 命中，或 `adminEmails` 命中且 `email_verified === true` → 登录时提升为 admin。未提供 email_verified 不视为已验证，防止未验证邮箱领取管理员权限。
 - clientSecret 落盘加密：AES-256-GCM，密钥来自 env `SETTINGS_ENCRYPTION_KEY`（≥32 字节 hex/base64）或 `DATA_DIR/master.key`（首次生成，0600），与 cnb2api-panel 一致。
 - env 首次播种（仅当 sso 未配置时）：`SSO_ENABLED`、`SSO_PROVIDER_NAME`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET`、`OIDC_SCOPES`、`OIDC_ADMIN_SUBJECTS`、`OIDC_ADMIN_EMAILS`。面板保存的配置优先。
 - `PUBLIC_URL`（如 `https://trip.example.com`）用于计算默认回调 `PUBLIC_URL/api/auth/oidc/callback`；未设置时 `TRUST_PROXY=1` 才信任 `X-Forwarded-Proto/Host`，否则用 Host 头。
@@ -209,3 +209,9 @@
 - 每个子任务以分支为单位，合并前可直接丢弃；合并后用 `git revert -m 1 <merge-commit>` 回滚整块。
 - 线上：`TRIPWISE_IMAGE=ghcr.io/...:sha-<old>` 固定旧镜像并 `docker compose up -d`（watchtower 对固定 sha 标签不会再拉新）。
 - 数据：db.json 迁移为纯新增字段，旧版本可忽略这些字段继续运行。
+
+## 13. 执行期补充（2026-12-02）
+
+- 每个代码/工作流分支必须创建 PR；当前提交的 push 与 PR 检查通过后，主 agent 按 §11 本地 no-ff 合并并推送 main。
+- settings.assertNotLockout 统一使用对象签名 `({ password, ssoEnabled })`。
+- C1 Windows 测试目录使用 E:/MyNewProjects/Temp/azurekiln-tripwise-server-validation-YYYYMMDD 并回收到 ARecyclerBin；测试 helper 为后续任务共享。
