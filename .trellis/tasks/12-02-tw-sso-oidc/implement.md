@@ -27,6 +27,14 @@
 - 当前 `origin/main@0cca096` 尚无 C2；不创建临时 settings/auth/db 适配层。先复核纯核心与测试，向主 agent 回报 PROGRESS，等待 C2 合并通知后再接入持久化、用户、路由与管理端。
 - 父 design §7 要求 email 管理员映射严格 `email_verified === true`；子设计旧措辞以父契约为准同步修正。`assertNotLockout` 使用 `{ password, ssoEnabled }`。
 
+## 会话接续（2026-12-02，再次恢复）
+
+- 新 session `01a2351f-3a93-76bc-a53b-47b3e99d3d46` 核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`，模型 `newapi/gpt-6.1-sol` / thinking `max`，工作区源码干净。
+- 已执行 `task.py start .trellis/tasks/12-02-tw-sso-oidc` 并恢复 active-task pointer；复核父子 prd/design/implement、jsonl 引用、AGENTS 项目规则、backend spec / shared guides、`test/helpers/server.js`。
+- `git fetch --prune` 后 `origin/main` 为 `0cca096`，C2 PR #2 尚未合入；按 C3 分阶段契约继续等待，未伪造 settings/auth/db 接口。
+- 使用 `TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261202` 跑完整 `npm test`：24 node tests 通过，smoke 120/120。现有 OIDC/secretbox 测试及 mock IdP 复核通过，无新的源码变更。
+- 本次轮换记录需提交并推送；向主 agent 报告核心已验证、等待 C2 合并，之后接续 sso-config/users/routes 和 admin 接入。
+
 ## 验证命令
 
 ```bash
