@@ -5,8 +5,8 @@
 阶段一：
 - [ ] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-sso-oidc`；读 AGENTS.md 项目规则、父 prd/design、本任务 prd/design、`.trellis/spec/backend/index.md`、design 表中的 cnb2api-panel 参考
 - [x] 1. `feat(sso): add aes-gcm secret box for settings`：`src/secretbox.js` + `test/secretbox.test.js`
-- [ ] 2. `test(sso): add mock oidc provider helper`：`test/helpers/mock-idp.js`
-- [ ] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
+- [x] 2. `test(sso): add mock oidc provider helper`：`test/helpers/mock-idp.js`
+- [x] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
 - [ ] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落
 - [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册
 - [ ] 6. `test(sso): cover oidc login flow and failure reasons`：`test/oidc.test.js`

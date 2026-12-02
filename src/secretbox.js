@@ -25,18 +25,21 @@ function parseEnvironmentKey(value) {
   return bytes;
 }
 
-function readOrCreateFileKey() {
+function readFileKey({ createIfMissing = false } = {}) {
   const directory = config.dataDir;
-  fs.mkdirSync(directory, { recursive: true });
   const filename = path.join(directory, 'master.key');
   try {
     const key = fs.readFileSync(filename);
     if (key.length !== 32) throw new Error('DATA_DIR/master.key must contain exactly 32 bytes');
     return key;
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT' || !createIfMissing) {
+      if (error.code === 'ENOENT') throw new Error('DATA_DIR/master.key is missing; restore the original encryption key');
+      throw error;
+    }
   }
 
+  fs.mkdirSync(directory, { recursive: true });
   const key = crypto.randomBytes(32);
   let fd;
   try {
@@ -56,15 +59,15 @@ function readOrCreateFileKey() {
   }
 }
 
-function resolveKey() {
-  const configured = parseEnvironmentKey(process.env.SETTINGS_ENCRYPTION_KEY || '');
-  return configured || readOrCreateFileKey();
+function resolveKey(createIfMissing = false) {
+  const configured = parseEnvironmentKey(config.settingsEncryptionKey);
+  return configured || readFileKey({ createIfMissing });
 }
 
 function encrypt(plain) {
   if (typeof plain !== 'string') throw new TypeError('Secret must be a string');
   const iv = crypto.randomBytes(IV_BYTES);
-  const cipher = crypto.createCipheriv('aes-256-gcm', resolveKey(), iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', resolveKey(true), iv);
   const ciphertext = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return [PREFIX, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), ciphertext.toString('base64url')].join(':');
 }
@@ -95,7 +98,8 @@ function decrypt(boxed) {
 
 function keyStatus() {
   try {
-    const fromEnvironment = parseEnvironmentKey(process.env.SETTINGS_ENCRYPTION_KEY || '');
+    const fromEnvironment = parseEnvironmentKey(config.settingsEncryptionKey);
+    if (!fromEnvironment) readFileKey();
     return { configured: true, source: fromEnvironment ? 'env' : 'file' };
   } catch (_) {
     return { configured: false, source: 'invalid' };

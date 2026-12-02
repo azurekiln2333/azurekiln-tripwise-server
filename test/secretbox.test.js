@@ -8,16 +8,20 @@ process.env.TEST_TMP_DIR = 'E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-s
 const { makeTempDir, recycleTempDir } = require('./helpers/server');
 
 const secretboxPath = path.resolve(__dirname, '../src/secretbox.js');
+let config;
 const originalKey = process.env.SETTINGS_ENCRYPTION_KEY;
 const withEnvKey = (key, fn) => {
   process.env.SETTINGS_ENCRYPTION_KEY = key;
+  if (config) config.settingsEncryptionKey = key;
   try { return fn(); } finally {
     if (originalKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY;
     else process.env.SETTINGS_ENCRYPTION_KEY = originalKey;
+    if (config) config.settingsEncryptionKey = originalKey || '';
   }
 };
 
 test('secretbox encrypts and decrypts with a 32-byte hex key', () => {
+  config = require('../src/config');
   withEnvKey('ab'.repeat(32), () => {
     const secretbox = require('../src/secretbox');
     const boxed = secretbox.encrypt('secret with spaces + & =');
@@ -53,7 +57,23 @@ test('secretbox detects ciphertext and authentication-tag tampering', () => {
   });
 });
 
+test('secretbox reports lost master-key recovery rather than silently generating a replacement', (t) => {
+  config = require('../src/config');
+  const dataDir = makeTempDir('secretbox-missing-');
+  t.after(() => recycleTempDir(dataDir));
+  const env = { ...process.env, DATA_DIR: dataDir, SETTINGS_ENCRYPTION_KEY: '' };
+  const create = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); process.stdout.write(box.encrypt('persisted'));`], { encoding: 'utf8', env });
+  assert.equal(create.status, 0, create.stderr);
+  const keyFile = path.join(dataDir, 'master.key');
+  require('node:fs').renameSync(keyFile, `${keyFile}.backup`);
+  const decrypt = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); try { box.decrypt(${JSON.stringify(create.stdout)}); process.exit(2); } catch (error) { process.stdout.write(error.message); }`], { encoding: 'utf8', env });
+  assert.equal(decrypt.status, 0, decrypt.stderr);
+  assert.match(decrypt.stdout, /restore DATA_DIR\/master\.key/);
+  require('node:fs').renameSync(`${keyFile}.backup`, keyFile);
+});
+
 test('secretbox provisions a protected master key under DATA_DIR when env key is absent', (t) => {
+  config = require('../src/config');
   const dataDir = makeTempDir('secretbox-');
   t.after(() => recycleTempDir(dataDir));
   const script = `

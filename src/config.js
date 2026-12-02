@@ -40,6 +40,7 @@ module.exports = {
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   dataDir,
   dbFile: path.join(dataDir, 'db.json'),
+  settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
 
   accessTokenTtlSeconds: parseInt(process.env.ACCESS_TOKEN_TTL || '7200', 10), // 2h
   refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
