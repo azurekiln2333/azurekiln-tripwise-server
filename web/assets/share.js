@@ -5,7 +5,7 @@
   const esc = (value) => String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const types = { sightseeing: '观光', transport: '交通', food: '美食', hotel: '住宿', shopping: '购物', free: '自由活动' };
   const icon = (name) => '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ({ close: '<path d="m6 6 12 12M18 6 6 18"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>' })[name] + '</svg>';
-  const validDate = (value) => typeof value === 'string' && /^d{4}-d{2}-d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+  const validDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   function text(value, limit, label, required) {
     if (value == null && !required) return '';
     if (typeof value !== 'string' || value.length > limit || (required && !value.trim())) throw new Error(label + '为空或过长，无法放入分享链接');
@@ -22,7 +22,7 @@
     out.a = raw.a.map((row) => {
       if (!Array.isArray(row) || !Number.isInteger(row[0]) || row[0] < 0 || row[0] > 3660) throw new Error('每日安排的天数格式无效');
       const time = text(row[1], 5, '安排时间');
-      if (time && !/^([01]d|2[0-3]):[0-5]d$/.test(time)) throw new Error('安排时间格式无效');
+      if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('安排时间格式无效');
       return [row[0], time, text(row[2], 160, '安排标题', true), Object.prototype.hasOwnProperty.call(types, row[3]) ? row[3] : 'free', text(row[4], 1000, '安排备注')];
     }).sort((a, b) => a[0] - b[0] || (a[1] || '99:99').localeCompare(b[1] || '99:99'));
     out.p = raw.p === true;
@@ -33,7 +33,7 @@
   function encode(snapshot) {
     const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
     let binary = ''; for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    return btoa(binary).replace(/+/g, '-').replace(///g, '_').replace(/=+$/, '');
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   function decode(value) {
     if (!value || value.length > 30000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('分享链接不完整或过长，请向分享者重新索取');
