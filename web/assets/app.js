@@ -1,5 +1,5 @@
 /* 行程有谱 · 页面与交互
- * 所有数据都经 window.TW(assets/api.js)读写:连上本地服务时是真实接口,否则是浏览器内演示后端。
+ * 所有数据都经 window.TW(assets/api.js)读写；离线演示需要显式选择。
  */
 (function () {
   'use strict';
@@ -133,6 +133,7 @@
   // ============================ 状态 ============================
   const S = {
     conn: null,
+    auth: null,
     user: null,
     view: null,
     params: {},
@@ -441,15 +442,19 @@
     S.theme = TW.store.get('tw.theme') || 'system';
     applyTheme();
     wire();
-    TW.onAuthLost(() => {
+    TW.onAuthLost((error) => {
       if (!S.user) return;
       S.user = null;
-      S.loginNotice = '登录已过期,请重新登录';
+      S.loginNotice = error && error.message || '登录已过期，请重新登录';
       closeDialog();
       showLogin();
     });
     S.conn = await TW.connect();
-    if (TW.session()) {
+    const returned = await TW.finishSsoReturn();
+    await loadAuthConfig();
+    if (returned && returned.ok) { S.user = returned.user; showApp(); return; }
+    if (returned) S.loginNotice = returned.message;
+    if (!returned && TW.session()) {
       try {
         S.user = await TW.me();
         showApp();
@@ -462,12 +467,19 @@
     showLogin();
   }
 
+  async function loadAuthConfig() {
+    try { S.auth = await TW.authConfig(); }
+    catch (e) { S.auth = null; if (S.conn.mode === 'remote') S.loginNotice = e.message; }
+    if (!S.auth || !S.auth.methods.password || !S.auth.methods.register) S.authMode = 'login';
+  }
+
   function connText(c) {
     if (!c || c.mode === 'pending') return { title: '正在检测…', sub: '' };
     if (c.mode === 'remote') {
-      return { title: '已连接本地服务', sub: c.base.replace(/^https?:\/\//, '') + ' · ' + (c.authMode === 'gateway' ? '网关认证' : '本地认证') };
+      return { title: '已连接服务', sub: (c.authMode === 'gateway' ? '网关认证' : '本地认证') };
     }
-    return { title: '演示模式', sub: '没连上 ' + c.base.replace(/^https?:\/\//, '') + ',数据只存在这个浏览器里' };
+    if (c.mode === 'offline') return { title: '未连接服务', sub: '无法连接 ' + c.base.replace(/^https?:\/\//, '') + '，请稍后重试' };
+    return { title: '离线演示', sub: '数据只存在这个浏览器里，不会同步到服务端' };
   }
 
   function showLogin() {
@@ -483,8 +495,10 @@
   }
 
   function loginHTML() {
-    const reg = S.authMode === 'register';
+    const methods = S.auth && S.auth.methods || {};
+    const reg = S.authMode === 'register' && methods.password && methods.register;
     const demo = S.conn && S.conn.mode === 'demo';
+    const other = methods.sso || methods.huawei;
     return '<section class="login-art">'
       + '<span class="logo">' + LOGO + '行程有谱</span>'
       + '<div><h1>把旅行安排好。</h1>'
@@ -494,13 +508,13 @@
       + '<div class="od-stack" style="--od-gap:6px"><h2 class="h2">' + (reg ? '创建账号' : '欢迎回来') + '</h2>'
       + '<p class="muted">' + (reg ? '注册后会自动登录' : '登录后继续规划你的旅程') + '</p></div>'
       + (S.loginNotice ? '<div class="alert alert-warn" role="status">' + ic('info') + '<span>' + esc(S.loginNotice) + '</span></div>' : '')
-      + '<div class="seg" role="tablist" aria-label="登录或注册">'
+      + (methods.password && methods.register ? '<div class="seg" role="tablist" aria-label="登录或注册">'
       + '<button type="button" role="tab" aria-selected="' + !reg + '" tabindex="' + (reg ? -1 : 0) + '" data-act="auth-mode" data-mode="login">登录</button>'
-      + '<button type="button" role="tab" aria-selected="' + reg + '" tabindex="' + (reg ? 0 : -1) + '" data-act="auth-mode" data-mode="register">注册</button></div>'
+      + '<button type="button" role="tab" aria-selected="' + reg + '" tabindex="' + (reg ? 0 : -1) + '" data-act="auth-mode" data-mode="register">注册</button></div>' : '')
       + '<div class="conn-card" id="conn-card">' + connCardHTML() + '</div>'
       + (demo && !reg ? '<div class="demo-hint">' + ic('info') + '<span class="od-fill">演示账号 <span class="mono">' + TW.DEMO_ACCOUNT.account + '</span> / <span class="mono">' + TW.DEMO_ACCOUNT.password + '</span></span>'
         + '<button type="button" class="btn btn-ghost" data-act="fill-demo">一键填入</button></div>' : '')
-      + '<div class="od-stack" style="--od-gap:16px">'
+      + (methods.password ? '<div class="od-stack" style="--od-gap:16px">'
       + '<div class="alert alert-bad" id="lf-sum" role="alert" hidden></div>'
       + (reg ? fieldHTML({ id: 'lf-nick', label: '昵称', value: S.lf.nick, placeholder: '旅伴们怎么称呼你', attrs: 'maxlength="20" autocomplete="nickname" data-enter="auth-submit"' }) : '')
       + fieldHTML({ id: 'lf-acc', label: '账号', value: S.lf.acc, placeholder: '手机号或邮箱', attrs: 'autocomplete="username" inputmode="email" data-enter="auth-submit"' })
@@ -509,30 +523,42 @@
       + '<button type="button" class="icon-btn" data-act="pw-toggle" aria-pressed="false" aria-label="显示密码">' + ic('eye') + '</button></div>'
       + '<p class="err" id="lf-pw-err" hidden></p></div>'
       + '<button type="button" class="btn btn-primary btn-block" data-act="auth-submit">' + (reg ? '注册并登录' : '登录') + '</button>'
-      + '</div>'
-      + '<div class="or">或</div>'
-      + '<button type="button" class="btn btn-ghost btn-block" data-act="sso-login">' + ic('key') + '<span>SSO 单点登录</span></button>'
-      + '<button type="button" class="btn btn-ghost btn-block" data-act="huawei">' + ic('user') + '<span>华为账号登录</span></button>'
-      + '<p class="hint" id="huawei-note" hidden>华为账号登录需要在鸿蒙 App 内拉起授权,网页版暂不支持,请使用账号密码登录。</p>'
+      + '</div>' : '')
+      + (methods.password && other ? '<div class="or">或</div>' : '')
+      + (methods.sso ? '<button type="button" class="btn ' + (!methods.password ? 'btn-primary' : 'btn-ghost') + ' btn-block" data-act="sso-login">' + ic('key') + '<span>使用 ' + esc(S.auth.sso && S.auth.sso.providerName || '统一身份认证') + ' 登录</span></button>' : '')
+      + (methods.huawei ? '<button type="button" class="btn btn-ghost btn-block" data-act="huawei">' + ic('user') + '<span>华为账号登录</span></button>'
+        + '<p class="hint" id="huawei-note" hidden>华为账号登录需要在鸿蒙 App 内拉起授权，网页版暂不支持，请使用其他登录方式。</p>' : '')
+      + (S.auth && !methods.password && !other ? '<p class="hint" role="status">当前没有可用的登录方式，请联系管理员</p>' : '')
       + '</div></main>';
   }
 
   function connCardHTML() {
     const c = S.conn || {};
     const t = connText(c);
+    if (c.mode === 'remote' && c.sameOrigin && !c.explicitBase && S.auth) return '<span role="status">' + esc(t.title + ' · ' + t.sub) + '</span>';
+    const address = location.protocol === 'file:' || c.explicitBase;
     return '<div class="conn-row"><span class="dot dot-' + (c.mode || 'pending') + '" aria-hidden="true"></span>'
       + '<span class="od-fill"><strong>' + esc(t.title) + '</strong><span class="sub">' + esc(t.sub) + '</span></span>'
       + '<button type="button" class="btn btn-ghost" data-act="reconnect-login">' + ic('refresh') + '<span>重新检测</span></button></div>'
-      + (S.connOpen
+      + (c.mode === 'offline' ? '<button type="button" class="btn btn-ghost" data-act="use-demo">使用离线演示</button>' : '')
+      + (c.mode === 'demo' ? '<button type="button" class="btn btn-ghost" data-act="leave-demo">连接真实服务</button>' : '')
+      + (address && S.connOpen
         ? '<div class="conn-base">' + fieldHTML({ id: 'api-base', label: '服务地址', srLabel: true, value: c.base || TW.DEFAULT_BASE, placeholder: TW.DEFAULT_BASE, attrs: 'inputmode="url" autocomplete="off" data-enter="connect-base"' })
           + '<button type="button" class="btn" data-act="connect-base">连接</button></div>'
-        : '<div><button type="button" class="link-btn" data-act="conn-open">连接其他地址' + ic('right') + '</button></div>');
+        : address ? '<div><button type="button" class="link-btn" data-act="conn-open">连接其他地址' + ic('right') + '</button></div>' : '');
   }
 
   async function afterConnect(prevKey) {
+    await loadAuthConfig();
     const key = S.conn.mode + '@' + S.conn.base;
     if (prevKey === key) return false;
     S.catalog = null;
+    S.trip = null;
+    S.favs = [];
+    S.ai.status = null;
+    S.ai.result = null;
+    S.ai.messages = [];
+    S.lf = { nick: '', acc: '', pw: '' };
     if (TW.session()) {
       try {
         S.user = await TW.me();
@@ -561,7 +587,7 @@
     const c = S.conn;
     const chip = $('#conn-chip');
     const t = connText(c);
-    chip.innerHTML = '<span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="txt">' + (c.mode === 'remote' ? '本地服务' : '演示数据') + '</span>';
+    chip.innerHTML = '<span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="txt">' + (c.mode === 'remote' ? '已连接服务' : c.mode === 'offline' ? '未连接服务' : '离线演示') + '</span>';
     chip.title = t.title + (t.sub ? ' · ' + t.sub : '');
     chip.setAttribute('aria-label', '数据连接:' + t.title);
     const nick = S.user ? S.user.nickname : '';
@@ -649,18 +675,6 @@
     const first = menu.querySelector('button');
     if (first) first.focus({ preventScroll: true });
   }
-  function openSso() {
-    const settings = TW.sso.get();
-    const ready = settings.enabled && settings.startUrl;
-    openDialog(dlgHead('SSO 单点登录', settings.organization)
-      + '<div class="dlg-body"><p class="lead">' + (ready ? '使用统一身份账号继续登录。' : '暂未配置统一认证') + '</p>'
-      + '<p class="muted">' + (ready ? '将打开已配置的认证页面。登录回调和会话建立需要服务端支持。' : '管理员需要先填写后端提供的授权发起地址，并完成登录回调接入。你仍可以使用账号密码登录。') + '</p>'
-      + (ready ? '<div class="sso-address">' + esc(settings.startUrl) + '</div>' : '')
-      + '</div><div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">返回</button>'
-      + (ready ? '<a class="btn btn-primary" href="' + esc(settings.startUrl) + '" target="_blank" rel="noopener noreferrer">前往统一认证' + ic('arrow') + '</a>' : '<button type="button" class="btn btn-primary" data-act="sso-password">使用账号密码</button>')
-      + '</div>', { cls: 'dlg-sm' });
-  }
-
   function parseHash() {
     try {
       const parts = location.hash.replace(/^#\/?/, '').split('/');
@@ -1687,31 +1701,31 @@
     });
   }
 
-  async function doReconnect(btn, base, fromLogin) {
+  async function doReconnect(btn, base, fromLogin, mode) {
     const prev = S.conn.mode + '@' + S.conn.base;
     busy(btn, true, '检测中…');
-    S.conn = await TW.connect(base || S.conn.base);
+    S.conn = mode === 'demo' ? await TW.useDemo() : mode === 'remote' ? await TW.leaveDemo()
+      : await TW.connect(base || (S.conn.explicitBase ? S.conn.base : undefined));
     busy(btn, false);
     const changed = prev !== S.conn.mode + '@' + S.conn.base;
+    S.loginNotice = null;
     if (fromLogin) {
       if (await afterConnect(prev)) { toast('已恢复登录'); return; }
-      if (base && S.conn.mode === 'demo') S.loginNotice = '连不上 ' + base + ',先用演示数据。确认后端已启动后可以再试一次。';
-      else S.loginNotice = null;
       if (S.conn.mode === 'remote') S.connOpen = false;
       showLogin();
-      toast(S.conn.mode === 'remote' ? '已连接本地服务' : '仍未连上本地服务,继续使用演示数据', S.conn.mode === 'remote' ? null : 'bad');
+      toast(S.conn.mode === 'remote' ? '已连接服务' : S.conn.mode === 'demo' ? '已切换到离线演示' : '未连接服务，请稍后重试', S.conn.mode === 'remote' ? null : 'bad');
       return;
     }
     if (changed) {
       S.user = null;
       closeMenu();
       if (await afterConnect(prev)) { toast('已切换数据来源'); return; }
-      S.loginNotice = S.conn.mode === 'remote' ? '已连上本地服务,请用服务端的账号登录。' : '本地服务断开了,已切换到演示数据,请重新登录。';
+      S.loginNotice = S.conn.mode === 'remote' ? '已连接服务，请用服务端账号登录。' : '未连接服务，请重新检测连接或显式选择离线演示。';
       showLogin();
       return;
     }
     renderChrome();
-    toast(S.conn.mode === 'remote' ? '本地服务连接正常' : '仍未连上本地服务,继续使用演示数据', S.conn.mode === 'remote' ? null : 'bad');
+    toast(S.conn.mode === 'remote' ? '服务连接正常' : '未连接服务，请稍后重试', S.conn.mode === 'remote' ? null : 'bad');
   }
 
   const ACT = {
@@ -1738,10 +1752,11 @@
     },
 
     // ---- 登录 ----
-    'sso-login'() { openSso(); },
-    'sso-password'() { closeDialog(); setTimeout(() => { const input = $('#lf-acc'); if (input) input.focus(); }, 0); },
+    'sso-login'() { TW.ssoLogin('/'); },
+    async 'use-demo'(btn) { await doReconnect(btn, null, true, 'demo'); },
+    async 'leave-demo'(btn) { await doReconnect(btn, null, true, 'remote'); },
     'auth-mode'(el) {
-      S.authMode = el.dataset.mode;
+      S.authMode = el.dataset.mode === 'register' && S.auth && S.auth.methods.password && S.auth.methods.register ? 'register' : 'login';
       S.loginNotice = null;
       showLogin();
       const t = $('#login [data-act="auth-mode"][data-mode="' + S.authMode + '"]');

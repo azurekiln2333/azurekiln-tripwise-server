@@ -6,7 +6,7 @@
 - [x] 1. `test(web): add vm sandbox for browser scripts`：`test/helpers/web-sandbox.js` + 一个加载 api.js 的冒烟用例
 - [x] 2. `feat(web): default to same-origin api and stop silent demo fallback`：api.js 连接状态机（design §1）+ 用例 1–4
 - [x] 3. `feat(web): add auth config and sso return handling`：api.js design §2 §3 + 用例 5–7
-- [ ] 4. `feat(web): render login methods from server config`：app.js 登录页、连接卡片、文案、删除 `openSso`
+- [x] 4. `feat(web): render login methods from server config`：app.js 登录页、连接卡片、文案、删除 `openSso`
 - [ ] 5. `feat(web): show admin entry and sso account details`：菜单入口、账号信息、`account_disabled`
 - [ ] 6. `fix(web): use deployed origin for share links`：share.js / share.html
 - [ ] 7. `docs(web): document web connection and sso return flow`：`docs/web.md`
