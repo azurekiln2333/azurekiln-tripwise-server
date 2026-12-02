@@ -5,7 +5,7 @@
 
 ## 0. 开工自检（每个新 codex 会话都要做）
 
-- [x] 确认模型：读取 `~/.codex/config.toml`（只看 `model`、`model_reasoning_effort` 两行，不要输出其他内容），并核对会话头 / `/status`。要求 `model = "gpt-6-astra"` 且 `model_reasoning_effort` 为 `ultra` 或 `xhigh`。不满足 → 停下，在 herdr 里告诉用户需要切换（不得自行改用其他模型继续干活）。
+- [x] 确认模型：读取 `~/.codex/config.toml`（只看 `model`、`model_reasoning_effort` 两行，不要输出其他内容），并核对会话头 / `/status`。按用户 2026-12-02 续接指令，以当前主面板实际运行的 `gpt-6-astra ultra/xhigh` 为准；全局默认配置不同不阻塞已满足要求的会话。实际模型不满足时停下告知用户。
 - [x] 读 `AGENTS.md` 的“项目规则”段、本父任务 `prd.md` / `design.md` / 本文件。
 - [x] `git status`、`git branch -a`、`git worktree list`、`gh auth status`、（仓库已创建后）`gh run list --limit 10`，确定当前进度点。
 - [x] `herdr agent list` 过滤 `workspace_id == "w7N"`，确认 pi 面板 `w7N:p2 / p4 / p5 / p6` 的状态。
@@ -103,3 +103,11 @@
 - 新进程启动参数均为 --model newapi/gpt-6.1-sol --thinking max；四个面板页脚与 cwd 已逐一核对。
 - 2026-12-02T03:19Z 首次派发各 1 次，重试 0；prompt 首行 Active task 已满足。C3 先核心后接 C2，C6 完成后再安排 C5。
 - C1 main 归档提交 9aa190f，CI 46800227037 success。
+
+### 2026-12-02 20:29 续接自检与轮换
+
+- 主面板实测 `gpt-6-astra xhigh`，四个 Pi 页脚均为 `newapi/gpt-6.1-sol max`。用户再次确认主模型与 Pi 模型；并发限制重派三次仍失败才回落 `newapi/deepseek-v4.1-flash`，新任务切回 sol。
+- main 为 `0cca096`、工作树干净。C2 `434b379`，PR #2 CI success，但尚有恢复脚本、文档与登录防锁死修复未提交；C6 `cf00c43` 尚未推送，远端 `811ed8b` CI `46819845506` success。两者旧会话出现 `UND_ERR_SOCKET`，已保留快照与未提交文件，分别轮换至 `01a236bb-354a-73b7-aa65-272727a076a3`、`01a236bb-3544-7689-9dd3-e3a294f9523a` 并完整重派。
+- C3 核心 `4cbcbed`，PR #5 CI `46815151821` success；等待 C2 合入且 main CI 绿后通知继续路由/配置/用户接入。
+- C4 `e924cc2`，PR #3 ready，CI `46832323754` / `46832316085` success；已回报 30 tests + smoke 120/120 及 12 张浏览器验收截图，进入审查。
+- 先审 C6，再 C2；C6 完成后安排 C5。当前四个 Pi 旧/新会话都未达到 100 轮；轮换快照保存在 Temp 调度目录。
