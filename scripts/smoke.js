@@ -8,12 +8,11 @@
 const { spawn } = require('child_process');
 const http = require('http');
 const path = require('path');
-const fs = require('fs');
-const os = require('os');
+const { makeTempDir, recycleTempDir } = require('../test/helpers/server');
 
 const PORT = 8899 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
-const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tripwise-smoke-'));
+const DATA_DIR = makeTempDir('smoke-');
 const PROVIDER_KEY = 'smoke-provider-secret-do-not-disclose';
 const PROVIDER_MODEL = 'smoke-model';
 const UPSTREAM_PRIVATE_MARKER = 'UPSTREAM_PRIVATE_MARKER';
@@ -320,7 +319,7 @@ async function main() {
   const backendStderr = monitorBackend(server);
   let unavailableServer = null;
   let unavailableStderr = () => '';
-  const unavailableDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tripwise-smoke-ai-off-'));
+  const unavailableDataDir = makeTempDir('smoke-ai-off-');
 
   try {
     await waitForBackend(server);
@@ -524,11 +523,11 @@ async function main() {
     if (unavailableServer) await stopBackend(unavailableServer);
     fakeProvider.closeAllConnections?.();
     await new Promise((resolve) => fakeProvider.close(resolve));
-    fs.rmSync(unavailableDataDir, { recursive: true, force: true });
+    recycleTempDir(unavailableDataDir);
   }
 
   console.log(`\nsmoke result: ${passed} passed, ${failed} failed`);
-  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+  recycleTempDir(DATA_DIR);
   process.exit(failed > 0 ? 1 : 0);
 }
 
