@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { loadApi, response } = require('./helpers/web-sandbox');
 
 const healthy = () => response(200, { status: 'ok', service: 'tripwise', authMode: 'local' });
+const user = { id: 'u-1', account: 'user@example.com', nickname: '旅人', source: 'sso', role: 'admin' };
+const tokens = { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 120, user };
 
 test('browser sandbox loads the client and connects to a healthy API', async () => {
   const { TW, requests } = loadApi({ fetchImpl: healthy });
@@ -61,4 +63,105 @@ test('a local file may enter demo when localhost is unreachable', async () => {
   const { TW, requests } = loadApi({ href: 'file:///C:/web/index.html' });
   assert.equal((await TW.connect()).mode, 'demo');
   assert.equal(requests[0].url, 'http://localhost:8787/api/health');
+});
+
+test('SSO code is captured synchronously, exchanged once without bearer, and persisted', async () => {
+  const api = loadApi({ href: 'https://trip.example.com/?x=1#sso_code=one-time&keep=yes',
+    fetchImpl: (url) => url.endsWith('/health') ? healthy() : response(200, tokens) });
+  assert.equal(api.location.hash, '#keep=yes');
+  assert.equal(api.location.search, '?x=1');
+  assert.equal(api.replacements.length, 1);
+  await api.TW.connect();
+  const [a, b] = await Promise.all([api.TW.finishSsoReturn(), api.TW.finishSsoReturn()]);
+  assert.equal(a.ok, true);
+  assert.equal(b.user.id, user.id);
+  assert.equal(api.TW.session().user.role, 'admin');
+  const exchange = api.requests.filter((r) => r.url.endsWith('/sso/exchange'));
+  assert.equal(exchange.length, 1);
+  assert.equal(exchange[0].method, 'POST');
+  assert.equal(exchange[0].body, JSON.stringify({ code: 'one-time' }));
+  assert.equal(exchange[0].headers.Authorization, undefined);
+  assert.equal(await api.TW.finishSsoReturn(), null);
+  assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).user.id, user.id);
+});
+
+test('SSO errors remove only callback parameters and map to safe Chinese copy', async () => {
+  const api = loadApi({ href: 'https://trip.example.com/admin?auth_error=state_mismatch&x=1#/trips' });
+  assert.equal(api.location.search, '?x=1');
+  assert.equal(api.location.hash, '#/trips');
+  const result = await api.TW.finishSsoReturn();
+  assert.equal(result.message, api.TW.SSO_ERRORS.state_mismatch);
+  assert.equal(await api.TW.finishSsoReturn(), null);
+  const unknown = loadApi({ href: 'https://trip.example.com/?auth_error=__proto__' });
+  assert.equal((await unknown.TW.finishSsoReturn()).message, 'SSO 登录失败，请重试或联系管理员');
+});
+
+test('SSO exchange failures never establish a session or retry the consumed code', async () => {
+  const api = loadApi({ href: 'https://trip.example.com/#sso_code=expired', fetchImpl: (url) => url.endsWith('/health')
+    ? healthy() : response(400, { error: 'invalid_grant', error_description: 'untrusted provider detail' }) });
+  await api.TW.connect();
+  assert.equal((await api.TW.finishSsoReturn()).message, api.TW.SSO_ERRORS.invalid_grant);
+  assert.equal(api.TW.session(), null);
+  assert.equal(await api.TW.finishSsoReturn(), null);
+  const offline = loadApi({ href: 'https://trip.example.com/#sso_code=lost' });
+  await offline.TW.connect();
+  assert.equal((await offline.TW.finishSsoReturn()).code, 'offline');
+  assert.equal(offline.requests.length, 1);
+});
+
+test('SSO navigation only accepts the two server-whitelisted destinations', async () => {
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: healthy });
+  await api.TW.connect();
+  api.TW.ssoLogin('/admin');
+  assert.equal(api.assignments[0], 'https://trip.example.com/api/auth/oidc/login?next=%2Fadmin');
+  api.TW.ssoLogin('https://evil.example');
+  assert.equal(api.assignments[1], 'https://trip.example.com/api/auth/oidc/login?next=%2F');
+});
+
+test('auth config caches, supports force and reconnect, and only 404 uses legacy methods', async () => {
+  let calls = 0;
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: (url) => {
+    if (url.endsWith('/health')) return healthy();
+    calls++;
+    return response(404, { error: 'not_found' });
+  } });
+  await api.TW.connect();
+  assert.equal((await api.TW.authConfig()).methods.huawei, true);
+  await api.TW.authConfig();
+  assert.equal(calls, 1);
+  await api.TW.authConfig({ force: true });
+  assert.equal(calls, 2);
+  await api.TW.connect();
+  await api.TW.authConfig();
+  assert.equal(calls, 3);
+  api.context.fetch = async () => response(503, { error: 'unavailable' });
+  await assert.rejects(api.TW.authConfig({ force: true }), { code: 'unavailable' });
+  await api.TW.useDemo();
+  assert.equal((await api.TW.authConfig()).methods.huawei, false);
+});
+
+test('account_disabled clears sessions and notifies auth loss with the exact reason', async () => {
+  const api = loadApi({ fetchImpl: (url) => url.endsWith('/health') ? healthy()
+    : url.endsWith('/login') ? response(200, tokens)
+      : response(403, { error: 'account_disabled' }) });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  const lost = [];
+  api.TW.onAuthLost((e) => lost.push(e.code));
+  await assert.rejects(api.TW.get('/api/me'), { status: 403, code: 'account_disabled', message: api.TW.SSO_ERRORS.account_disabled });
+  assert.deepEqual(lost, ['account_disabled']);
+  assert.equal(api.TW.session(), null);
+});
+
+test('a disabled refresh preserves account_disabled instead of masking it as expiry', async () => {
+  const api = loadApi({ fetchImpl: (url) => url.endsWith('/health') ? healthy()
+    : url.endsWith('/login') ? response(200, tokens)
+      : url.endsWith('/refresh') ? response(403, { error: 'account_disabled' }) : response(401, { error: 'invalid_token' }) });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  const lost = [];
+  api.TW.onAuthLost((e) => lost.push(e.code));
+  await assert.rejects(api.TW.me(), { code: 'account_disabled' });
+  assert.deepEqual(lost, ['account_disabled']);
+  assert.equal(api.TW.session(), null);
 });
