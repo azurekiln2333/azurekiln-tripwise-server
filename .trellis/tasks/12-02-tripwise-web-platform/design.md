@@ -84,7 +84,7 @@
   1. `users[].role === 'admin'`；
   2. env `ADMIN_ACCOUNTS`（逗号分隔账号）——用户注册/登录时自动提升为 admin，启动时对已存在账号也提升；
   3. SSO 设置 `adminSubjects` / `adminEmails`（C3，SSO 登录时提升）。
-- 运维脚本 `scripts/grant-admin.js <account>`：直接改 db.json 授予 admin（容器内 `docker compose exec tripwise node scripts/grant-admin.js <account>`），并写审计事件。
+- 运维脚本 `scripts/grant-admin.js <account>`：离线直接改 db.json 授予 admin 并写审计事件。必须先停止服务，避免运行中内存快照在 SIGTERM/saveNow 时覆盖修改：`docker compose stop tripwise` → `docker compose run --rm --no-deps tripwise node scripts/grant-admin.js <account>` → `docker compose up -d tripwise`；Node 部署同样先停服务再运行脚本。
 - 中间件 `auth.requireAdmin(handler)`：先 requireAuth，再要求 `role === 'admin'`，否则 403 `{ error: "forbidden", error_description: "需要管理员权限" }`。
 - 安全护栏：不能停用/降级/删除自己；不能移除最后一个可用管理员。
 
