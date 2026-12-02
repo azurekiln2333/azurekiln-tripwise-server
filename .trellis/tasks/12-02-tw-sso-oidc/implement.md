@@ -3,9 +3,9 @@
 工作目录：`../tripwise-wt/tw-sso-oidc`（分支 `feat/tw-sso-oidc`）。每步提交（Conventional Commits，无署名）并 `git push`。
 
 阶段一：
-- [ ] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-sso-oidc`；读 AGENTS.md 项目规则、父 prd/design、本任务 prd/design、`.trellis/spec/backend/index.md`、design 表中的 cnb2api-panel 参考
+- [x] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-sso-oidc`；读 AGENTS.md 项目规则、父 prd/design/implement、本任务 prd/design、jsonl 引用 spec、design 表中的 cnb2api-panel 参考（恢复会话用 `TRELLIS_CONTEXT_ID=$PI_SESSION_ID` 持久化 current）
 - [x] 1. `feat(sso): add aes-gcm secret box for settings`：`src/secretbox.js` + `test/secretbox.test.js`
-- [x] 2. `test(sso): add mock oidc provider helper`：`test/helpers/mock-idp.js`
+- [x] 2. `test/helpers/mock-idp.js`（随 `55d778b feat(sso): add zero-dependency oidc client` 提交）
 - [x] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
 - [ ] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落
 - [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册
@@ -19,6 +19,13 @@
 - [ ] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`
 - [ ] 12. 自检：`npm test`；`git grep -nE "clientSecret[^E]" -- src | grep -v sso-config.js` 复核没有外泄路径；分支 CI success
 - [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`
+
+## 会话接续（2026-12-02）
+
+- 上个会话因 `UND_ERR_SOCKET` 按父 implement §3 轮换；新会话 `01a2350d-fe72-76bc-a53b-47aea0e83e0c` 核对 cwd、`feat/tw-sso-oidc`、`newapi/gpt-6.1-sol`、thinking `max` 通过。
+- 已存在并已推送的有效提交：`d57c161`（secretbox）、`5162179`（key env）、`55d778b`（OIDC 核心与 mock IdP）。恢复时仅 `task.json` 状态修改未提交，没有丢弃任何变更。
+- 当前 `origin/main@0cca096` 尚无 C2；不创建临时 settings/auth/db 适配层。先复核纯核心与测试，向主 agent 回报 PROGRESS，等待 C2 合并通知后再接入持久化、用户、路由与管理端。
+- 父 design §7 要求 email 管理员映射严格 `email_verified === true`；子设计旧措辞以父契约为准同步修正。`assertNotLockout` 使用 `{ password, ssoEnabled }`。
 
 ## 验证命令
 
