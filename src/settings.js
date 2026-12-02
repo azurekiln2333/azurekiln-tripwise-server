@@ -38,7 +38,8 @@ function settingsError(status, code, message) {
 }
 
 function assertNotLockout({ password, ssoEnabled }) {
-  if (password) return;
+  const storedPassword = db.load().settings.loginMethods.password === true;
+  if (password && !(config.forcePasswordLogin && !storedPassword && ssoEnabled === false)) return;
   const sso = getSsoStatus();
   const available = (ssoEnabled === undefined ? sso.enabled : ssoEnabled) && sso.configured;
   if (!available || !db.listUsers().some((user) => auth.isAdmin(user) && String(user.ssoSubject || '').trim())) {
@@ -50,7 +51,7 @@ function updateLoginMethods(next, actor) {
   if (!next || ['password', 'register', 'huawei'].some((key) => typeof next[key] !== 'boolean')) {
     throw settingsError(400, 'invalid_request', 'password、register、huawei 必须是布尔值');
   }
-  assertNotLockout({ password: next.password, ssoEnabled: getSsoStatus().enabled });
+  if (next.password === false) assertNotLockout({ password: false, ssoEnabled: getSsoStatus().enabled });
   db.load().settings.loginMethods = { password: next.password, register: next.register, huawei: next.huawei };
   db.scheduleSave();
   db.addEvent({

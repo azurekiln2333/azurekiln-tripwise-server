@@ -68,8 +68,19 @@ test('emergency password recovery cannot persist a lockout-producing switch chan
     const db = require('./src/db');
     const settings = require('./src/settings');
     assert.equal(settings.getLoginMethods().password, true);
-    assert.throws(() => settings.updateLoginMethods({ password: false, register: false, huawei: false }, { id: 'admin', account: 'admin@example.com' }), (err) => err.code === 'lockout_risk');
+    const actor = { id: 'admin', account: 'admin@example.com' };
+    const disabled = { password: false, register: false, huawei: false };
+    assert.throws(() => settings.updateLoginMethods(disabled, actor), (err) => err.code === 'lockout_risk');
+    Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
+    db.createUser({ account: actor.account, nickname: '管理', role: 'admin', ssoSubject: 'subject' });
+    settings.updateLoginMethods(disabled, actor);
+    assert.equal(db.load().settings.loginMethods.password, false);
+    assert.equal(settings.getLoginMethods().password, true);
+    assert.throws(() => settings.assertNotLockout({ password: settings.getLoginMethods().password, ssoEnabled: false }), (err) => err.code === 'lockout_risk');
+    const saved = settings.updateLoginMethods({ ...disabled, password: true }, actor);
+    assert.equal(saved.loginMethods.password, true);
     assert.equal(db.load().settings.loginMethods.password, true);
+    settings.assertNotLockout({ password: settings.getLoginMethods().password, ssoEnabled: false });
     db.saveNow();
   `;
   const result = spawnSync(process.execPath, ['-e', script], {

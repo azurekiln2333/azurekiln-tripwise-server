@@ -86,7 +86,14 @@ test('gateway mode logout revokes local JWTs locally without forwarding them ups
     users: [{ id: 'local-user', account: 'local@example.com', nickname: '本地用户', disabled: false }],
   }));
   let upstreamRevocations = 0;
+  let upstreamTokenRequests = 0;
   const mock = await listen(async (req, res) => {
+    if (req.url === '/token') {
+      upstreamTokenRequests += 1;
+      for await (const _chunk of req) { /* consume form */ }
+      res.writeHead(500);
+      return res.end('{}');
+    }
     if (req.url === '/revoke') {
       upstreamRevocations += 1;
       for await (const _chunk of req) { /* consume form */ }
@@ -98,7 +105,7 @@ test('gateway mode logout revokes local JWTs locally without forwarding them ups
   });
   t.after(() => mock.server.close());
   const server = await startServer({
-    DATA_DIR: directory, JWT_SECRET: secret, OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token',
+    DATA_DIR: directory, JWT_SECRET: secret, OAUTH2_TOKEN_URL: mock.base + '/token',
     OAUTH2_INTROSPECTION_URL: mock.base + '/introspect', OAUTH2_REVOCATION_URL: mock.base + '/revoke',
   });
   t.after(() => server.stop());
@@ -108,4 +115,8 @@ test('gateway mode logout revokes local JWTs locally without forwarding them ups
   assert.equal(logout.status, 200);
   assert.equal(upstreamRevocations, 0);
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, access)).status, 401);
+  const expiredRefresh = jwt.sign({ iss: 'azurekiln-tripwise-server', sub: 'local-user', typ: 'refresh', jti: 'expired-refresh', iat: Date.now() / 1000 - 120, exp: Date.now() / 1000 - 60 }, secret);
+  const refreshResponse = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: expiredRefresh });
+  assert.equal(refreshResponse.status, 401);
+  assert.equal(upstreamTokenRequests, 0);
 });

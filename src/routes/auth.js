@@ -166,7 +166,10 @@ function refresh(ctx) {
   if (!refreshToken) {
     return ctx.json(400, { error: 'invalid_request', error_description: '缺少 refresh_token' });
   }
-  const payload = require('../jwt').verify(refreshToken, config.jwtSecret, config.jwtIssuer);
+  const payload = require('../jwt').verify(refreshToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
+  if (payload && typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000)) {
+    return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 无效或已过期' });
+  }
   if (!payload && oauth2.gatewayEnabled()) {
     return (async () => {
       try {
