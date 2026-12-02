@@ -34,6 +34,10 @@ const llmBaseUrl = (process.env.LLM_API_BASE_URL || 'https://api.openai.com/v1')
 
 module.exports = {
   port: parseInt(process.env.PORT || '8787', 10),
+  host: process.env.HOST || '0.0.0.0',
+  webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web')),
+  appVersion: process.env.APP_VERSION || require('../package.json').version,
+  corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   dataDir,
   dbFile: path.join(dataDir, 'db.json'),
 

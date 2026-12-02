@@ -9,12 +9,14 @@ const authRoutes = require('./routes/auth');
 const tripsRoutes = require('./routes/trips');
 const catalogRoutes = require('./routes/catalog');
 const aiRoutes = require('./routes/ai');
+const { serveStatic } = require('./static');
 
 const router = new Router();
 
 router.get('/api/health', (ctx) => {
   ctx.json(200, {
     status: 'ok',
+    version: config.appVersion,
     service: 'azurekiln-tripwise-server',
     authMode: require('./oauth2').gatewayEnabled() ? 'gateway' : 'local',
     time: new Date().toISOString(),
@@ -26,8 +28,14 @@ tripsRoutes.registerRoutes(router);
 catalogRoutes.registerRoutes(router);
 aiRoutes.registerRoutes(router);
 
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function cors(req, res) {
+  if (!config.corsOrigins.length) res.setHeader('Access-Control-Allow-Origin', '*');
+  else {
+    res.setHeader('Vary', 'Origin');
+    if (config.corsOrigins.includes(req.headers.origin)) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+    }
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
@@ -59,14 +67,22 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  cors(res);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  cors(req, res);
+  const rawPath = req.url.split('?')[0];
+  if (rawPath !== '/api' && !rawPath.startsWith('/api/')) {
+    serveStatic(req, res, rawPath);
+    return;
+  }
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const matched = router.match(req.method, pathname);
   if (!matched) {
@@ -112,9 +128,9 @@ const server = http.createServer(async (req, res) => {
 db.load();
 db.pruneRevoked();
 
-server.listen(config.port, () => {
+server.listen(config.port, config.host, () => {
   const oauth2 = require('./oauth2');
-  console.log(`[tripwise-server] listening on http://localhost:${config.port}`);
+  console.log(`[tripwise-server] listening on http://localhost:${server.address().port}`);
   console.log(`[tripwise-server] authMode=${oauth2.gatewayEnabled() ? 'gateway(azurekiln-oauth2)' : 'local'}`);
   if (oauth2.gatewayEnabled()) {
     console.log(`[tripwise-server] tokenUrl=${config.oauth2.tokenUrl}`);
