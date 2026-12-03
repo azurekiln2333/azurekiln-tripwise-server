@@ -1,0 +1,31 @@
+ARG NODE_VERSION=26.12.1
+FROM node:${NODE_VERSION}-bookworm-slim
+
+ARG APP_VERSION=dev
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="azurekiln-tripwise-server" \
+      org.opencontainers.image.description="行程有谱 tripwise 服务端与 Web 前端" \
+      org.opencontainers.image.source="https://github.com/azurekiln2333/azurekiln-tripwise-server" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}"
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=8787 \
+    DATA_DIR=/app/data \
+    APP_VERSION=${APP_VERSION}
+
+COPY package.json ./package.json
+COPY src/ ./src/
+COPY web/ ./web/
+# C2 提供 grant-admin.js；白名单中的 ci-backend.sh 保证 C2 合并前目录非空。
+COPY scripts/ ./scripts/
+COPY --chmod=0755 docker-entrypoint.sh ./docker-entrypoint.sh
+RUN command -v setpriv
+
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD node -e "fetch('http://127.0.0.1:8787/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["node", "src/server.js"]
