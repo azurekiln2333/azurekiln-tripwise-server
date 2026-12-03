@@ -63,14 +63,26 @@ function createUser(ctx) {
   return ctx.json(201, { user: userShape(user) });
 }
 
-function protectUser(ctx, user, removing) {
-  if (!removing) return true;
+/**
+ * 目标管理员被降级、停用或删除前，校验修改后仍有可用管理员（父 design §13 C2）。
+ * 持久 password=false 时（FORCE_PASSWORD_LOGIN 应急覆盖不得绕过）须保留至少一个未停用且绑定了 ssoSubject 的管理员。
+ */
+function protectUser(ctx, user, role, disabling) {
+  const targetRole = role === undefined ? user.role : role;
+  const targetDisabled = disabling === undefined ? user.disabled : disabling;
+  if (!(user.role === 'admin' && (targetRole !== 'admin' || targetDisabled === true))) return true;
   if (ctx.auth.user.id === user.id) {
     fail(ctx, 409, 'conflict', '不能停用、降级或删除自己');
     return false;
   }
-  if (auth.isAdmin(user) && db.listUsers().filter(auth.isAdmin).length <= 1) {
+  const others = db.listUsers().filter((item) => item.id !== user.id);
+  if (!others.some(auth.isAdmin)) {
     fail(ctx, 409, 'conflict', '至少需要保留一个可用的管理员');
+    return false;
+  }
+  if (settings.isPasswordLoginDisabled() &&
+    !others.some((item) => auth.isAdmin(item) && String(item.ssoSubject || '').trim())) {
+    fail(ctx, 409, 'conflict', '密码登录已关闭，至少需要保留一个未停用且已通过 SSO 登录的管理员');
     return false;
   }
   return true;
@@ -85,7 +97,7 @@ function updateUser(ctx) {
   if (body.password !== undefined && validatePassword(body.password)) return invalid(ctx, validatePassword(body.password));
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
-  if (!protectUser(ctx, user, body.disabled === true || (user.role === 'admin' && body.role === 'user'))) return;
+  if (!protectUser(ctx, user, body.role, body.disabled)) return;
   if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
   if (body.role !== undefined) user.role = body.role;
   if (body.disabled !== undefined) user.disabled = body.disabled;
@@ -100,7 +112,7 @@ function updateUser(ctx) {
 function deleteUser(ctx) {
   const user = db.findUserById(ctx.params.id);
   if (!user) return missing(ctx, '用户不存在');
-  if (!protectUser(ctx, user, true)) return;
+  if (!protectUser(ctx, user, 'user', true)) return;
   db.deleteUser(user.id);
   audit(ctx, 'user.delete', 'user', user, '删除用户及其行程和收藏');
   return ctx.json(200, { deleted: true });
@@ -160,7 +172,10 @@ function destinationInput(body, current) {
     createdAt: new Date().toISOString(),
   };
   if (current && body.id !== undefined && body.id !== current.id) return { error: '目的地 id 不可修改' };
-  if (!/^[a-z0-9-]{2,40}$/.test(out.id)) return { error: '目的地 id 需为 2–40 位小写字母、数字或连字符' };
+  // 先校验类型再跑正则：正则会把数字型 id 隐式转成字符串，导致 201 创建后路由永远找不到该目的地。
+  if (typeof out.id !== 'string' || !/^[a-z0-9-]{2,40}$/.test(out.id)) {
+    return { error: '目的地 id 需为 2–40 位小写字母、数字或连字符' };
+  }
   for (const key of ['name', 'region', 'summary']) {
     if (!current || body[key] !== undefined) out[key] = text(body[key]);
     if (!out[key]) return { error: '请填写目的地名称、地区和简介' };

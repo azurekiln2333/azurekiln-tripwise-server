@@ -58,7 +58,7 @@ async function authenticate(request) {
       local.typ !== 'access' || (local.jti && db.isRevoked(local.jti))) return null;
     const user = db.findUserById(local.sub);
     if (!user || user.disabled || !tokenIsCurrent(local, user)) return null;
-    return { sub: user.id, account: user.account, nickname: user.nickname, source: user.source, role: user.role, user };
+    return { sub: user.id, account: user.account, nickname: user.nickname, source: user.source, role: user.role || 'user', user };
   }
 
   if (oauth2.gatewayEnabled()) {
@@ -71,7 +71,7 @@ async function authenticate(request) {
       account: user ? user.account : (payload.username || payload.sub),
       nickname: user ? user.nickname : (payload.nickname || payload.username || '用户'),
       source: 'gateway',
-      role: user ? user.role : 'user',
+      role: user ? (user.role || 'user') : 'user',
       user,
     };
   }

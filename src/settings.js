@@ -61,4 +61,11 @@ function updateLoginMethods(next, actor) {
   return { loginMethods: getLoginMethods(), effectiveMethods: getEffectiveMethods() };
 }
 
-module.exports = { getLoginMethods, getEffectiveMethods, getSsoStatus, assertNotLockout, updateLoginMethods };
+function isPasswordLoginDisabled() {
+  return db.load().settings.loginMethods.password === false;
+}
+
+module.exports = {
+  getLoginMethods, getEffectiveMethods, getSsoStatus, assertNotLockout, updateLoginMethods,
+  isPasswordLoginDisabled,
+};
