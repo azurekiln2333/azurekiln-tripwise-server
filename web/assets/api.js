@@ -199,10 +199,6 @@
     refreshing = null;
     store.del(sessionKey());
   }
-  function isCurrentSession(candidate, sessionVersion, connectionVersion) {
-    return session === candidate && sessionGeneration === sessionVersion
-      && connectionGeneration === connectionVersion;
-  }
   // 身份未变（同一存储键与用户），令牌可能已被 refresh/login 轮换。
   // 同一秒内用旧凭证重登会得到与旧令牌完全相同的凭证，故再用登录代数识别“已重新登录”。
   function sameIdentity(candidate, sessionVersion, connectionVersion, authVersion) {
@@ -1357,8 +1353,6 @@
     SSO_ERRORS,
     session: getSession,
     onAuthLost(fn) { lostHandlers.push(fn); },
-    // 只读快照：测试与调试判断当前令牌是否已轮换，不暴露任何写入能力。
-    sessionToken: () => (session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null),
     login,
     register,
     logout,
