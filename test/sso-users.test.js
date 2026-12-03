@@ -1,0 +1,176 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { makeTempDir, recycleTempDir } = require('./helpers/server');
+
+// db 通过 config 读取 DATA_DIR，必须在加载前注入。
+const tempDir = makeTempDir('sso-users-');
+process.env.DATA_DIR = tempDir;
+
+const db = require('../src/db');
+const { OidcError } = require('../src/oidc');
+const ssoUsers = require('../src/sso-users');
+
+const ISSUER = 'https://id.example.test/realms/tripwise';
+
+test.after(async () => {
+  // db 的 scheduleSave 有 50ms 延迟写入，先等它落盘再回收目录，否则 console 里会留下 ENOENT。
+  db.saveNow();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  recycleTempDir(tempDir);
+});
+
+function identity(overrides = {}) {
+  return {
+    issuer: ISSUER,
+    subject: 'subject-1',
+    email: 'alice@corp.test',
+    emailVerified: true,
+    name: 'Alice',
+    username: 'alice',
+    ...overrides,
+  };
+}
+
+function cfg(overrides = {}) {
+  return {
+    providerName: '统一身份认证',
+    autoCreateUsers: true,
+    allowedEmailDomains: [],
+    adminSubjects: [],
+    adminEmails: [],
+    ...overrides,
+  };
+}
+
+function assertReason(reason, fn) {
+  assert.throws(fn, (error) => {
+    assert.ok(error instanceof OidcError, `expected OidcError, got ${error && error.name}`);
+    assert.equal(error.reason, reason);
+    return true;
+  });
+}
+
+test('首次登录按 (issuer, subject) 新建 sso 用户', () => {
+  const audits = [];
+  const { user, created } = ssoUsers.upsertSsoUser(identity(), cfg(), { audit: (entry) => audits.push(entry) });
+  assert.equal(created, true);
+  assert.equal(user.source, 'sso');
+  assert.equal(user.account, 'sso:alice');
+  assert.equal(user.nickname, 'Alice');
+  assert.equal(user.email, 'alice@corp.test');
+  assert.equal(user.ssoIssuer, ISSUER);
+  assert.equal(user.ssoSubject, 'subject-1');
+  assert.equal(user.role, 'user');
+  assert.equal(user.passwordHash, null);
+  assert.ok(user.lastLoginAt);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'auth.sso_login');
+  assert.equal(audits[0].target.id, user.id);
+});
+
+test('第二次登录复用同一用户并刷新登录时间', () => {
+  const first = ssoUsers.upsertSsoUser(identity({ subject: 'subject-repeat' }), cfg());
+  const stored = db.findUserById(first.user.id);
+  stored.lastLoginAt = '2020-01-01T00:00:00.000Z';
+  const second = ssoUsers.upsertSsoUser(identity({ subject: 'subject-repeat', email: 'alice2@corp.test' }), cfg());
+  assert.equal(second.created, false);
+  assert.equal(second.user.id, first.user.id);
+  assert.equal(second.user.email, 'alice2@corp.test');
+  assert.notEqual(second.user.lastLoginAt, '2020-01-01T00:00:00.000Z');
+});
+
+test('同 email 的本地账号不会被 SSO 接管', () => {
+  const local = db.createUser({ account: 'bob@corp.test', nickname: 'Bob', source: 'local' });
+  const { user } = ssoUsers.upsertSsoUser(
+    identity({ subject: 'subject-bob', email: 'bob@corp.test', username: 'bob' }),
+    cfg(),
+  );
+  assert.notEqual(user.id, local.id);
+  assert.equal(user.source, 'sso');
+  assert.equal(local.ssoSubject, undefined);
+  assert.equal(local.ssoIssuer, undefined);
+  assert.equal(db.findUserByAccount('bob@corp.test').id, local.id);
+
+  // 之后仍按 subject 匹配，不因为 email 相同而落到本地账号上。
+  const again = ssoUsers.upsertSsoUser(
+    identity({ subject: 'subject-bob', email: 'bob@corp.test', username: 'bob' }),
+    cfg(),
+  );
+  assert.equal(again.user.id, user.id);
+});
+
+test('不同 issuer 的同一 subject 是不同用户', () => {
+  const a = ssoUsers.upsertSsoUser(identity({ subject: 'shared-sub', username: 'carol' }), cfg());
+  const b = ssoUsers.upsertSsoUser(
+    identity({ issuer: 'https://other.example.test', subject: 'shared-sub', username: 'carol' }),
+    cfg(),
+  );
+  assert.notEqual(a.user.id, b.user.id);
+  assert.notEqual(a.user.account, b.user.account);
+});
+
+test('autoCreateUsers=false 时未知身份被拒绝', () => {
+  assertReason('not_allowed', () => ssoUsers.upsertSsoUser(
+    identity({ subject: 'auto-off' }),
+    cfg({ autoCreateUsers: false }),
+  ));
+  assert.equal(ssoUsers.findUserBySso(ISSUER, 'auto-off'), null);
+});
+
+test('autoCreateUsers=false 仍允许已存在的 SSO 用户登录', () => {
+  const created = ssoUsers.upsertSsoUser(identity({ subject: 'auto-off-2' }), cfg());
+  const again = ssoUsers.upsertSsoUser(identity({ subject: 'auto-off-2' }), cfg({ autoCreateUsers: false }));
+  assert.equal(again.created, false);
+  assert.equal(again.user.id, created.user.id);
+});
+
+test('allowedEmailDomains 需要 email_verified 且域名命中', () => {
+  const restricted = cfg({ allowedEmailDomains: ['corp.test'] });
+  assertReason('not_allowed', () => ssoUsers.upsertSsoUser(
+    identity({ subject: 'unverified', emailVerified: false }),
+    restricted,
+  ));
+  // email_verified 缺省不视为已验证。
+  assertReason('not_allowed', () => ssoUsers.upsertSsoUser(
+    identity({ subject: 'missing-verified', emailVerified: undefined }),
+    restricted,
+  ));
+  assertReason('not_allowed', () => ssoUsers.upsertSsoUser(
+    identity({ subject: 'other-domain', email: 'alice@evil.test' }),
+    restricted,
+  ));
+  assertReason('not_allowed', () => ssoUsers.upsertSsoUser(
+    identity({ subject: 'no-email', email: '' }),
+    restricted,
+  ));
+  const ok = ssoUsers.upsertSsoUser(
+    identity({ subject: 'corp-ok', email: 'Alice@Corp.Test' }),
+    cfg({ allowedEmailDomains: ['@corp.test'] }),
+  );
+  assert.equal(ok.user.email, 'Alice@Corp.Test');
+});
+
+test('adminSubjects 命中即管理员，不受 email 验证影响', () => {
+  const { user } = ssoUsers.upsertSsoUser(
+    identity({ subject: 'admin-sub', emailVerified: false, email: 'nobody@corp.test' }),
+    cfg({ adminSubjects: ['admin-sub'] }),
+  );
+  assert.equal(user.role, 'admin');
+});
+
+test('adminEmails 必须 email_verified===true 才提升为管理员', () => {
+  const unverified = ssoUsers.upsertSsoUser(
+    identity({ subject: 'admin-email-unverified', email: 'boss@corp.test', emailVerified: false }),
+    cfg({ adminEmails: ['boss@corp.test'] }),
+  );
+  assert.equal(unverified.user.role, 'user');
+
+  const verified = ssoUsers.upsertSsoUser(
+    identity({ subject: 'admin-email-verified', email: 'boss@corp.test', emailVerified: true }),
+    cfg({ adminEmails: ['BOSS@corp.test'] }),
+  );
+  assert.equal(verified.user.role, 'admin');
+});
