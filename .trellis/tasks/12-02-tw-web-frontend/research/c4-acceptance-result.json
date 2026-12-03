@@ -1,0 +1,530 @@
+[
+  {
+    "view": "api",
+    "label": "cross-origin server register",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "register",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "login issues token pair",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "trip create",
+    "ok": true,
+    "detail": "status=201 id=9c65cc0e-ce86-4b1b-bff5-389a4fc7daa4"
+  },
+  {
+    "view": "api",
+    "label": "activity create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "activity update",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "activity delete",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "todo create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "todo update",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "todo delete",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "packing create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "packing update",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "packing delete",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "booking create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "booking delete",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "expense create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "expense delete",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "journal create",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "view": "api",
+    "label": "trip detail",
+    "ok": true,
+    "detail": "status=200 keys=trip"
+  },
+  {
+    "view": "api",
+    "label": "favorite add/list",
+    "ok": true,
+    "detail": "status=200 ids=[\"dali\"]"
+  },
+  {
+    "view": "api",
+    "label": "favorite remove",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "stats",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "ai status reports unconfigured",
+    "ok": true,
+    "detail": "configured=false"
+  },
+  {
+    "view": "api",
+    "label": "ai chat degrades with stable error",
+    "ok": true,
+    "detail": "status=503 error=ai_unavailable"
+  },
+  {
+    "view": "api",
+    "label": "refresh rotates tokens",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "api",
+    "label": "logout revokes access token",
+    "ok": true,
+    "detail": "logout=200 me=401"
+  },
+  {
+    "view": "api",
+    "label": "logout revokes refresh token",
+    "ok": true,
+    "detail": "refresh=401"
+  },
+  {
+    "view": "browser",
+    "label": "untrusted cross-origin blocked by default csp",
+    "ok": true,
+    "detail": "csp=connect-src 'self' mode=offline blocked=2"
+  },
+  {
+    "view": "browser",
+    "label": "query never widens csp",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "browser",
+    "label": "configured origin appears in connect-src",
+    "ok": true,
+    "detail": "connect-src 'self' http://127.0.0.1:38392"
+  },
+  {
+    "view": "browser",
+    "label": "trusted cross-origin api connects",
+    "ok": true,
+    "detail": "mode=remote base=http://127.0.0.1:38392"
+  },
+  {
+    "view": "browser",
+    "label": "trusted cross-origin is not csp-blocked",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "browser",
+    "label": "login through trusted cross-origin",
+    "ok": true,
+    "detail": "{\"ok\":true}"
+  },
+  {
+    "view": "browser",
+    "label": "no console errors on trusted cross-origin page",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 light",
+    "label": "same-origin remote connect",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 light",
+    "label": "default csp self only",
+    "ok": true,
+    "detail": "connect-src 'self'"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "password login",
+    "ok": true,
+    "detail": "{\"ok\":true}"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 light",
+    "label": "images loaded",
+    "ok": true,
+    "detail": "broken=0"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "no console/page errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 light",
+    "label": "trips list via api",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "stats via api",
+    "ok": true,
+    "detail": "true"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "favorites via api",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "ai degrades in ui",
+    "ok": true,
+    "detail": "ai_unavailable"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "share page renders shared snapshot",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "ui 390 light",
+    "label": "share page has no script errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 light",
+    "label": "share page no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "same-origin remote connect",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "default csp self only",
+    "ok": true,
+    "detail": "connect-src 'self'"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "password login",
+    "ok": true,
+    "detail": "{\"ok\":true}"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "images loaded",
+    "ok": true,
+    "detail": "broken=0"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "no console/page errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "trips list via api",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "stats via api",
+    "ok": true,
+    "detail": "true"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "favorites via api",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "ai degrades in ui",
+    "ok": true,
+    "detail": "ai_unavailable"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "share page renders shared snapshot",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "share page has no script errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 390 dark",
+    "label": "share page no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "same-origin remote connect",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "default csp self only",
+    "ok": true,
+    "detail": "connect-src 'self'"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "password login",
+    "ok": true,
+    "detail": "{\"ok\":true}"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "images loaded",
+    "ok": true,
+    "detail": "broken=0"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "no console/page errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "trips list via api",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "stats via api",
+    "ok": true,
+    "detail": "true"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "favorites via api",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "ai degrades in ui",
+    "ok": true,
+    "detail": "ai_unavailable"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "share page renders shared snapshot",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "share page has no script errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 light",
+    "label": "share page no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "same-origin remote connect",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "default csp self only",
+    "ok": true,
+    "detail": "connect-src 'self'"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "password login",
+    "ok": true,
+    "detail": "{\"ok\":true}"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "images loaded",
+    "ok": true,
+    "detail": "broken=0"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "no console/page errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "trips list via api",
+    "ok": true,
+    "detail": "count=2"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "stats via api",
+    "ok": true,
+    "detail": "true"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "favorites via api",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "ai degrades in ui",
+    "ok": true,
+    "detail": "ai_unavailable"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "share page renders shared snapshot",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "share page has no script errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "ui 1280 dark",
+    "label": "share page no horizontal scroll",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "demo",
+    "label": "?demo=1 selects explicit demo",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "view": "demo",
+    "label": "explicit remote api keeps remote",
+    "ok": true,
+    "detail": ""
+  }
+]
