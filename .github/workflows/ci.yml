@@ -95,16 +95,13 @@ jobs:
           package_name="${GITHUB_REPOSITORY#*/}"
           package_api="/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package_name}"
           visibility=$(gh api "$package_api" --jq '.visibility')
-          # 只有 public / private 是有效结论；未知值（含空值）直接失败，不猜测。
-          if [[ "$visibility" != public && "$visibility" != private ]]; then
-            echo "Unexpected GHCR package visibility: ${visibility:-<empty>}" >&2
+          # 本方案以公开镜像为前提：unknown / private 均失败，且不做任何可见性修改。
+          if [[ "$visibility" != public ]]; then
+            echo "Expected GHCR package visibility=public, got: ${visibility:-<empty>}" >&2
+            echo 'Visibility is never changed by CI; see the task approval gate.' >&2
             exit 1
           fi
-          if [[ "$visibility" == private ]]; then
-            echo 'GHCR package is private; anonymous pull is expected to fail (private packages need docker login).' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'GHCR package is public; anonymous pull must succeed without docker login.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo 'GHCR package is public; anonymous pull must succeed without docker login.' >> "$GITHUB_STEP_SUMMARY"
           [[ "$IMAGE_DIGEST" == sha256:* ]] || { echo 'Published image digest is missing' >&2; exit 1; }
           published_tags=$(gh api --paginate "$package_api/versions" \
             --jq ".[] | select(.name == \"$IMAGE_DIGEST\") | .metadata.container.tags[]?")
@@ -127,16 +124,12 @@ jobs:
           platforms=$(docker buildx imagetools inspect "$published_image")
           grep -Fq 'linux/amd64' <<< "$platforms"
           grep -Fq 'linux/arm64' <<< "$platforms"
-          if [[ "$visibility" == public ]]; then
-            # 公开镜像必须免登录可拉取：用空 DOCKER_CONFIG 证明拉取没有复用 runner 上的凭据。
-            anon_config=$(mktemp -d)
-            DOCKER_CONFIG="$anon_config" docker pull "$published_image"
-            printf '{}\n' > "$anon_config/config.json"
-            DOCKER_CONFIG="$anon_config" docker manifest inspect "$published_image" >/dev/null
-            rm -rf "$anon_config"
-          else
-            docker pull "$published_image"
-          fi
+          # 公开镜像必须免登录可拉取：用空 DOCKER_CONFIG 证明拉取没有复用 runner 上的凭据。
+          anon_config=$(mktemp -d)
+          DOCKER_CONFIG="$anon_config" docker pull "$published_image"
+          printf '{}\n' > "$anon_config/config.json"
+          DOCKER_CONFIG="$anon_config" docker manifest inspect "$published_image" >/dev/null
+          rm -rf "$anon_config"
           # 镜像只放行构建产物；APP_VERSION 必须来自构建参数，而不是被模板空值覆盖。
           # 期望值经 EXPECTED_APP_VERSION 传入，避免运行参数覆盖 APP_VERSION；
           # 严格相等可同时兼容 main-<sha7>、正式版与 1.0.0-rc.1 这类预发布版本。
@@ -156,10 +149,8 @@ jobs:
             echo "- Image: ${IMAGE}"
             echo "- Digest: ${IMAGE_DIGEST}"
             echo '- Repository visibility: public (workflow token, read-only check)'
-            echo "- GHCR package visibility: ${visibility}"
-            if [[ "$visibility" == public ]]; then
-              echo '- Anonymous pull: verified with an empty Docker credential config'
-            fi
+            echo '- GHCR package visibility: public (workflow token, read-only check)'
+            echo '- Anonymous pull: verified with an empty Docker credential config'
             echo "- Published tags on this digest: ${tag_names[*]}"
             echo '- Platforms: linux/amd64, linux/arm64'
             echo "- Image \`APP_VERSION\`: ${EXPECTED_APP_VERSION}"

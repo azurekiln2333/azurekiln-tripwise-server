@@ -16,14 +16,13 @@ mkdir -p data
 源码仓库是公开的。GHCR 镜像包的可见性由维护者单独控制，本指南和 CI 都不修改它：
 
 - 公开镜像（默认）：无需 `docker login`，直接 `pull` / `up -d` 即可，watchtower 也能匿名检查更新。
-- 私有镜像：拉取前先认证，并叠加 `docker-compose.private.yaml` 让 watchtower 复用同一凭据。
+- 私有镜像：拉取前先认证，并在每条命令上叠加 `docker-compose.private.yaml`，让 watchtower 复用同一凭据。
 
-公开镜像无需任何预处理；按下一节直接启动即可。若镜像包为私有，请按本节操作。
+公开镜像无需任何预处理；按下一节直接启动即可。若镜像包为私有，请先按本节完成登录。
 
 创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录（`$HOME/.docker/config.json`），叠加的私有镜像覆盖文件只读挂载该文件。
 
 ```bash
-DOCKER_COMPOSE_FILES="-f docker-compose.yaml -f docker-compose.private.yaml"
 docker login ghcr.io -u <github-user>
 mkdir -p "$HOME/.docker"
 [ -f "$HOME/.docker/config.json" ] || printf '{}\n' > "$HOME/.docker/config.json"
@@ -36,21 +35,25 @@ mkdir -p "$HOME/.docker"
 公开镜像免登录，直接启动：
 
 ```bash
-DOCKER_COMPOSE_FILES="-f docker-compose.yaml"
-docker compose $DOCKER_COMPOSE_FILES pull
-docker compose $DOCKER_COMPOSE_FILES up -d
+docker compose -f docker-compose.yaml pull
+docker compose -f docker-compose.yaml up -d
 ```
-
-私有镜像把 `DOCKER_COMPOSE_FILES` 改为上一节的叠加形式再执行同样两条命令（该变量也可写入 `.env` 的 `COMPOSE_FILE=docker-compose.yaml:docker-compose.private.yaml`）。
 
 默认镜像为 `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`。如服务端口或绑定地址需要调整，可在 `.env` 设置 `TRIPWISE_PORT` 或 `TRIPWISE_BIND_HOST`。反向代理部署建议保持绑定地址为 `127.0.0.1`，不要直接暴露到公网。
 
 首次运行后检查状态与健康信息：
 
 ```bash
-docker compose $DOCKER_COMPOSE_FILES ps
-docker compose $DOCKER_COMPOSE_FILES logs --tail=100 tripwise
+docker compose -f docker-compose.yaml ps
+docker compose -f docker-compose.yaml logs --tail=100 tripwise
 curl http://127.0.0.1:8787/api/health
+```
+
+私有镜像（可选）把上面每条命令补上覆盖文件即可，其它参数不变：
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml pull
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml up -d
 ```
 
 用户端、管理页、分享页分别位于 `/`、`/admin`、`/share`。

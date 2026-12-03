@@ -22,7 +22,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - `.env.example` leaves `APP_VERSION` commented out. Compose `env_file: .env` injects empty values too, so an uncommented empty `APP_VERSION` would override the version baked into the image. Override only with an explicit value; the template path is asserted in the smoke test and the published image.
 - `.dockerignore` is allowlist-based. The image includes only app files and the explicitly approved scripts; runtime `data/`, `.env`, `.trellis/`, reference material, and test-only scripts must not enter the image.
 - On `main` pushes, explicitly publish `latest`, `main`, and `sha-<7>` tags. `docker/metadata-action` automatic latest generation stays disabled so version tags do not acquire an unintended latest alias. The `sha-<7>` tag is restricted to the default branch (`enable={{is_default_branch}}`) so no version release can rewrite a tag used for rollback. Version tags publish semver tags only and do not publish latest or sha tags.
-- The source repository is public. The GHCR package visibility is controlled by the maintainer separately and is never changed by code, docs or CI. Publication verification is read-only: use the workflow token to verify the repository is public, that the package visibility resolves to `public` or `private` (any other value fails the job without being "fixed"), tags attached to the just-built digest, amd64+arm64 manifests, the image file allowlist and an exact `APP_VERSION`; emit only non-sensitive conclusions to the Actions summary. When the package is public the job also proves anonymous access with an empty `DOCKER_CONFIG`. Release CLI calls must pass the repository explicitly because that job does not check out the repository.
+- The source repository is public and this scheme assumes a public GHCR package. The package visibility is controlled by the maintainer separately and is never changed by code, docs or CI. Publication verification is read-only: use the workflow token to verify the repository is public, that package visibility is exactly `public` (any other value, including `private` or empty, fails the job without being "fixed"), tags attached to the just-built digest, amd64+arm64 manifests, the image file allowlist and an exact `APP_VERSION`; emit only non-sensitive conclusions to the Actions summary. The job also proves anonymous access with an empty `DOCKER_CONFIG`. Release CLI calls must pass the repository explicitly because that job does not check out the repository.
 
 ## 4. Validation & error matrix
 
@@ -34,7 +34,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 | CI registration data invalid | Smoke test uses an email accepted by the real auth validator and fails on non-2xx |
 | Image has an unapproved root/script file | Fail the image allowlist assertion |
 | Template `.env.example` used as compose `env_file` | `APP_VERSION` stays absent from the resolved environment; an explicit value still overrides |
-| Published package visibility is neither `public` nor `private`, expected tag missing from digest, or either architecture missing | Fail the publication check; do not attempt to change visibility |
+| Published package is not public, expected tag missing from digest, or either architecture missing | Fail the publication check; do not attempt to change visibility |
 | Package is public | Default pull deployment and Watchtower update anonymously; publication check pulls with an empty Docker credential config |
 | Release target already exists | Skip creation; otherwise create it using explicit `--repo` and `--verify-tag` |
 
@@ -50,7 +50,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - `npm test` remains green before each commit.
 - `bash -n scripts/ci-docker-smoke.sh`; parse `.github/workflows/ci.yml` as YAML and statically verify the image conditions, explicit latest flavor, default-branch-only sha tag, explicit GH repo, and email test fixture.
 - GitHub Actions `docker-smoke`: build image; assert image and script allowlist; verify root and non-root entrypoint behavior, application PID 1 UID, persistent directory and DB ownership, healthcheck, HTML/API routes, both Compose configurations plus the private override, that the template `.env.example` does not inject `APP_VERSION`, that the default Compose Watchtower mounts only the Docker socket, and that only the private override mounts `config.json`.
-- On main/tag publication, verify repository public, package visibility reported as `public`/`private`, actual digest tags, amd64+arm64, image payload and an exact `APP_VERSION`, then write the redacted summary.
+- On main/tag publication, verify repository public, package visibility exactly `public`, actual digest tags, amd64+arm64, image payload and an exact `APP_VERSION`, then write the redacted summary.
 
 ## 7. Wrong vs correct
 

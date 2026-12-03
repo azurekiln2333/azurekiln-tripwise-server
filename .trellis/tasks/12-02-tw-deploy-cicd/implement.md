@@ -61,11 +61,12 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 
 背景：C6 已合并 `main`（`38d81b0`）并成功推送镜像，但 `main` run `47215879871` / `47216660376` 的 `image` 发布体检失败于 `Expected GHCR package visibility=private, got: public`。本分支只准备「接受现有公开镜像」的可审查修复，**不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合入 `main`**。
 
-- [x] `2604557 ci(docker): accept public ghcr package in publication check`：发布体检不再要求包为 private。包可见性必须解析为 `public` / `private`（其它值含空值直接失败，不猜测、不自动修正）；public 时用空 `DOCKER_CONFIG` 做匿名 `docker pull` 与 `docker manifest inspect` 证明免登录可拉取，private 时保持原登录拉取路径。summary 记录实际可见性与匿名拉取结论。
-- [x] `3a11da6 build(compose): make credential mount optional override`：默认 `docker-compose.yaml` 的 watchtower 只挂 `docker.sock`，公开镜像开箱可用（不再强挂不存在的 `config.json`）；新增 `docker-compose.private.yaml` 覆盖文件提供凭据挂载与 `DOCKER_CONFIG_DIR` 用法；`.env.example` 同步说明；冒烟断言默认 compose 不含 `config.json`、私有 override 含之。
-- [x] `e20228d docs(deploy): document anonymous pull for public image`：`docs/deploy.md` 改为公开镜像免登录默认路径 + 可选私有覆盖，可见性表述改为「由维护者单独控制，本指南与 CI 都不修改」。
-- [x] `f049e7a docs(spec): allow public ghcr package with optional override`：`container-deployment` spec 同步契约（必须定义 `DOCKER_CONFIG_DIR` 为可选、发布体检规则与测试要求）。
+- [x] `ci(docker)` 发布体检在「公开镜像」方案下严格要求包可见性**恰为 `public`**：`private`、未知值与空值均直接失败，CI 不做任何可见性修改；命令行保留空 `DOCKER_CONFIG` 的匿名 `docker pull` / `docker manifest inspect` 免登录验证，summary 固定输出 public 与匿名拉取结论。
+- [x] `build(compose)` 默认 `docker-compose.yaml` 的 watchtower 只挂 `docker.sock`，公开镜像开箱可用（不再强挂不存在的 `config.json`）；新增可选 `docker-compose.private.yaml` 提供凭据挂载与 `DOCKER_CONFIG_DIR` 用法；`.env.example` 同步；冒烟断言默认 compose 不含 `config.json`、私有 override 含之。
+- [x] `docs(deploy)` 公开与私有路径改用**各自完整的显式命令**：公开 `docker compose -f docker-compose.yaml pull` / `up -d`，私有逐条补 `-f docker-compose.private.yaml`；不再使用 shell 变量或 `COMPOSE_FILE`（后者遇显式 `-f` 会被忽略，容易误导），`.env.example` 与覆盖文件注释保持一致。
+- [x] `docs(spec)` `container-deployment` 契约同步：`DOCKER_CONFIG_DIR` 可选、发布体检严格 public、冒烟断言与私有 override 用法。
 - [x] 每步 `npm test`（9/9 + smoke 120/120）、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验通过。
-- [ ] **合入前置条件（未满足）**：用户尚未明确同意 GHCR 镜像包保持公开。本 fix 分支的 push / PR CI 只跑 `test` 与 `docker-smoke`（不发布镜像），`image` 作业仅在 `main`/`v*` 触发；**只有用户明确同意公开镜像后，主 agent 才能合并本分支**。若用户选择私有，主 agent 会重新定向（可丢弃或调整为私有 + 新包名方案）。
+- [ ] **合入前置条件（未满足）**：用户尚未明确同意 GHCR 镜像包保持公开（PR #6 标注 Pending explicit GHCR public approval）。本 fix 分支的 push / PR CI 只跑 `test` 与 `docker-smoke`（不发布镜像），`image` 作业仅在 `main`/`v*` 触发；**只有用户明确同意公开镜像后，主 agent 才能合并本分支**；若用户选择其他方案，由主 agent 按回收规则重新定向。
+- [ ] 合并后 `main` 的 `image` 作业必须在公开包前提下通过匿名拉取断言；该验收由主 agent 在合并后完成。
 - [ ] 合并后 `main` 的 `image` 作业必须在公开包前提下通过匿名拉取断言；该验收由主 agent 在合并后完成。
 

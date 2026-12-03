@@ -1,8 +1,8 @@
 # 可选覆盖文件：仅当镜像包仍为私有、需要用本机 Docker 凭据拉取与自动更新时叠加。
 # 公开镜像请勿使用本文件，默认 docker-compose.yaml 已可免登录开箱运行。
 #   docker login ghcr.io -u <github-user>
+#   docker compose -f docker-compose.yaml -f docker-compose.private.yaml pull
 #   docker compose -f docker-compose.yaml -f docker-compose.private.yaml up -d
-#   （或写入 .env：COMPOSE_FILE=docker-compose.yaml:docker-compose.private.yaml）
 # config.json 不存在时 Docker 会把它创建成目录导致 watchtower 读取失败，使用前确认文件存在：
 #   mkdir -p "$HOME/.docker"; [ -f "$HOME/.docker/config.json" ] || printf '{}\n' > "$HOME/.docker/config.json"
 services:
