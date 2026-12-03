@@ -62,3 +62,10 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - `cf00c43` 已提交部署文档、Nginx、独立追加 `.env.example` 和容器 spec，提交前 npm test 9/9 + smoke 120/120、YAML/bash/diff 与文档安全顺序检查通过。推送时连接中断 `Empty reply from server`；只读 ls-remote 确认远端仍为 `811ed8b`，不再重试，按用户硬规则回报 BLOCKED 并等主 agent 新会话重派。
 - 当前本地 HEAD `cf00c43`，未推送；进度保存于子 implement.md 与本 journal（两文件未提交）。PR #4 已存在，最后查询对 main 为 CONFLICTING（main 仅前进父契约与共享 journal），尚未同步 main；新会话先读最新父 design（离线管理员救援契约）、保留两侧日志，再推自己分支并追最终提交 push/PR CI。不改 main、不合其他 feature、不归档 C6；main/tag 私有 GHCR 双架构/标签/包体验证仍由主 agent 合并后完成。
 - 2026-12-04 C6 接续（用户最新指令统一 Pi 模型 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约与静态托管 spec；两侧在制日志 stash→pop 后 `journal-1.md` 自动合并成功。审查修复 `0f70b95`：`.env.example` `APP_VERSION` 改为注释（compose `env_file` 空值会覆盖镜像版本）+ 冒烟模板断言、`type=sha` 仅 main 生成、发布体检改断言仓库 public / GHCR 包 private 且镜像内 `APP_VERSION` 非空。npm test 9/9 + smoke 120/120、`bash -n`、YAML 解析通过；随后推送并追最新 push/PR CI。
+
+## 2026-12-04 — C6 版本断言修复与 PR CI 收尾（tw-pi-4，deepseek-v4.1-flash / max）
+
+- 续接核对：`main..HEAD` 与 `git ls-remote` 显示 `cf00c43`、`0f70b95`、`5bf1ca4` 均已推送；`5bf1ca4` 触发的 run 被本次推送取消。
+- 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
+- PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
+- `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。

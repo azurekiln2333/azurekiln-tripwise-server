@@ -30,9 +30,10 @@
 
 - [x] 分支 CI（run `46819845506`，`811ed8b`）：`docker build .` 成功；容器内 `GET /api/health` 返回 `version`；`/`、`/admin`、`/share`、`/assets/*` 同端口可访问；`/app/data` 归属 `node`，PID 1 以 uid 1000 运行。
 - [x] `docker compose -f docker-compose.yaml config -q` 与 `-f docker-compose.yaml -f docker-compose.build.yaml config -q` 通过（分支 CI）。
-- [x] 分支推送时 `test`、`docker-smoke` 成功，`image`/`release` 被跳过（不是失败）。
+- [x] 分支推送时 `test`、`docker-smoke` 成功，`image`/`release` 被跳过（不是失败）。最终分支提交 `bd82e60`：push run `47206945832`、PR run `47206955542` 的 `test` 与 `docker-smoke` 均 success，`image`/`release` 按事件 skipped。
 - [ ] 合并到 `main` 后（发布后只读验收，交由主 agent）：`image` 作业成功，`ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`、`:main`、`:sha-<7位>` 存在（`gh api /user/packages/container/azurekiln-tripwise-server/versions` 可查），镜像为 amd64+arm64。
 - [x] 镜像中不含 `.env`、`data/`、`.trellis/`、`588c64fc-*`（分支 CI 断言 `/app` 只见 `docker-entrypoint.sh package.json scripts src web`）。
 - [x] 源码仓库为 public（`gh repo view --json visibility` = PUBLIC），GHCR 镜像包保持 private；发布后体检只读断言两者，不修改可见性。
 - [x] `.env.example` 的 `APP_VERSION` 保持注释，模板路径不会覆盖镜像内置版本；冒烟与发布后体检分别断言。
+- [x] 发布后体检的版本断言严格等于构建版本（经 `EXPECTED_APP_VERSION` 传入，不覆盖镜像内 `APP_VERSION`），兼容 `main-<sha7>`、正式版与 `1.0.0-rc.1` 等预发布；`type=sha` 标签仅 main 生成。分支 CI 部分已验证，发布后只读体检待 main/tag。
 - [x] `docs/deploy.md` 中的命令可直接复制执行；提交规范、无署名。

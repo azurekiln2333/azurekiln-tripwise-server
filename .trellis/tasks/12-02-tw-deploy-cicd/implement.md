@@ -8,8 +8,8 @@
 - [x] 3. `ci(docker): add container smoke and publication checks`：`scripts/ci-docker-smoke.sh` + `ci.yml` 的 `docker-smoke`（合法测试邮箱、真实 API 落盘、PID 1 UID/目录属主、镜像白名单与两份 Compose；首轮 Actions 发现 dockerignore 误放宽脚本目录，已收紧白名单并等待重验）
 - [x] 4. `ci(docker): add container smoke and publication checks`：`image`、`release` 作业、`concurrency`（自动 latest 禁用；Release 显式仓库；发布后 workflow token 只读检查私有性、digest/tag/双架构/包体并写 summary，实测待 main/tag）
 - [x] 5. `docs(deploy): add nginx example and deployment guide`：`nginx.conf`、`docs/deploy.md`、`.env.example` 段落（包含私有 GHCR 登录、源码构建、自动更新/回滚、数据备份与管理员 stop → run --rm --no-deps → up -d、Nginx 单端口反代）
-- [ ] 6. 推送分支（含 `origin/main` 合并与 2026-12-04 审查修复），`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
-- [ ] 7. 回报 `DONE tw-deploy-cicd: <commits> | tests: pass | ci: <url> | notes: 合并到 main 后需确认 image 作业与 GHCR 标签`
+- [x] 6. 推送分支（含 `origin/main` 合并与 2026-12-04 审查修复），`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
+- [x] 7. 回报 `DONE tw-deploy-cicd: <commits> | tests: pass | ci: <url> | notes: 合并到 main 后需确认 image 作业与 GHCR 标签`
 - [ ] 8. （codex 合并后）协助确认 main 上 `image` 成功：`gh run list --branch main --limit 1`；`gh api /user/packages/container/azurekiln-tripwise-server/versions --jq '.[0].metadata.container.tags'`
 
 ## 审查修复（2026-12-04）
@@ -19,6 +19,7 @@
 - [x] `release` 作业无 checkout，`gh release view/create` 均显式 `GH_REPO: ${{ github.repository }}` 与 `--repo`。
 - [x] 仓库于 2026-12-04 由用户改为 public；`image` 体检断言仓库 public、GHCR 包 private（只读，不改可见性）。
 - [x] 镜像清单/包体检仅在发布后只读运行，不执行任何可见性修改。
+- [x] 发布后体检的版本断言改为严格等于 `steps.version.outputs.app_version`，经 `EXPECTED_APP_VERSION` env 传入 `docker run`（不覆盖镜像内 `APP_VERSION`），兼容 `main-<sha7>`、正式版与预发布（如 `1.0.0-rc.1`）；summary 输出非敏感版本结论。
 
 ## 验证命令
 
@@ -48,6 +49,9 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 
 - 2026-12-04 接续（模型按用户最新指令为 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约、静态托管 spec 与 main 侧 journal；先 stash 两侧在制日志、合并后 pop，`journal-1.md` 自动合并成功，无冲突标记。审查修复提交 `0f70b95`：`.env.example` `APP_VERSION` 注释化 + 冒烟模板断言、`type=sha` 仅 main、发布体检改为仓库 public / GHCR private 且断言镜像内 `APP_VERSION` 非空。`npm test` 9/9 + smoke 120/120、`bash -n`、YAML 解析通过。
 
+- 2026-12-04 接续（`newapi/deepseek-v4.1-flash` / max，按用户最新指令四 Pi 统一）：核对 `main..HEAD` 与 `git ls-remote`，`cf00c43`/`0f70b95`/`5bf1ca4` 已在远端（`5bf1ca4` 轮次因新推送取消）。复审发现发布后体检的 `APP_VERSION` 正则拒绝 `1.0.0-rc.1`（C7 必验会失败），改为严格等于 `steps.version.outputs.app_version`：期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`，同时兼容 `main-<sha7>`、正式版与预发布；冒烟脚本健康版本断言同样改为参数传入。提交 `bd82e60`，`npm test` 9/9 + smoke 120/120、`bash -n`、YAML 解析通过。
+- `bd82e60` 推送后 PR #4 run `47206955542`（push run `47206945832`）：`test`、`docker-smoke` success，`image`/`release` skipped；容器内 PID 1 非 root、`/app/data` 与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
+- 随后 `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父契约保持 main 侧内容；已更新子 prd/implement 验收勾选，剩余仅「合并到 main 后的 image 作业与 GHCR 标签」由主 agent 发布后只读验收。
 
 ## 回滚点
 
