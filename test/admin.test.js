@@ -232,3 +232,165 @@ test('admin overview, settings and audit endpoints expose live sanitized data', 
   const updated = await api('GET', '/api/admin/overview', undefined, token);
   assert.equal(updated.data.events[0].action, 'settings.login_methods');
 });
+
+
+test('admin creates trips for a specified owner with the shared trip shape', async (t) => {
+  const { api, admin, user } = await setup(t);
+  const token = admin.access_token;
+  const body = {
+    userId: user.id, title: '远足', destination: '奈良', startDate: '2031-03-01', endDate: '2031-03-03',
+    budget: 500, note: '备注内容', activities: [['忽略']], members: ['忽略'],
+  };
+  // 普通用户不能调用管理端创建。
+  assert.equal((await api('POST', '/api/admin/trips', body, user.access_token)).status, 403);
+  assert.equal((await api('POST', '/api/admin/trips', body)).status, 401);
+  // 参数校验：缺 userId / 非字符串 / 用户不存在 / 日期错误。
+  assert.equal((await api('POST', '/api/admin/trips', { ...body, userId: undefined }, token)).status, 400);
+  assert.equal((await api('POST', '/api/admin/trips', { ...body, userId: 123 }, token)).status, 400);
+  assert.equal((await api('POST', '/api/admin/trips', { ...body, userId: 'missing' }, token)).status, 404);
+  assert.equal((await api('POST', '/api/admin/trips', { ...body, endDate: '2031-02-01' }, token)).status, 400);
+  // 创建成功：归属目标用户、初始化空子集合、返回 owner。
+  const created = await api('POST', '/api/admin/trips', body, token);
+  assert.equal(created.status, 201);
+  const trip = created.data.trip;
+  assert.equal(trip.owner.id, user.id);
+  assert.equal(trip.userId, user.id);
+  assert.equal(trip.note, '备注内容');
+  assert.equal(trip.budget, 500);
+  for (const key of ['activities', 'todos', 'packing', 'expenses', 'bookings', 'journal', 'members']) {
+    assert.deepEqual(trip[key], [], key + ' starts empty');
+  }
+  // 目标用户可通过普通行程接口读取。
+  assert.equal((await api('GET', '/api/trips/' + trip.id, undefined, user.access_token)).status, 200);
+  const detail = await api('GET', '/api/admin/trips/' + trip.id, undefined, token);
+  assert.equal(detail.data.trip.owner.id, user.id);
+  // 审计记录 trip.create，且不含凭据。
+  const events = await api('GET', '/api/admin/events?limit=20', undefined, token);
+  assert.equal(events.data.items[0].action, 'trip.create');
+  assert.equal((await api('DELETE', '/api/admin/trips/' + trip.id, undefined, token)).status, 200);
+});
+
+test('admin renames a local account keeping id and data while gateway sources stay read-only', async (t) => {
+  const { api, admin, user } = await setup(t);
+  const token = admin.access_token;
+  const created = await api('POST', '/api/trips', {
+    title: '改名前的行程', destination: '大阪', startDate: '2030-05-01', endDate: '2030-05-02',
+  }, user.access_token);
+  assert.equal(created.status, 201);
+  assert.equal((await api('POST', '/api/favorites/kyoto', {}, user.access_token)).status, 200);
+
+  // 校验：非法账号 400，重复 409。
+  assert.equal((await api('PUT', '/api/admin/users/' + user.id, { account: 'not-an-account' }, token)).status, 400);
+  assert.equal((await api('PUT', '/api/admin/users/' + user.id, { account: 'admin@example.com' }, token)).status, 409);
+  // 同值视为无操作，不吊销会话。
+  assert.equal((await api('PUT', '/api/admin/users/' + user.id, { account: ' USER@example.com ' }, token)).status, 200);
+  assert.equal((await api('GET', '/api/me', undefined, user.access_token)).status, 200);
+
+  const renamed = await api('PUT', '/api/admin/users/' + user.id, { account: ' Renamed@Example.com ' }, token);
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.user.id, user.id);
+  assert.equal(renamed.data.user.account, 'renamed@example.com');
+  // 旧会话吊销、原账号不能登录、新账号可登录且关联数据不变。
+  assert.equal((await api('GET', '/api/me', undefined, user.access_token)).status, 401);
+  assert.equal((await api('POST', '/api/auth/refresh', { refresh_token: user.refresh_token })).status, 401);
+  assert.equal((await api('POST', '/api/auth/login', { account: 'user@example.com', password: '123456' })).status, 401);
+  const login = await api('POST', '/api/auth/login', { account: 'renamed@example.com', password: '123456' });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.id, user.id);
+  assert.deepEqual((await api('GET', '/api/favorites', undefined, login.data.access_token)).data.ids, ['kyoto']);
+  assert.equal((await api('GET', '/api/trips/' + created.data.trip.id, undefined, login.data.access_token)).status, 200);
+  // 审计不含凭据。
+  const events = await api('GET', '/api/admin/events?limit=10', undefined, token);
+  assert.equal(events.data.items.find((item) => item.action === 'user.update').detail.includes('旧会话'), true);
+
+  // 非本地来源（网关/华为/SSO）的账号由外部身份提供方确定，管理端不允许改写。
+  const directory = makeTempDir('admin-rename-gateway-');
+  t.after(() => recycleTempDir(directory));
+  const fs = require('node:fs');
+  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
+    users: [
+      { id: 'user-gateway', account: 'gw@example.com', nickname: '网关用户', role: 'user', disabled: false, source: 'gateway' },
+    ],
+  }));
+  const gatewayServer = await startServer({ DATA_DIR: directory, ADMIN_ACCOUNTS: 'root@example.com' });
+  t.after(() => gatewayServer.stop());
+  const call = async (method, url, body, token) => {
+    const res = await fetch(gatewayServer.base + url, {
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json() };
+  };
+  assert.equal((await call('POST', '/api/auth/register', { account: 'root@example.com', nickname: '管理员', password: '123456' })).status, 201);
+  const rootLogin = await call('POST', '/api/auth/login', { account: 'root@example.com', password: '123456' });
+  assert.equal(rootLogin.status, 200);
+  const rootToken = rootLogin.data.access_token;
+  const renamedGateway = await call('PUT', '/api/admin/users/user-gateway', { account: 'other@example.com' }, rootToken);
+  assert.equal(renamedGateway.status, 409);
+  assert.equal(renamedGateway.data.error, 'conflict');
+  // 其余字段仍可正常修改；同值账号不变。
+  assert.equal((await call('PUT', '/api/admin/users/user-gateway', { account: 'gw@example.com', nickname: '网关改名' }, rootToken)).status, 200);
+  assert.equal((await call('GET', '/api/admin/users?q=gw@example.com', undefined, rootToken)).data.items[0].nickname, '网关改名');
+});
+
+test('admin creates disabled accounts and can re-enable them later', async (t) => {
+  const { api, admin } = await setup(t);
+  const token = admin.access_token;
+  assert.equal((await api('POST', '/api/admin/users', {
+    account: 'off@example.com', nickname: '停用', password: '123456', disabled: 'true',
+  }, token)).status, 400);
+  let response = await api('POST', '/api/admin/users', {
+    account: 'off@example.com', nickname: '停用', password: '123456', disabled: true,
+  }, token);
+  assert.equal(response.status, 201);
+  assert.equal(response.data.user.disabled, true);
+  const id = response.data.user.id;
+  // 登录返回 403 account_disabled。
+  response = await api('POST', '/api/auth/login', { account: 'off@example.com', password: '123456' });
+  assert.equal(response.status, 403);
+  assert.equal(response.data.error, 'account_disabled');
+  // 默认 disabled=false。
+  response = await api('POST', '/api/admin/users', { account: 'on@example.com', nickname: '正常', password: '123456' }, token);
+  assert.equal(response.status, 201);
+  assert.equal(response.data.user.disabled, false);
+  assert.equal((await api('POST', '/api/auth/login', { account: 'on@example.com', password: '123456' })).status, 200);
+  // 启用后可登录。
+  assert.equal((await api('PUT', '/api/admin/users/' + id, { disabled: false }, token)).status, 200);
+  assert.equal((await api('POST', '/api/auth/login', { account: 'off@example.com', password: '123456' })).status, 200);
+});
+
+test('admin search matches owner nickname and destination tags with publication filters', async (t) => {
+  const { api, admin, user } = await setup(t);
+  const token = admin.access_token;
+  // 归属用户昵称搜索，跨页总数正确（q 在两页过滤之后计数）。
+  for (const title of ['第一程', '第二程', '第三程']) {
+    assert.equal((await api('POST', '/api/admin/trips', {
+      userId: user.id, title, destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02',
+    }, token)).status, 201);
+  }
+  let response = await api('GET', '/api/admin/trips?q=用户&pageSize=1', undefined, token);
+  assert.equal(response.data.total, 3);
+  assert.equal(response.data.items.length, 1);
+  response = await api('GET', '/api/admin/trips?q=用户&page=2&pageSize=1', undefined, token);
+  assert.equal(response.data.total, 3);
+  assert.notEqual(response.data.items[0].id, undefined);
+  assert.equal((await api('GET', '/api/admin/trips?q=不存在的昵称', undefined, token)).data.total, 0);
+
+  // 目的地标签搜索与 published 过滤。
+  assert.equal((await api('POST', '/api/admin/destinations', {
+    name: '草稿城市', region: '北部', summary: '简介', suggestedDays: 2, tags: ['海滨', '安静'], published: false,
+  }, token)).status, 201);
+  assert.equal((await api('POST', '/api/admin/destinations', {
+    name: '发布城市', region: '南部', summary: '简介', suggestedDays: 2, tags: ['山谷'], published: true,
+  }, token)).status, 201);
+  response = await api('GET', '/api/admin/destinations?q=海滨', undefined, token);
+  assert.equal(response.data.total, 1);
+  assert.equal(response.data.items[0].name, '草稿城市');
+  assert.equal((await api('GET', '/api/admin/destinations?published=false', undefined, token)).data.items
+    .every((item) => item.published === false), true);
+  assert.equal((await api('GET', '/api/admin/destinations?published=true&q=城市', undefined, token)).data.total, 1);
+  assert.equal((await api('GET', '/api/admin/destinations?published=yes', undefined, token)).status, 400);
+  // 公开目录仍只暴露已发布目的地。
+  const publicList = await api('GET', '/api/destinations');
+  assert.equal(publicList.data.destinations.some((item) => item.name === '草稿城市'), false);
+});

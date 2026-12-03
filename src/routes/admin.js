@@ -8,7 +8,7 @@ const config = require('../config');
 const settings = require('../settings');
 const oauth2 = require('../oauth2');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
-const { parseTripBody } = require('./trips');
+const { parseTripBody, newTrip } = require('./trips');
 const { toAdminUser, toAdminTrip, toOwner, tripStatus, sanitizedSso } = require('../admin-shape');
 
 function fail(ctx, status, error, message) {
@@ -54,12 +54,17 @@ function createUser(ctx) {
   const error = validateAccount(body.account) || validateNickname(body.nickname) || validatePassword(body.password);
   if (error) return invalid(ctx, error);
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
+  if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
   const user = db.createUser({
     account: body.account, nickname: String(body.nickname).trim(),
     passwordHash: passwords.hashPassword(body.password), role: body.role || 'user', source: 'local',
   });
-  audit(ctx, 'user.create', 'user', user, '新增用户');
+  if (body.disabled === true) {
+    user.disabled = true;
+    db.saveUser(user);
+  }
+  audit(ctx, 'user.create', 'user', user, body.disabled === true ? '新增用户（停用）' : '新增用户');
   return ctx.json(201, { user: userShape(user) });
 }
 
@@ -97,15 +102,29 @@ function updateUser(ctx) {
   if (body.password !== undefined && validatePassword(body.password)) return invalid(ctx, validatePassword(body.password));
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
+  // 账号改名：只有本地账号可改；同值视为无操作，真正变更时保持用户 id 与关联数据并吊销旧会话。
+  let account = null;
+  if (body.account !== undefined) {
+    if (validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
+    const next = String(body.account).trim().toLowerCase();
+    if (next !== String(user.account || '').toLowerCase()) {
+      if ((user.source || 'local') !== 'local') return fail(ctx, 409, 'conflict', '仅本地账号可以修改登录账号');
+      if (db.findUserByAccount(next)) return fail(ctx, 409, 'account_exists', '该账号已注册');
+      account = next;
+    }
+  }
   if (!protectUser(ctx, user, body.role, body.disabled)) return;
   if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
+  if (account) user.account = account;
   if (body.role !== undefined) user.role = body.role;
   if (body.disabled !== undefined) user.disabled = body.disabled;
   if (body.password !== undefined) user.passwordHash = passwords.hashPassword(body.password);
-  if (body.password !== undefined || body.disabled === true) auth.invalidateSessions(user);
+  if (body.password !== undefined || body.disabled === true || account) auth.invalidateSessions(user);
   db.saveUser(user);
-  audit(ctx, body.disabled === true ? 'user.disable' : 'user.update', 'user', user,
-    body.password !== undefined ? '更新用户并重置密码、使现有会话失效' : '更新用户资料、角色或状态');
+  const detail = account ? '更新账号（保留 id 与关联数据）、吊销旧会话'
+    : body.password !== undefined ? '更新用户并重置密码、使现有会话失效'
+      : '更新用户资料、角色或状态';
+  audit(ctx, body.disabled === true ? 'user.disable' : 'user.update', 'user', user, detail);
   return ctx.json(200, { user: userShape(user) });
 }
 
@@ -122,9 +141,27 @@ function listTrips(ctx) {
   const { q, userId, status } = ctx.query;
   if (status && !['upcoming', 'ongoing', 'past'].includes(status)) return invalid(ctx, '行程状态无效');
   const ids = userId ? db.ownerIds(userId) : null;
-  const trips = db.listAllTrips().filter((trip) => matches(q, trip.title, trip.destination) &&
-    (!ids || ids.includes(trip.userId)) && (!status || tripStatus(trip) === status));
+  const trips = db.listAllTrips().filter((trip) => {
+    if (ids && !ids.includes(trip.userId)) return false;
+    if (status && tripStatus(trip) !== status) return false;
+    return matches(q, trip.title, trip.destination, db.findUserByOwnerId(trip.userId)?.nickname);
+  });
   return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserByOwnerId(trip.userId))));
+}
+
+/** 管理员为指定用户创建行程：复用普通行程校验与初始化，归属目标用户并写审计。 */
+function createTrip(ctx) {
+  const body = ctx.body;
+  if (!objectBody(body)) return invalid(ctx, '请提交行程信息对象');
+  if (typeof body.userId !== 'string' || !body.userId.trim()) return invalid(ctx, '请指定行程归属用户');
+  const owner = db.findUserByOwnerId(body.userId.trim());
+  if (!owner) return missing(ctx, '目标用户不存在');
+  const parsed = parseTripBody(body, false);
+  if (parsed.error) return invalid(ctx, parsed.error);
+  const trip = newTrip(owner.id, parsed.value);
+  db.insertTrip(trip);
+  audit(ctx, 'trip.create', 'trip', trip, '为指定用户新建行程');
+  return ctx.json(201, { trip: { ...trip, owner: toOwner(owner) } });
 }
 
 function getTrip(ctx) {
@@ -213,7 +250,13 @@ function destinationInput(body, current) {
 }
 
 function listDestinations(ctx) {
-  return paginated(ctx, db.listDestinations({ includeDrafts: true }).filter((item) => matches(ctx.query.q, item.name, item.region)));
+  const { q, published } = ctx.query;
+  if (published !== undefined && !['true', 'false'].includes(published)) return invalid(ctx, 'published 需为 true 或 false');
+  const items = db.listDestinations({ includeDrafts: true }).filter((item) => {
+    if (published !== undefined && (item.published !== false) !== (published === 'true')) return false;
+    return matches(q, item.name, item.region, ...(Array.isArray(item.tags) ? item.tags : []));
+  });
+  return paginated(ctx, items);
 }
 function saveDestination(ctx, current) {
   const parsed = destinationInput(ctx.body, current);
@@ -319,6 +362,7 @@ function registerRoutes(router) {
   router.put('/api/admin/users/:id', guard(updateUser));
   router.delete('/api/admin/users/:id', guard(deleteUser));
   router.get('/api/admin/trips', guard(listTrips));
+  router.post('/api/admin/trips', guard(createTrip));
   router.get('/api/admin/trips/:id', guard(getTrip));
   router.put('/api/admin/trips/:id', guard(updateTrip));
   router.delete('/api/admin/trips/:id', guard(deleteTrip));

@@ -459,4 +459,5 @@ function registerRoutes(router) {
   router.put('/api/trips/:id/members', guard(setMembers));
 }
 
-module.exports = { registerRoutes, parseTripBody };
+// C2 管理端复用同一套行程校验与初始化（父 design §6 POST /api/admin/trips）。
+module.exports = { registerRoutes, parseTripBody, newTrip };
