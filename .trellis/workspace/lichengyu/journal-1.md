@@ -83,3 +83,11 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - Dependency still unmet: `origin/main=e21950b` has no C2; PR #2 open, PR #5 open/draft with `test` check success on `91a51f1`. `git merge-tree` against main is clean but the settings contract still needs the real C2 storage to land.
 - Baseline re-run (`TEST_TMP_DIR=...-20261204`): `node --test` 39/39, smoke 120/120.
 - Next: commit the S3 user mapping with its own tests (pure parent-design §7 contract, independent of C2), push, then keep the settings/routes work blocked.
+
+### Delivered: identity → user mapping
+
+- `812bfbb feat(sso): map oidc identities to local users` adds `src/sso-users.js` and `test/sso-users.test.js` (9 cases).
+- Review fixes folded in before committing: `autoCreateUsers === false` now rejects unknown identities *before* the domain checks so existing SSO users can still sign in with auto-creation off; removed a redundant per-domain verified loop; guarded `findUserBySso` against a non-array `listUsers()`.
+- Contract pinned by tests: match on `(issuer, subject)` only, a local account with the same email is never taken over, same subject under a different issuer is a different user, `allowedEmailDomains` and `adminEmails` both require `email_verified === true`, `adminSubjects` needs no email.
+- `npm test`: 48/48 node tests, smoke 120/120. CI run `47215169076` success on `812bfbb`; PR #5 head is `812bfbb`.
+- Still blocked on C2 (`origin/main=e21950b`, PR #2 open) for `src/routes/oidc.js`, the `server.js` registration, and `test/oidc.test.js`.

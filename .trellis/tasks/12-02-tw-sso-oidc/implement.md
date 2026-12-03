@@ -8,7 +8,7 @@
 - [x] 2. `test/helpers/mock-idp.js`（随 `55d778b feat(sso): add zero-dependency oidc client` 提交）
 - [x] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
 - [x] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落（`1c915c4`）
-- [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册
+- [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册（**用户映射已完成**：`src/sso-users.js` + `test/sso-users.test.js` 由 `812bfbb` 提交；routes 与 server 注册待 C2）
 - [ ] 6. `test(sso): cover oidc login flow and failure reasons`：`test/oidc.test.js`
 - [ ] 7. 阶段一完成 → 推送，CI 绿 → 向 codex 回报 `PROGRESS tw-sso-oidc: phase1 done, waiting for C2 merge`
 
@@ -60,6 +60,14 @@
 - 依赖仍未满足：`origin/main=e21950b` 无 C2；PR #2（C2）OPEN，PR #5（C3）OPEN/DRAFT、`headRefOid=91a51f1`、check `test` success（run 47208140227）。本地 `git merge-tree HEAD origin/main` 无冲突，但本分支（settings.sso 播种）与 C2（全新 settings 存储）仍需人工合并验证。
 - 基线复跑：`TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204`，`node --test` 39/39、smoke 120/120 通过。
 - 本轮交付不含 C2 猜测接口：把未提交的 `src/sso-users.js` 补测试后提交（父 design §7 契约，纯映射逻辑，可独立验证）。
+
+## 阶段一进度：用户映射已交付（2026-12-04）
+
+- `812bfbb feat(sso): map oidc identities to local users`：`src/sso-users.js` + `test/sso-users.test.js`（9 个用例）。
+- 复核时修正的缺陷：`autoCreateUsers === false` 原先在域名白名单校验之后才抛，导致同为 `not_allowed` 但原因顺序不一致且已存在的 SSO 用户无法在关闭自动创建后登录；改为先查既有 `(issuer, subject)`，未知且关闭自动创建即拒绝。`allowedEmailDomains` 去掉逐域循环里恒为真的重复校验。`findUserBySso` 对 `listUsers()` 返回值做数组守卫。
+- 测试锁定父 design §7：按 `(issuer, subject)` 匹配、同 email 本地账号不被接管、不同 issuer 同 subject 是不同用户、`autoCreateUsers=false`、`allowedEmailDomains` 需要 `email_verified === true`、`adminSubjects` 命中即管理员、`adminEmails` 必须 `email_verified === true`。
+- 验证：`npm test` → 48/48 node tests + smoke 120/120；CI run `47215169076` 对 `812bfbb` 为 `success`；PR #5 `headRefOid=812bfbb`。
+- 仍阻塞：`src/routes/oidc.js` 与 `server.js` 注册（step 5 剩余）、`test/oidc.test.js`（step 6）需要 C2 的 `db.getSso/setSso/settings`；`origin/main=e21950b` 无 C2，PR #2 OPEN。
 
 ## 验证命令
 
