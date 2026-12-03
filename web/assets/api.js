@@ -85,7 +85,12 @@
   let authCfg = null;
   let demoOptIn = false;
   let session = null;
+  // 身份代数：退出、切换账号/连接时递增，旧请求据此作废。
   let sessionGeneration = 0;
+  // 令牌代数：同身份内的令牌轮换（refresh/login）时递增，不使同身份的并发请求失败。
+  let tokenGeneration = 0;
+  // 登录代数：每次交互式登录（含重新登录同一账号）递增，用作废登录前发起的请求。
+  let authGeneration = 0;
   let connectionGeneration = 0;
   let refreshing = null;
   const lostHandlers = [];
@@ -110,6 +115,7 @@
     const explicit = Boolean(base || new URLSearchParams(location.search).get('api'));
     const generation = ++connectionGeneration;
     sessionGeneration++;
+    tokenGeneration++;
     session = null;
     refreshing = null;
     Object.assign(C, { mode: 'pending', base: target, authMode: null, service: null,
@@ -134,7 +140,7 @@
     } finally { clearTimeout(timer); }
     if (generation !== connectionGeneration) return conn();
     Object.assign(C, result, { checkedAt: Date.now() });
-    if (C.mode === 'remote' || C.mode === 'demo') session = store.get(sessionKey());
+    if (C.mode === 'remote' || C.mode === 'demo') restoreSession();
     return conn();
   }
 
@@ -157,19 +163,44 @@
   const conn = () => ({ ...C });
   const getSession = () => (session ? { ...session, user: session.user ? { ...session.user } : null } : null);
 
-  function setSession(data) {
-    const prev = session || {};
-    session = {
+  // 会话对象不可变：令牌轮换时整体替换，迟到的旧响应仍能按身份识别。
+  // 身份由存储键（scope）与用户 id 决定，只有退出、换用户、换服务才改变身份。
+  function makeSession(data, prev) {
+    return {
       access_token: data.access_token,
-      refresh_token: data.refresh_token || prev.refresh_token || null,
+      refresh_token: data.refresh_token || (prev && prev.refresh_token) || null,
       expires_at: Date.now() + (Number(data.expires_in) || 7200) * 1000,
-      user: data.user || prev.user || null,
+      user: data.user || (prev && prev.user) || null,
+      scope: sessionKey(),
+      uid: (data.user || (prev && prev.user) || {}).id || null,
     };
-    sessionGeneration++;
+  }
+  // 登录换令牌：同存储键但换用户才算新身份；设备重登还要靠登录代数识别凭证已换代。
+  function establishSession(data) {
+    const next = makeSession(data, session);
+    if (!session || session.scope !== next.scope || session.uid !== next.uid) sessionGeneration++;
+    tokenGeneration++;
+    authGeneration++;
+    session = next;
     store.set(sessionKey(), session);
+    return session;
+  }
+  // 只换令牌：同身份，不递增身份代数。
+  function setSession(data) {
+    session = makeSession(data, session);
+    tokenGeneration++;
+    store.set(sessionKey(), session);
+    return session;
+  }
+  function restoreSession() {
+    const saved = store.get(sessionKey());
+    if (saved && saved.user && saved.user.id) {
+      session = { ...saved, scope: sessionKey(), uid: saved.user.id };
+    }
   }
   function clearSession() {
     sessionGeneration++;
+    tokenGeneration++;
     session = null;
     refreshing = null;
     store.del(sessionKey());
@@ -177,6 +208,12 @@
   function isCurrentSession(candidate, sessionVersion, connectionVersion) {
     return session === candidate && sessionGeneration === sessionVersion
       && connectionGeneration === connectionVersion;
+  }
+  // 身份未变（同一存储键与用户），令牌可能已被 refresh/login 轮换。
+  function sameIdentity(candidate, sessionVersion, connectionVersion) {
+    return Boolean(candidate) === Boolean(session)
+      && sessionVersion === sessionGeneration && connectionVersion === connectionGeneration
+      && (!session || (session.scope === candidate.scope && session.uid === candidate.uid));
   }
   function sessionChangedError() {
     return new ApiError(0, 'session_changed', '登录状态已改变，请重试');
@@ -210,9 +247,12 @@
         || !isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) {
       return Promise.resolve(false);
     }
-    if (refreshing && refreshing.session === expectedSession
-        && refreshing.sessionGeneration === expectedSessionGeneration
-        && refreshing.connectionGeneration === expectedConnectionGeneration) return refreshing.promise;
+    // 同身份已有刷新在进行时共享这一次请求；身份变了（退出/换用户/换服务）则不复用。
+    if (refreshing && refreshing.sessionGeneration === expectedSessionGeneration
+        && refreshing.connectionGeneration === expectedConnectionGeneration
+        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration)) {
+      return refreshing.promise.then((ok) => ok && isCurrentSession(session, sessionGeneration, expectedConnectionGeneration));
+    }
     const entry = { session: expectedSession, sessionGeneration: expectedSessionGeneration,
       connectionGeneration: expectedConnectionGeneration, promise: null };
     entry.promise = raw('POST', '/api/auth/refresh', { refresh_token: expectedSession.refresh_token })
@@ -226,7 +266,6 @@
       })
       .catch((e) => {
         if (e.code === 'account_disabled') throw e;
-        if (!isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) return false;
         return false;
       })
       .finally(() => { if (refreshing === entry) refreshing = null; });
@@ -249,17 +288,24 @@
   async function send(method, path, body) {
     const isAuth = path.indexOf('/api/auth/') === 0;
     let requestSession = session;
-    let requestSessionGeneration = sessionGeneration;
+    const requestSessionGeneration = sessionGeneration;
     const requestConnectionGeneration = connectionGeneration;
+    const requestAuthGeneration = authGeneration;
     let r = await raw(method, path, body, requestSession && requestSession.access_token);
-    if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) throw sessionChangedError();
+    // 身份未变时，refresh 轮换出的新令牌可直接复用；身份变了才作废旧请求。
+    if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+        || requestAuthGeneration !== authGeneration) throw sessionChangedError();
     if (r.status === 401 && !isAuth && requestSession) {
       if (await refreshOnce(requestSession, requestSessionGeneration, requestConnectionGeneration)) {
+        if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+            || requestAuthGeneration !== authGeneration) throw sessionChangedError();
+        // 刷新已换令牌：用当前令牌重试一次（不影响同身份的其他并发请求）。
         requestSession = session;
-        requestSessionGeneration = sessionGeneration;
         r = await raw(method, path, body, requestSession && requestSession.access_token);
-        if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) throw sessionChangedError();
-      } else if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) {
+        if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+            || requestAuthGeneration !== authGeneration) throw sessionChangedError();
+      } else if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+          || requestAuthGeneration !== authGeneration) {
         throw sessionChangedError();
       }
     }
@@ -319,8 +365,16 @@
   }
 
   async function login(account, password) {
+    const requestSessionGeneration = sessionGeneration;
+    const requestConnectionGeneration = connectionGeneration;
+    const requestAuthGeneration = authGeneration;
     const data = await send('POST', '/api/auth/login', { account, password });
-    setSession(data);
+    // 登录期间若已退出、切换服务或又发起了一次登录，不把旧登录结果写回。
+    if (requestSessionGeneration !== sessionGeneration || requestConnectionGeneration !== connectionGeneration
+        || requestAuthGeneration !== authGeneration) {
+      throw sessionChangedError();
+    }
+    establishSession(data);
     return data.user;
   }
   async function register(account, nickname, password) {
