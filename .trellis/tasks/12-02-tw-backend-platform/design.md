@@ -8,7 +8,7 @@
 |---|---|
 | `src/db.js` | `EMPTY` 增加 `destinations: []`、`settings: {}`、`events: []`；`load()` 末尾调用 `migrate(state)`（幂等）；新增 `listDestinations({ includeDrafts })`、`findDestination(id)`、`saveDestination(dest)`、`deleteDestination(id)`（同时从所有用户收藏中移除）、`addEvent(evt)`（`unshift` 并截断到 1000）、`listEvents({ limit, before })`、`listUsers()`、`deleteUser(id)`（级联删行程与收藏）、`listAllTrips()`。只做数据操作，不做权限判断。 |
 | `src/auth.js` | `publicUser` 加 `role`；`authenticate()` 先本地验签再网关；停用用户 → `null`；导出 `requireAdmin(handler)`；导出 `isAdmin(user)`。 |
-| `src/settings.js`（新） | `getLoginMethods()`、`getEffectiveMethods()`、`updateLoginMethods(next, actor)`、`getSsoStatus()`、`assertNotLockout(nextMethods, nextSsoEnabled)`（C3 复用）。 |
+| `src/settings.js`（新） | `getLoginMethods()`、`getEffectiveMethods()`、`updateLoginMethods(next, actor)`、`getSsoStatus()`、`assertNotLockout({ password, ssoEnabled })`（C3 复用）。 |
 | `src/routes/auth.js` | `register`/`login`/`huaweiLogin` 开头检查有效开关；`login`/`refresh`/`huaweiLogin` 对停用用户 403；成功登录写 `lastLoginAt`；`ADMIN_ACCOUNTS` 命中时提升 `role`；新增 `GET /api/auth/config`。改动保持最小、集中在函数开头。 |
 | `src/routes/catalog.js` | 目的地与收藏校验改读 `db.listDestinations()`（只含已发布）。 |
 | `src/routes/admin.js`（新） | 全部 `/api/admin/*`（SSO 两个端点除外）。 |
@@ -16,7 +16,7 @@
 | `src/server.js` | 仅新增一行 `adminRoutes.registerRoutes(router)`。 |
 | `src/config.js` | `adminAccounts`（`ADMIN_ACCOUNTS`）、`forcePasswordLogin`（`FORCE_PASSWORD_LOGIN === '1'`）。 |
 | `.env.example` | 在文件末尾追加独立段落 `# ---- 管理与登录方式（C2） ----`。 |
-| `scripts/grant-admin.js`（新） | `node scripts/grant-admin.js <account>`：读 `DATA_DIR/db.json`，设 `role: 'admin'`、`disabled: false`，写审计事件（actor `{ id: 'system', account: 'grant-admin' }`），原子写回（tmp+rename，与 db.js 一致）。运行中的服务会在下次写入时覆盖内存状态 → 脚本输出提示“请随后重启服务（docker compose restart tripwise）”。 |
+| `scripts/grant-admin.js`（新） | `node scripts/grant-admin.js <account>`：读 `DATA_DIR/db.json`，设 `role: 'admin'`、`disabled: false`，写审计事件（actor `{ id: 'system', account: 'grant-admin' }`），原子写回（tmp+rename，与 db.js 一致）。必须先停服务再离线授权：`docker compose stop tripwise` → `docker compose run --rm --no-deps tripwise node scripts/grant-admin.js <account>` → `docker compose up -d tripwise`。Node 部署同样先停服务；脚本帮助明确警告运行服务的 SIGTERM/saveNow 会覆盖离线修改，不能在运行中 exec 后 restart。 |
 | `docs/admin.md`（新） | 见 PRD 7。 |
 | `test/*.test.js` | 见 §6。 |
 
