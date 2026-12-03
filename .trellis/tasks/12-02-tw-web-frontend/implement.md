@@ -15,6 +15,14 @@
 - [x] 10. Edge 视觉验收：390px 与 1280px、浅/深色完成登录、SSO-only 登录及主界面；均无横向滚动、无控制台/脚本错误，图片与 Google Fonts 成功加载。12 张截图保存在本任务 `research/`。
 - [x] 11. PR #3 已从 draft 改为 ready for review；分支最新 head CI 46819094776、46819087670 均 success。
 
+## 2026-12-04 审查修复续接
+
+- [x] 会话轮换：记录前一会话 `UND_ERR_SOCKET`；核对 cwd、分支、干净状态与未推送提交；复核 task journal；模型 `newapi/gpt-6.1-sol max`。
+- [x] 按父契约合入 `origin/main` 的 `b36caf0`，取得 `WEB_API_ORIGINS` 与 session-generation 修复要求；不改 C5 管理端文件。
+- [ ] P1：延迟 refresh 响应按 session / connection generation 隔离；回归覆盖 logout、新登录与切换服务。
+- [ ] P2：严格解析 `WEB_API_ORIGINS` 并安全生成 CSP `connect-src`；默认 self，不从 query 构造 CSP；增加配置/静态测试与 Edge 跨源成功/阻断验证。
+- [ ] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
+
 ## 验证命令
 
 ```bash

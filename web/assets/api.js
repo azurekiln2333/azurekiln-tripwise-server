@@ -85,6 +85,8 @@
   let authCfg = null;
   let demoOptIn = false;
   let session = null;
+  let sessionGeneration = 0;
+  let connectionGeneration = 0;
   let refreshing = null;
   const lostHandlers = [];
 
@@ -106,26 +108,32 @@
   async function connect(base) {
     const target = normBase(base || initialBase()) || DEFAULT_BASE;
     const explicit = Boolean(base || new URLSearchParams(location.search).get('api'));
+    const generation = ++connectionGeneration;
+    sessionGeneration++;
+    session = null;
+    refreshing = null;
     Object.assign(C, { mode: 'pending', base: target, authMode: null, service: null,
       sameOrigin: target === location.origin, explicitBase: explicit });
     authCfg = null;
-    session = null;
     if (explicit) store.set('tw.base', target);
+    let result;
     let timer;
     if (wantsDemo()) {
-      Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
+      result = { mode: 'demo', authMode: 'local', service: 'tripwise-demo' };
     } else try {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       timer = setTimeout(() => ctrl && ctrl.abort(), 4000);
       const res = await fetch(target + '/api/health', { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data || data.status !== 'ok') throw new Error('unhealthy');
-      Object.assign(C, { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null });
+      result = { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null };
     } catch (e) {
-      if (location.protocol === 'file:') Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
-      else C.mode = 'offline';
+      result = location.protocol === 'file:'
+        ? { mode: 'demo', authMode: 'local', service: 'tripwise-demo' }
+        : { mode: 'offline', authMode: null, service: null };
     } finally { clearTimeout(timer); }
-    C.checkedAt = Date.now();
+    if (generation !== connectionGeneration) return conn();
+    Object.assign(C, result, { checkedAt: Date.now() });
     if (C.mode === 'remote' || C.mode === 'demo') session = store.get(sessionKey());
     return conn();
   }
@@ -157,11 +165,21 @@
       expires_at: Date.now() + (Number(data.expires_in) || 7200) * 1000,
       user: data.user || prev.user || null,
     };
+    sessionGeneration++;
     store.set(sessionKey(), session);
   }
   function clearSession() {
+    sessionGeneration++;
     session = null;
+    refreshing = null;
     store.del(sessionKey());
+  }
+  function isCurrentSession(candidate, sessionVersion, connectionVersion) {
+    return session === candidate && sessionGeneration === sessionVersion
+      && connectionGeneration === connectionVersion;
+  }
+  function sessionChangedError() {
+    return new ApiError(0, 'session_changed', '登录状态已改变，请重试');
   }
 
   // ---------- 传输 ----------
@@ -187,22 +205,33 @@
     return { status: res.status, data };
   }
 
-  function refreshOnce() {
-    if (!refreshing) {
-      const rt = session && session.refresh_token;
-      if (!rt) return Promise.resolve(false);
-      refreshing = raw('POST', '/api/auth/refresh', { refresh_token: rt })
-        .then((r) => {
-          if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
-          if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
-            throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
-          }
-          return false;
-        })
-        .catch((e) => { if (e.code === 'account_disabled') throw e; return false; })
-        .finally(() => { refreshing = null; });
+  function refreshOnce(expectedSession, expectedSessionGeneration, expectedConnectionGeneration) {
+    if (!expectedSession || !expectedSession.refresh_token
+        || !isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) {
+      return Promise.resolve(false);
     }
-    return refreshing;
+    if (refreshing && refreshing.session === expectedSession
+        && refreshing.sessionGeneration === expectedSessionGeneration
+        && refreshing.connectionGeneration === expectedConnectionGeneration) return refreshing.promise;
+    const entry = { session: expectedSession, sessionGeneration: expectedSessionGeneration,
+      connectionGeneration: expectedConnectionGeneration, promise: null };
+    entry.promise = raw('POST', '/api/auth/refresh', { refresh_token: expectedSession.refresh_token })
+      .then((r) => {
+        if (!isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) return false;
+        if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
+        if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
+          throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
+        }
+        return false;
+      })
+      .catch((e) => {
+        if (e.code === 'account_disabled') throw e;
+        if (!isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) return false;
+        return false;
+      })
+      .finally(() => { if (refreshing === entry) refreshing = null; });
+    refreshing = entry;
+    return entry.promise;
   }
 
   function fallbackMessage(status) {
@@ -219,9 +248,20 @@
 
   async function send(method, path, body) {
     const isAuth = path.indexOf('/api/auth/') === 0;
-    let r = await raw(method, path, body, session && session.access_token);
-    if (r.status === 401 && !isAuth && session) {
-      if (await refreshOnce()) r = await raw(method, path, body, session && session.access_token);
+    let requestSession = session;
+    let requestSessionGeneration = sessionGeneration;
+    const requestConnectionGeneration = connectionGeneration;
+    let r = await raw(method, path, body, requestSession && requestSession.access_token);
+    if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) throw sessionChangedError();
+    if (r.status === 401 && !isAuth && requestSession) {
+      if (await refreshOnce(requestSession, requestSessionGeneration, requestConnectionGeneration)) {
+        requestSession = session;
+        requestSessionGeneration = sessionGeneration;
+        r = await raw(method, path, body, requestSession && requestSession.access_token);
+        if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) throw sessionChangedError();
+      } else if (!isCurrentSession(requestSession, requestSessionGeneration, requestConnectionGeneration)) {
+        throw sessionChangedError();
+      }
     }
     if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
       throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
