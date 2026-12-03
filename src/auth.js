@@ -66,6 +66,7 @@ async function authenticate(request) {
     if (!payload) return null;
     const user = gatewayUser(payload);
     if (user && (user.disabled || !tokenIsCurrent(payload, user, false))) return null;
+    if (user && !gatewayAccessAllowed(token, payload, user)) return null;
     return {
       sub: payload.sub,
       account: user ? user.account : (payload.username || payload.sub),
@@ -101,6 +102,32 @@ function invalidateSessions(user) {
   db.saveUser(user);
 }
 
+/**
+ * 网关 access 是否可用（父 design §13 C2）。
+ * 用户存在重置/停用版本时，只接受与该版本匹配的登记会话，避免上游在服务外换出的旧 refresh 拿到新 iat 绕过本地吊销。
+ * 尚无版本的旧用户继续放行（兼容），并在后续 refresh 中登记。
+ */
+function gatewayAccessAllowed(token, payload, user) {
+  if (!user.tokensValidAfter) return true;
+  const entry = db.findGatewaySession(token);
+  return !!entry && entry.status === 'active' && entry.version === user.tokensValidAfter;
+}
+
+/**
+ * 网关 refresh 是否可用。未登记且用户已有重置版本时必须拒绝；否则允许并在刷新后由调用方登记新会话。
+ */
+function gatewayRefreshAllowed(token, user) {
+  const entry = db.findGatewaySession(token);
+  if (!entry) return !user.tokensValidAfter;
+  if (entry.status !== 'active') return false;
+  return !user.tokensValidAfter || entry.version === user.tokensValidAfter;
+}
+
+/** 登记网关 access/refresh 会话（db 层包 SHA-256，不存明文）。 */
+function registerGatewaySession({ token, tokenType, userId, expiresAt = null }) {
+  return db.recordGatewaySession({ token, tokenType, userId, version: db.findUserById(userId)?.tokensValidAfter || null, expiresAt });
+}
+
 function recordLogin(user) {
   if (config.adminAccounts.includes(user.account)) user.role = 'admin';
   user.lastLoginAt = new Date().toISOString();
@@ -134,4 +161,5 @@ function requireAdmin(handler) {
 module.exports = {
   issueLocalTokens, publicUser, authenticate, requireAuth, requireAdmin, isAdmin,
   tokenIsCurrent, invalidateSessions, recordLogin, gatewayUser,
+  gatewayAccessAllowed, gatewayRefreshAllowed, registerGatewaySession,
 };

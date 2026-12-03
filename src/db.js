@@ -13,6 +13,7 @@ const { kDestinations } = require('./catalog');
 const EMPTY = {
   users: [], trips: [], favorites: {}, revokedJti: [],
   destinations: [], settings: {}, events: [],
+  gatewaySessions: [],
 };
 
 const SSO_DEFAULTS = {
@@ -297,6 +298,46 @@ function pruneRevoked() {
   }
 }
 
+// ---------- gateway sessions ----------
+
+/** 仅保存网关令牌的 SHA-256 哈希，绝不落明文令牌。 */
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+/** 记录一次网关会话（access/refresh）。version 为用户当时的 tokensValidAfter。 */
+function recordGatewaySession({ token, tokenType, userId, version, expiresAt = null }) {
+  if (!token || !userId) return null;
+  const db = load();
+  const digest = hashToken(token);
+  const existing = db.gatewaySessions.find((item) => item.digest === digest);
+  const entry = {
+    digest, tokenType, userId, version: version || null, expiresAt,
+    status: 'active', createdAt: new Date().toISOString(),
+  };
+  if (existing) {
+    Object.assign(existing, entry, { createdAt: existing.createdAt });
+  } else {
+    db.gatewaySessions.push(entry);
+  }
+  scheduleSave();
+  return entry;
+}
+
+function findGatewaySession(token) {
+  if (!token) return null;
+  const digest = hashToken(token);
+  return load().gatewaySessions.find((item) => item.digest === digest) || null;
+}
+
+function revokeGatewaySession(token) {
+  const entry = findGatewaySession(token);
+  if (!entry) return false;
+  entry.status = 'revoked';
+  scheduleSave();
+  return true;
+}
+
 module.exports = {
   load,
   saveNow,
@@ -329,4 +370,8 @@ module.exports = {
   revokeToken,
   isRevoked,
   pruneRevoked,
+  hashToken,
+  recordGatewaySession,
+  findGatewaySession,
+  revokeGatewaySession,
 };
