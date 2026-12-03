@@ -71,6 +71,8 @@ module.exports = { registerRoutes };
 - Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
+- 测试文件默认**并行、跨平台**运行（CI 为 Linux）。断言读 `db.json` 前必须确保落盘：`db.scheduleSave()` 是 50ms 防抖，不能只等固定毫秒，也不能默认「先写文件再启动服务」的种入用户已存在。要么调用 `saveNow()`，要么服务写过的记录直接读 `server.dataDir/db.json`。禁止 `--test-force-exit` 掩盖挂起。
+- 集成测试 spawn 的服务器默认 `OAUTH2_TOKEN_URL=''`（即 local 模式）。测试文件中用到的**每一个** `OAUTH2_*` registry 特性（登记/自省/停用）都必须在 `startServer` 里显式给全 URL；漏配会让用例在 CI 上静默退化成 local 模式。
 - Integration tests spawn the real server (`spawn(process.execPath, ['src/server.js'], { env: { PORT, DATA_DIR } })`) on a random port with a temp `DATA_DIR`, wait for the `listening` log line, then use global `fetch`. Kill the child in `after()`.
 - External services (OIDC IdP, LLM, Huawei, OAuth2 gateway) are mocked with local `http.createServer` instances on port 0 — never hit the internet in tests.
 

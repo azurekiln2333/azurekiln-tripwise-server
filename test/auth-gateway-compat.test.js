@@ -55,6 +55,8 @@ test('gateway sub retains legacy trip and favorite ownership and admin cascades'
   });
   t.after(() => server.stop());
 
+  // 未登记且无重置版本的旧 access 继续可用（上游自省是唯一凭据）。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, 'user-token')).status, 200);
   const userTrip = await jsonRequest(server.base, 'GET', '/api/trips', undefined, 'user-token');
   assert.equal(userTrip.status, 200);
   assert.deepEqual(userTrip.body.trips.map((trip) => trip.id), ['legacy-trip']);
@@ -66,14 +68,23 @@ test('gateway sub retains legacy trip and favorite ownership and admin cascades'
   assert.equal(created.status, 201);
   const updatedFavorites = await jsonRequest(server.base, 'PUT', '/api/favorites', { ids: ['kyoto', 'dali'] }, 'user-token');
   assert.deepEqual(updatedFavorites.body.ids, ['kyoto', 'dali']);
+  // 网关登录新增会话后，用显式登出收尾（本地登记失效，不清理已持久化的数据）。
+  const loggedOut = await jsonRequest(server.base, 'POST', '/api/auth/logout', { access_token: 'user-token' });
+  assert.equal(loggedOut.status, 200);
 
   const adminTrips = await jsonRequest(server.base, 'GET', '/api/admin/trips?userId=user-local', undefined, 'admin-token');
   assert.equal(adminTrips.body.total, 2);
   assert.equal(adminTrips.body.items[0].owner.id, 'user-local');
   const removed = await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, 'admin-token');
   assert.equal(removed.status, 200);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  // 先让服务落盘：内存修改在下一次防抖保存时才写出，不能假定立即可见。
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const deadline = Date.now() + 5000;
+  let stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  while (stored.trips.some((trip) => trip.id === 'legacy-trip') && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  }
   assert.equal(stored.trips.some((trip) => trip.id === 'legacy-trip'), false);
   assert.equal(Object.hasOwn(stored.favorites, 'gateway-user-42'), false);
 });

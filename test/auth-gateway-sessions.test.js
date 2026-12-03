@@ -402,7 +402,6 @@ test('gateway refresh never returns tokens for a deleted or unregistered local u
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
-
   // 删除用户：登记会话同时清理，旧 refresh 在申请上游前就被拒绝。
   const removed = await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, ADMIN_TOKEN);
   assert.equal(removed.status, 200);
@@ -412,6 +411,8 @@ test('gateway refresh never returns tokens for a deleted or unregistered local u
   const refreshAfterDelete = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token });
   assert.equal(refreshAfterDelete.status, 401);
   assert.equal(refreshAfterDelete.body.access_token, undefined);
+  // 已删除用户不得因旧网关令牌再次复活（自省未命中 → 401；若命中也不得放行）。
+  assert.notEqual((await jsonRequest(server.base, 'GET', '/api/me', undefined, login.body.access_token)).status, 200);
 });
 
 test('gateway introspection and authenticate agree on reset versions', async (t) => {
@@ -459,12 +460,16 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
   const directory = makeTempDir('gateway-expiry-');
   t.after(() => recycleTempDir(directory));
   const dbFile = path.join(directory, 'db.json');
-  writeDb(dbFile, seedUser({ tokensValidAfter: new Date(Date.now() - 60000).toISOString() }));
+  writeDb(path.join(directory, 'db.json'), seedUser({ tokensValidAfter: new Date(Date.now() - 60000).toISOString() }));
   const state = {
     tokenCalls: 0, issued: new Map(), revocations: 0,
     sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
     // 上游不回显 iat：登记版本是权威，已登记的当前令牌必须放行。
     omitIat: true,
+    // 上游只认真正发过的令牌；本地登记过期后 access 必须回 401，不能被自省结果绕过。
+    introspectOverride: (token) => (state.issued.has(token) ? {
+      active: true, sub: 'gateway-user-42', username: 'user@example.com',
+    } : undefined),
   };
   const mock = await gatewayMock(state);
   t.after(() => mock.server.close());
@@ -497,7 +502,12 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   const directory = makeTempDir('gateway-legacy-refresh-');
   t.after(() => recycleTempDir(directory));
   const dbFile = path.join(directory, 'db.json');
-  writeDb(dbFile, seedUser());
+  // 另一个真实存在、已登记的本地用户，用于验证跨用户令牌不得错登。
+  const seeded = seedUser();
+  seeded.users.push({
+    id: 'user-other', account: 'other@example.com', nickname: '另一用户', role: 'user', disabled: false, source: 'gateway',
+  });
+  writeDb(dbFile, seeded);
   const state = {
     tokenCalls: 0, issued: new Map(), revocations: 0,
     sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
@@ -522,20 +532,31 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   assert.ok(entries.length > 0);
   assert.ok(entries.every((entry) => entry.userId === 'user-local'), 'sessions are bound to the mapped local user');
 
-  // 自省映射到另一个用户时，不得把他人令牌登记给原用户（不得返回 200）。
+  // 自省把刷新后的新 access 报成另一个真实用户：必须拒绝，不得把它登记给原用户。
+  // （旧实现只改写原 access_token，刷新后的新 access 自省为 null，用例名不副实。）
   writeDb(dbFile, { ...readDb(dbFile), gatewaySessions: [] });
   await server.stop();
   const otherServer = await startGateway(t, { directory, mock });
   const login = await jsonRequest(otherServer.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
+  // 下一次上游换票会发 access-N：把它自省成另一用户。
+  const crossToken = 'access-' + (state.tokenCalls + 1);
   state.introspectOverride = (token) => {
-    if (token === login.body.access_token) return { active: true, sub: 'gateway-user-99', username: 'other@example.com' };
+    if (token === crossToken) return { active: true, sub: 'gateway-user-99', username: 'other@example.com' };
+    if (/^(access|refresh)-\d+$/.test(token)) return { active: true, sub: 'gateway-user-42', username: 'user@example.com' };
     return undefined;
   };
-  // 已登记 refresh 但自省说成另一个用户：必须拒绝。
   const crossed = await jsonRequest(otherServer.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token });
-  assert.notEqual(crossed.status, 200);
+  assert.equal(crossed.status, 401, 'crossed ' + JSON.stringify(crossed.body));
   assert.equal(crossed.body.access_token, undefined);
+  assert.equal(crossed.body.refresh_token, undefined);
+  assert.equal(crossed.body.error, 'invalid_grant');
+  // 换票过程中发出的新 access 不得被错登为另一用户：拒绝的刷新不得留下任何 new-version 登记。
+  await settle();
+  const afterCross = readDb(dbFile);
+  assert.equal(afterCross.gatewaySessions.some((entry) => entry.userId === 'user-other' && entry.status === 'active'), false);
+  assert.equal(afterCross.gatewaySessions.some((entry) => entry.status === 'active' &&
+    !['user-local', 'user-other'].includes(entry.userId)), false);
 });
 
 test('gateway refresh refuses when upstream introspection is unavailable', async (t) => {

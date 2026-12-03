@@ -26,8 +26,15 @@ test('admin accounts are promoted at registration and login records a timestamp'
   const login = await request(server, 'POST', '/api/auth/login', { account: 'admin@example.com', password: '123456' });
   assert.equal(login.status, 200);
   assert.equal(login.body.user.role, 'admin');
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const data = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
+  // 等待防抖落盘（Linux CI 比本机慢），之后再断言时间戳。
+  const dbFile = path.join(server.dataDir, 'db.json');
+  const readUsers = () => (fs.existsSync(dbFile) ? JSON.parse(fs.readFileSync(dbFile, 'utf8')).users : []);
+  const deadline = Date.now() + 5000;
+  while (!readUsers().some((user) => user.lastLoginAt)) {
+    if (Date.now() > deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const data = { users: readUsers() };
   assert.ok(data.users[0].lastLoginAt);
   assert.equal(JSON.stringify(login.body).includes('passwordHash'), false);
 });

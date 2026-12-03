@@ -80,13 +80,20 @@ function login(ctx) {
   if (oauth2.gatewayEnabled()) {
     return (async () => {
       // 上游换票等待期间可能发生删除/重置：等待前快照身份与会话版本，返回后必须仍是同一用户、同一版本。
-      const snapshot = existing ? { id: existing.id, version: existing.tokensValidAfter || null } : null;
+      const snapshot = existing ? { id: existing.id, account: existing.account, version: existing.tokensValidAfter || null } : null;
       try {
         const tokens = await oauth2.gatewayPasswordGrant(accountKey, password);
         // 网关登录成功:补齐本地档案(昵称缺省用账号),再原样返回令牌。
-        let user = snapshot ? db.findUserById(snapshot.id) : null;
-        if (snapshot && !user) return accountDisabled(ctx);
-        if (!user) {
+        // 快照用户消失时一律拒绝：不得用本次上游令牌重建一个已被删除的账号。
+        let user;
+        if (snapshot) {
+          user = db.findUserById(snapshot.id);
+          if (!user) return ctx.json(401, { error: 'invalid_grant', error_description: '账号不存在，请重新登录' });
+          // 同一 id 的账号被改名/重登：本次令牌不属于它。
+          if (String(user.account || '').toLowerCase() !== snapshot.account) {
+            return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
+          }
+        } else {
           user = db.findUserByAccount(accountKey);
           if (user) return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
           user = db.createUser({ account: accountKey, nickname: accountKey, source: 'gateway' });
