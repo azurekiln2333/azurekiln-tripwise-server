@@ -82,6 +82,45 @@ test('unknown API stays JSON and unknown pages and unsupported methods are plain
   }
 });
 
+test('default CSP keeps connect-src to self and never derives it from the query', async () => {
+  for (const page of ['/', '/admin', '/share', '/?api=https://evil.example.test', '/?api=*']) {
+    const response = await fetch(server.base + page);
+    assert.equal(response.status, 200, page);
+    const csp = response.headers.get('content-security-policy');
+    assert.match(csp, /connect-src 'self'(;|$)/, page);
+    assert.ok(!/connect-src[^;]*https?:\/\//.test(csp), page);
+    assert.ok(!csp.includes('evil.example.test'), page);
+    assert.ok(!/connect-src[^;]*\*/.test(csp), page);
+  }
+});
+
+test('configured WEB_API_ORIGINS are added to connect-src only', async () => {
+  const trusted = await startServer({ WEB_API_ORIGINS: 'http://127.0.0.1:18787,https://api.example.test/' });
+  try {
+    for (const page of ['/', '/admin', '/share', '/?api=https://evil.example.test']) {
+      const csp = (await fetch(trusted.base + page)).headers.get('content-security-policy');
+      assert.equal(
+        (csp.match(/connect-src[^;]*/) || [''])[0],
+        "connect-src 'self' http://127.0.0.1:18787 https://api.example.test",
+        page,
+      );
+      assert.ok(!csp.includes('evil.example.test'), page);
+      assert.match(csp, /default-src 'self'/);
+    }
+  } finally { await trusted.stop(); }
+});
+
+test('invalid WEB_API_ORIGINS fails startup without echoing the value', async () => {
+  await assert.rejects(
+    startServer({ WEB_API_ORIGINS: 'https://user:secret@api.example.test/path' }),
+    (err) => {
+      assert.match(err.message, /WEB_API_ORIGINS must contain only HTTP\(S\) origins/);
+      assert.ok(!err.message.includes('secret'), err.message);
+      return true;
+    },
+  );
+});
+
 test('WEB_DIR serves a custom root and rejects symlinks outside it', async (t) => {
   const root = makeTempDir('web-');
   fs.mkdirSync(path.join(root, 'public'));

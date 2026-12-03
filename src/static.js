@@ -11,7 +11,15 @@ const MIME = {
   '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
-const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+// connect-src 只追加部署者通过 WEB_API_ORIGINS 显式授权的 origin；默认仅 'self'。
+// 绝不读取请求 query 生成 CSP，否则任意来源都能自我授权。
+const CSP = [
+  "default-src 'self'", "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  ["connect-src 'self'", ...config.webApiOrigins].join(' '),
+  "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+].join('; ');
 
 function reply(req, res, status, text) {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
