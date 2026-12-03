@@ -174,3 +174,28 @@ test('adminEmails 必须 email_verified===true 才提升为管理员', () => {
   );
   assert.equal(verified.user.role, 'admin');
 });
+
+test('isSsoAdmin 只认布尔 true，truthy 字符串不算已验证', () => {
+  const adminCfg = cfg({ adminEmails: ['boss@corp.test'] });
+  // 字符串 'true' / 'false'、数字 1、对象都是 truthy，但都不是 IdP 的已验证声明。
+  for (const emailVerified of ['true', 'false', 1, {}, [], 'yes']) {
+    assert.equal(
+      ssoUsers.isSsoAdmin(identity({ subject: `truthy-${String(emailVerified)}`, email: 'boss@corp.test', emailVerified }), adminCfg),
+      false,
+      `emailVerified=${JSON.stringify(emailVerified)} 不应视为已验证`,
+    );
+    const { user } = ssoUsers.upsertSsoUser(
+      identity({ subject: `truthy-up-${JSON.stringify(emailVerified)}`, email: 'boss@corp.test', emailVerified }),
+      adminCfg,
+    );
+    assert.equal(user.role, 'user');
+  }
+  assert.equal(ssoUsers.isSsoAdmin(identity({ email: 'boss@corp.test', emailVerified: true }), adminCfg), true);
+  // 缺省（undefined）同样不算。
+  assert.equal(ssoUsers.isSsoAdmin(identity({ email: 'boss@corp.test', emailVerified: undefined }), adminCfg), false);
+  // adminSubjects 不看 email 验证。
+  assert.equal(
+    ssoUsers.isSsoAdmin(identity({ subject: 'admin-sub', email: 'boss@corp.test', emailVerified: 'false' }), cfg({ adminSubjects: ['admin-sub'] })),
+    true,
+  );
+});

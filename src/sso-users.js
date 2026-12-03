@@ -38,11 +38,12 @@ function emailDomain(email) {
   return at < 0 ? '' : email.slice(at + 1).toLowerCase();
 }
 
-/** 命中管理员：sub 直接命中；email 命中且 IdP 明确标记已验证。 */
+/** 命中管理员：sub 直接命中；email 命中且 IdP 明确标记已验证（严格 === true）。 */
 function isSsoAdmin(identity, cfg) {
   const subjects = new Set((Array.isArray(cfg.adminSubjects) ? cfg.adminSubjects : []).map((item) => trimText(item, 200)).filter(Boolean));
   if (subjects.has(identity.subject)) return true;
-  if (!identity.emailVerified || !identity.email) return false;
+  // 与 upsertSsoUser 同一判据：只有布尔 true 才算已验证，字符串 'false'/'true' 一律不算。
+  if (identity.emailVerified !== true || !identity.email) return false;
   return normalizeAdminEmails(cfg.adminEmails).has(identity.email.toLowerCase());
 }
 
