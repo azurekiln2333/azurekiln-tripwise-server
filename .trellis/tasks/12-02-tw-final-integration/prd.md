@@ -23,7 +23,7 @@
    - 检查 `docs/admin.md`、`docs/sso.md`、`docs/web.md`、`docs/admin-panel.md`、`docs/deploy.md` 互相链接正确、命令可执行。
 4. **spec 更新**（Trellis Phase 3.3）：`.trellis/spec/backend/`、`.trellis/spec/frontend/` 补齐本次形成的约定（静态托管与 CSP、管理 API 与审计、登录方式开关与防锁死、OIDC 模块边界、错误码表、前端连接状态机与 `offline` 模式、`TW.admin` 分层、测试沙箱、视觉约束），并修正回归中发现的与实现不符之处。
 5. **发布链路验证**：`main` 绿后打预发布标签 `v<package.json version>-rc.1`，确认 `test → docker-smoke → image → release` 全部 success，GHCR 出现对应版本标签，GitHub Release 被标为 prerelease。正式版本标签留给用户决定。
-6. **收尾门**：逐条满足父 `implement.md` §6，并额外确认：`master` 分支已不存在（本地与远端）、GitHub 默认分支为 `main`、`git status --porcelain` 为空、仓库与 GHCR 包仍为私有。
+6. **收尾门**：逐条满足父 `implement.md` §6，并额外确认：`master` 分支已不存在（本地与远端）、GitHub 默认分支为 `main`、`git status --porcelain` 为空；按用户 2026-12-04 最新指令核对仓库 public，GHCR 包 private（公开镜像须经用户另行授权）。
 7. **归档与汇报**：父任务与全部子任务 `task.py finish` / `archive`；journal 记录；在 herdr 中用中文向用户汇报（完成项、镜像地址、两种部署命令、CI 链接、需用户手动处理的事项）。
 
 ## Acceptance Criteria

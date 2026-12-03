@@ -13,3 +13,4 @@
 - Pi 1/4 多轮重试后仍受429、503与渠道不可用阻塞，按用户授权回落 deepseek-v4.1-flash。Pi 3继续sol修复刷新竞态与CSP；Pi 2等C2合入。
 - 只读审查发现C6版本标识与SHA标签缺陷、C4退出竞态与跨源CSP缺陷；反馈由原Pi实施，主agent不在Pi工作树编辑代码。
 - 父design补充WEB_API_ORIGINS明确来源列表与代数校验契约，C4获授权同时改config/static/env和相关回归。
+- 用户最新指令：GitHub 仓库改public，已核实PUBLIC；四个Pi全部deepseek-v4.1-flash/max，已核对并重派。GHCR尚未公开。派发加入用户新增范围约束，保留已有功能。

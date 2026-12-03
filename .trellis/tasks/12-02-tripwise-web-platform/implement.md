@@ -117,3 +117,6 @@
 - 主面板再次核实 `gpt-6-astra xhigh`。四个 Pi 未发生新任务切换；C2 已推 `93bb8c6`，CI `46888700321`、`46888692013` success。
 - Pi 1/4 2026-12-02 多轮会话重派后仍发生 429/UND_ERR_SOCKET/503、渠道不可用，自动重试分别达到 20/9 次；按用户已授权规则于 2026-12-04 新会话回落 `newapi/deepseek-v4.1-flash` 接续当前任务。新任务切回 sol。Pi 2 继续等待 C2；Pi 3 用 sol 修复审查问题。
 - C6 审查阻塞：模板空 APP_VERSION 覆盖镜像版本；tag 发布重写 SHA 标签。C4 审查阻塞：退出后的延迟 refresh 恢复登录；跨源 API 被 CSP 拦截。父 design 与静态 spec 已明确可信 origin 修复契约。
+- 用户最新明确指令覆盖上述模型默认值：四个 Pi 全部使用 `newapi/deepseek-v4.1-flash max`。已逐个 `/new`、切模型及 thinking，核对四个面板页脚，重派原任务并保留工作树。主 agent 仍为 `gpt-6-astra xhigh`。
+- 用户明确要求仓库公开：已执行 `gh repo edit --visibility public --accept-visibility-change-consequences`，`gh repo view` 核实 `visibility=PUBLIC`、`isPrivate=false`。C6 须改仓库可见性断言，GHCR 包本次未公开。
+- 新的范围规则已加入四份派发：只完成既定交付与验收修复，保留既有功能；任务范围外的连带改动先交用户决定。
