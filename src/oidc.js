@@ -209,7 +209,11 @@ async function fetchUserInfo(discovery, accessToken, options = {}) {
 
 function decodeSegment(segment) {
   if (typeof segment !== 'string' || !segment || !/^[A-Za-z\d_-]+$/.test(segment)) throw new OidcError('invalid_id_token');
-  try { return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')); } catch (_) { throw new OidcError('invalid_id_token'); }
+  let value;
+  try { value = JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')); } catch (_) { throw new OidcError('invalid_id_token'); }
+  // 签名合法但载荷是 null/数组/标量时必须在这里拒绝,否则后续属性访问会抛 TypeError。
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new OidcError('invalid_id_token');
+  return value;
 }
 
 function verifySignature(algorithm, key, input, signature) {
@@ -241,7 +245,7 @@ function verifyIdToken(idToken, { issuer, clientId, nonce, jwks, algorithms, now
   if (parts.length !== 3) throw new OidcError('invalid_id_token');
   const header = decodeSegment(parts[0]);
   const claims = decodeSegment(parts[1]);
-  if (!header || typeof header !== 'object' || !SUPPORTED_ALGORITHMS.has(header.alg)
+  if (!SUPPORTED_ALGORITHMS.has(header.alg)
     || (algorithms && !algorithms.includes(header.alg))
     || typeof header.kid !== 'string' || header.crit || header.b64 === false) throw new OidcError('invalid_id_token');
   const map = jwks instanceof Map ? jwks : jwks?.byKid instanceof Map ? jwks.byKid : new Map((jwks?.keys || jwks || []).map((key) => [key.kid, key]));

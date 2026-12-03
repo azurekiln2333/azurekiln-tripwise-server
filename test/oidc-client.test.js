@@ -195,6 +195,35 @@ test('verifies RS256, ES256 and PS256 signatures and rejects invalid claims/sign
   }
 });
 
+test('validly signed non-object ID token payloads are invalid_id_token, never TypeError', () => {
+  // 审查缺陷回归：签名正确但载荷为 null/数组/标量时，曾在 claims.iss 处抛 TypeError，
+  // 回调会把协议错误错误归类为 internal_error。
+  const now = Math.floor(Date.now() / 1000);
+  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'unit-kid', use: 'sig', alg: 'RS256' };
+  const options = { issuer: 'https://issuer.example', clientId: CLIENT_ID, nonce: 'nonce-1', jwks: { keys: [jwk] } };
+  const header = b64url({ alg: 'RS256', kid: 'unit-kid', typ: 'JWT' });
+  const cases = {
+    null: 'null',
+    array: JSON.stringify([{ iss: options.issuer, aud: CLIENT_ID, sub: 'subject-1', iat: now, exp: now + 300 }]),
+    string: JSON.stringify('id-token'),
+    number: JSON.stringify(42),
+    boolean: JSON.stringify(true),
+  };
+  for (const [name, payloadJson] of Object.entries(cases)) {
+    const input = `${header}.${Buffer.from(payloadJson).toString('base64url')}`;
+    const signature = crypto.sign('RSA-SHA256', Buffer.from(input), pair.privateKey);
+    const idToken = `${input}.${signature.toString('base64url')}`;
+    // 先确认签名本身是合法的，失败只可能来自载荷校验。
+    assert.ok(crypto.verify('RSA-SHA256', Buffer.from(input), pair.publicKey, signature), `${name} 用例签名必须有效`);
+    assert.throws(() => verifyIdToken(idToken, options), (error) => {
+      assert.ok(error instanceof OidcError, `${name} 应抛 OidcError，实际 ${error && error.constructor && error.constructor.name}`);
+      assert.equal(error.reason, 'invalid_id_token', `${name} 原因码`);
+      return true;
+    });
+  }
+});
+
 test('unknown signing kid triggers exactly one JWKS refresh', async () => {
   resetCaches();
   const first = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
