@@ -69,6 +69,15 @@
 - 验证：`npm test` → 48/48 node tests + smoke 120/120；CI run `47215169076` 对 `812bfbb` 为 `success`；PR #5 `headRefOid=812bfbb`。
 - 仍阻塞：`src/routes/oidc.js` 与 `server.js` 注册（step 5 剩余）、`test/oidc.test.js`（step 6）需要 C2 的 `db.getSso/setSso/settings`；`origin/main=e21950b` 无 C2，PR #2 OPEN。
 
+## 主 agent 只读预审（2026-12-04）三项明确清单
+
+1. **`createSsoConfig(db, audit)` 不是 C2 的 db 接口**（未完成，待 C2 SHA）：直接传 `db` 会读默认 `enabled=false`、`save` 不落盘、跳过防锁死护栏。必须显式接：`getSso = () => db.load().settings.sso`、`setSso` 更新后 `db.scheduleSave()`、`getLoginMethods` + `settings.assertNotLockout`、审计走 `db.addEvent`；`applySeed` 在 server 启动时调用。真实 `FORCE=1` 持久 `password=false` 时关闭 SSO 必须 409 且存储原样不变。
+2. **`isSsoAdmin` 严格 `=== true`**（已完成 `d6c57ac`）：原先 `!identity.emailVerified` 是 truthy 判断，字符串 `'false'` 会被当作已验证；已改为与 `upsertSsoUser` 同一判据。
+3. **`sso-users.test` 同 email 本地用户断言**（待 C2）：现断言 `ssoIssuer/ssoSubject === undefined`，C2 的 `createUser` 默认为 `null`，合 C2 后须改为“无绑定”的正确断言（`== null` 或断言不等于当前 issuer/subject）。
+
+- `d6c57ac fix(sso): require strict verified email for admin promotion`：`src/sso-users.js` 判据收紧 + `test/sso-users.test.js` 新增 truthy 回归（`'true'/'false'/1/{}/[]/'yes'` 全部不提升）。
+- 验证：`npm test` → 49/49 node tests + smoke 120/120；CI run `47226205428` 对 `d6c57ac` 为 `success`；PR #5 headRefOid 已随推送更新。
+
 ## 验证命令
 
 ```bash

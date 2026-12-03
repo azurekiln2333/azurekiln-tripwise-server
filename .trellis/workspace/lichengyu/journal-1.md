@@ -91,3 +91,9 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - Contract pinned by tests: match on `(issuer, subject)` only, a local account with the same email is never taken over, same subject under a different issuer is a different user, `allowedEmailDomains` and `adminEmails` both require `email_verified === true`, `adminSubjects` needs no email.
 - `npm test`: 48/48 node tests, smoke 120/120. CI run `47215169076` success on `812bfbb`; PR #5 head is `812bfbb`.
 - Still blocked on C2 (`origin/main=e21950b`, PR #2 open) for `src/routes/oidc.js`, the `server.js` registration, and `test/oidc.test.js`.
+
+### Pre-review follow-up (main agent, 2026-12-04)
+
+- Review flagged `isSsoAdmin` using a truthy check on `emailVerified`, so a string `'false'` from an IdP was treated as verified. Fixed in `d6c57ac fix(sso): require strict verified email for admin promotion` — now `!== true` short-circuits, matching `upsertSsoUser`. Regression covers `'true'`, `'false'`, `1`, `{}`, `[]`, `'yes'`, `undefined` plus the `adminSubjects` bypass.
+- `npm test`: 49/49 node tests, smoke 120/120. CI run `47226205428` success on `d6c57ac`.
+- Two review items stay parked until C2 merges: (1) the `createSsoConfig` adapter must bind real `db.load().settings.sso`, a saving `setSso`, `getLoginMethods` and `settings.assertNotLockout`, audit via `db.addEvent`, with `applySeed` on startup — the 409 pristine-store lockout case gets an integration test then; (2) the same-email local user assertions in `sso-users.test.js` must move off `undefined` to the C2 `null` defaults.
