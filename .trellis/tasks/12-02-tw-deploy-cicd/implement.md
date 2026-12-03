@@ -56,3 +56,16 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 ## 回滚点
 
 - 新增文件为主；`ci.yml` 改动可单独 revert。镜像问题时固定旧 `sha-` 标签。
+
+## 可见性后续分支 `fix/tw-ghcr-visibility`（2026-12-04，tw-pi-4）
+
+背景：C6 已合并 `main`（`38d81b0`）并成功推送镜像，但 `main` run `47215879871` / `47216660376` 的 `image` 发布体检失败于 `Expected GHCR package visibility=private, got: public`。本分支只准备「接受现有公开镜像」的可审查修复，**不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合入 `main`**。
+
+- [x] `2604557 ci(docker): accept public ghcr package in publication check`：发布体检不再要求包为 private。包可见性必须解析为 `public` / `private`（其它值含空值直接失败，不猜测、不自动修正）；public 时用空 `DOCKER_CONFIG` 做匿名 `docker pull` 与 `docker manifest inspect` 证明免登录可拉取，private 时保持原登录拉取路径。summary 记录实际可见性与匿名拉取结论。
+- [x] `3a11da6 build(compose): make credential mount optional override`：默认 `docker-compose.yaml` 的 watchtower 只挂 `docker.sock`，公开镜像开箱可用（不再强挂不存在的 `config.json`）；新增 `docker-compose.private.yaml` 覆盖文件提供凭据挂载与 `DOCKER_CONFIG_DIR` 用法；`.env.example` 同步说明；冒烟断言默认 compose 不含 `config.json`、私有 override 含之。
+- [x] `e20228d docs(deploy): document anonymous pull for public image`：`docs/deploy.md` 改为公开镜像免登录默认路径 + 可选私有覆盖，可见性表述改为「由维护者单独控制，本指南与 CI 都不修改」。
+- [x] `f049e7a docs(spec): allow public ghcr package with optional override`：`container-deployment` spec 同步契约（必须定义 `DOCKER_CONFIG_DIR` 为可选、发布体检规则与测试要求）。
+- [x] 每步 `npm test`（9/9 + smoke 120/120）、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验通过。
+- [ ] **合入前置条件（未满足）**：用户尚未明确同意 GHCR 镜像包保持公开。本 fix 分支的 push / PR CI 只跑 `test` 与 `docker-smoke`（不发布镜像），`image` 作业仅在 `main`/`v*` 触发；**只有用户明确同意公开镜像后，主 agent 才能合并本分支**。若用户选择私有，主 agent 会重新定向（可丢弃或调整为私有 + 新包名方案）。
+- [ ] 合并后 `main` 的 `image` 作业必须在公开包前提下通过匿名拉取断言；该验收由主 agent 在合并后完成。
+
