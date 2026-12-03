@@ -30,12 +30,35 @@ function boundedTimeoutMs(value) {
   return Math.max(1000, Math.min(parsed, 120000));
 }
 
+// 仅信任部署者显式配置的 HTTP(S) origin；拒绝凭据、路径、query/hash、通配符与无效协议。
+// 错误信息不回显原值，避免把疑似密钥写进日志。
+function parseWebApiOrigins(value) {
+  const origins = [];
+  for (const entry of String(value || '').split(',').map((item) => item.trim()).filter(Boolean)) {
+    try {
+      if (!/^https?:\/\/[^/?#]+\/?$/i.test(entry)) throw new Error('invalid origin');
+      const url = new URL(entry);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+          || url.pathname !== '/' || url.search || url.hash || url.hostname.includes('*')) {
+        throw new Error('invalid origin');
+      }
+      origins.push(url.origin);
+    } catch (_) {
+      throw new Error('WEB_API_ORIGINS must contain only HTTP(S) origins');
+    }
+  }
+  return [...new Set(origins)];
+}
+
+const webApiOrigins = parseWebApiOrigins(process.env.WEB_API_ORIGINS);
 const llmBaseUrl = (process.env.LLM_API_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
 
 module.exports = {
   port: parseInt(process.env.PORT || '8787', 10),
   host: process.env.HOST || '0.0.0.0',
   webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web')),
+  webApiOrigins,
+  parseWebApiOrigins,
   appVersion: process.env.APP_VERSION || require('../package.json').version,
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   dataDir,
