@@ -69,3 +69,11 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
 - PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
 - `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。
+
+## 2026-12-04 — GHCR 可见性后续分支 fix/tw-ghcr-visibility（tw-pi-4，deepseek-v4.1-flash / max）
+
+- 背景：C6 已合 main（`38d81b0`）且镜像成功推送，但 main run `47215879871` / `47216660376` 的 `image` 发布体检失败：`Expected GHCR package visibility=private, got: public`（日志实测）。用户尚未明确答复「镜像公开 / 改用新私有包名」，本分支只准备「接受现有公开镜像」的可审查修复。
+- 远程红线：不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合 main、不删除远端。本分支 push/PR CI 只跑 `test` 与 `docker-smoke`（`image`/`release` 按事件 skipped）。
+- 提交：`2604557`（发布体检接受 public 包，并用空 `DOCKER_CONFIG` 证明匿名拉取，未知可见性值仍失败）、`3a11da6`（默认 compose 的 watchtower 不再强挂 `config.json`，新增 `docker-compose.private.yaml` 可选覆盖，`.env.example` 与冒烟断言同步）、`e20228d`（deploy.md 公开镜像免登录默认路径）、`f049e7a`（container-deployment spec 契约）、`114f59d`（子 prd/implement 记录待用户同意公开镜像的合入门禁）。
+- 每步 `npm test` 9/9 + smoke 120/120、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验（临时脚本在 `E:/MyNewProjects/Temp/tw-ghcr-vis/`，未入仓）通过；本机无 Docker，容器与 Compose 实测交分支 CI。
+- 合入门禁：只有用户明确同意镜像保持公开后，主 agent 才能合并本分支；若选私有则本分支作废或改向。
