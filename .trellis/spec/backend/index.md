@@ -68,6 +68,7 @@ module.exports = { registerRoutes };
 ## Testing
 
 - Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
+- Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
 - Integration tests spawn the real server (`spawn(process.execPath, ['src/server.js'], { env: { PORT, DATA_DIR } })`) on a random port with a temp `DATA_DIR`, wait for the `listening` log line, then use global `fetch`. Kill the child in `after()`.

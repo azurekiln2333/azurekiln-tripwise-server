@@ -24,7 +24,7 @@
 - 后端：静态托管、角色/停用、管理 API、目的地入库与发布状态、登录方式开关与服务端强制、OIDC SSO。
 - 部署：Dockerfile、`docker-compose.yaml`（拉取）、`docker-compose.build.yaml`（构建覆盖）、`.dockerignore`、`.env.example`、`nginx.conf` 示例。
 - CI/CD：GitHub Actions（测试 + 容器冒烟 + GHCR 多架构镜像 + 标签发布）。
-- 仓库：创建 GitHub 私有仓库 `azurekiln2333/azurekiln-tripwise-server`，默认分支 `main`。
+- 仓库：`azurekiln2333/azurekiln-tripwise-server`，默认分支 `main`；按用户 2026-12-04 明确指令改为公开。
 
 ## 非目标
 
@@ -60,7 +60,7 @@
 
 ## 风险与需用户决策项
 
-- **GitHub 仓库可见性**：默认创建**私有**仓库；GHCR 包随之私有，服务器需 `docker login ghcr.io` 后 watchtower 才能拉取（compose 已设计挂载 docker 凭据）。若用户希望匿名直接拉取，需在 GitHub 包设置里把包改为 public（codex 不得擅自公开）。
+- **可见性**：GitHub 仓库已按用户 2026-12-04 指令改为 public。GHCR 包独立保持 private，服务器用 `docker login ghcr.io` 后由 watchtower 拉取；公开镜像须经用户明确授权。
 - **真实 IdP**：自动化测试用 mock IdP 覆盖；真实 IdP（如 azurekiln-oauth2 / Keycloak / Casdoor）需要用户在管理面板填 issuer/client，并在 IdP 注册回调 `https://<域名>/api/auth/oidc/callback`。
 - **移动端兼容**：关闭账号密码/华为登录后，现有 Flutter/HarmonyOS App 若未实现 SSO 将无法登录——这是用户明确想要的行为，但需在 README 标注；App 可读 `/api/auth/config` 决定显示哪些按钮。
 - **gateway 模式**：配置了 `OAUTH2_TOKEN_URL` 时账号密码登录走网关；登录方式开关在 gateway 模式下同样生效。
