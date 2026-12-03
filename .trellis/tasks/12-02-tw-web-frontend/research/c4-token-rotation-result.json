@@ -1,0 +1,153 @@
+{
+  "results": [
+    {
+      "label": "[late-401] login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "[late-401] A completes",
+      "ok": true,
+      "detail": "code=ok"
+    },
+    {
+      "label": "[late-401] B completes",
+      "ok": true,
+      "detail": "code=ok"
+    },
+    {
+      "label": "[late-401] no auth loss",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "label": "[late-401] session kept",
+      "ok": true,
+      "detail": "changed=true"
+    },
+    {
+      "label": "[late-401] storage kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "[late-401] A retried once with the current token",
+      "ok": true,
+      "detail": "me=2"
+    },
+    {
+      "label": "[late-401] no script errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "[shared-refresh] login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "[shared-refresh] A completes",
+      "ok": true,
+      "detail": "code=ok"
+    },
+    {
+      "label": "[shared-refresh] B completes",
+      "ok": true,
+      "detail": "code=ok"
+    },
+    {
+      "label": "[shared-refresh] no auth loss",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "label": "[shared-refresh] session kept",
+      "ok": true,
+      "detail": "changed=true"
+    },
+    {
+      "label": "[shared-refresh] storage kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "[shared-refresh] A retried once with the current token",
+      "ok": true,
+      "detail": "me=2"
+    },
+    {
+      "label": "[shared-refresh] no script errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "label": "refresh happens exactly once per case",
+      "ok": true,
+      "detail": "[1,1]"
+    }
+  ],
+  "summary": {
+    "late": {
+      "ra": {
+        "ok": true,
+        "v": {
+          "user": {
+            "id": "07da9d52-28bd-4b48-b7b4-9a93ed604976",
+            "account": "rot_late-401_1796336359824@example.com",
+            "nickname": "轮换验收",
+            "source": "local"
+          }
+        }
+      },
+      "rb": {
+        "ok": true,
+        "v": {
+          "trips": []
+        }
+      },
+      "stats": {
+        "refresh": 1,
+        "me": 2,
+        "trips": 1
+      },
+      "lost": [],
+      "token": {
+        "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiMDdkYTlkNTItMjhiZC00YjQ4LWI3YjQtOWE5M2VkNjA0OTc2IiwiYWNjb3VudCI6InJvdF9sYXRlLTQwMV8xNzk2MzM2MzU5ODI0QGV4YW1wbGUuY29tIiwianRpIjoiN2E1NDZkZmItZTc3NS00YzM0LWFmMDMtM2RiZDI0NzE4NTExIiwidHlwIjoiYWNjZXNzIiwiaWF0IjoxNzk2MzM2MzYyLCJleHAiOjE3OTYzNDM1NjJ9.FzGOnLpGOUOQjb8-johh0xSZ8YF1H4gEtLLWqX9HwKA",
+        "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiMDdkYTlkNTItMjhiZC00YjQ4LWI3YjQtOWE5M2VkNjA0OTc2IiwiYWNjb3VudCI6InJvdF9sYXRlLTQwMV8xNzk2MzM2MzU5ODI0QGV4YW1wbGUuY29tIiwianRpIjoiM2I0M2IxMDAtZjI4ZS00YzA3LWJiMmEtYWYxNjA4ZmQxY2UwIiwidHlwIjoicmVmcmVzaCIsImlhdCI6MTc5NjMzNjM2MiwiZXhwIjoxNzk4OTI4MzYyfQ.hE6MwEs-dCf0FCIo0fZqJscqPxO2PKRJ9PU3LMzoVNQ"
+      },
+      "user": "07da9d52-28bd-4b48-b7b4-9a93ed604976",
+      "stored": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiMDdkYTlkNTItMjhiZC00YjQ4LWI3YjQtOWE5M2VkNjA0OTc2IiwiYWNjb3VudCI6InJvdF9sYXRlLTQwMV8xNzk2MzM2MzU5ODI0QGV4YW1wbGUuY29tIiwianRpIjoiN2E1NDZkZmItZTc3NS00YzM0LWFmMDMtM2RiZDI0NzE4NTExIiwidHlwIjoiYWNjZXNzIiwiaWF0IjoxNzk2MzM2MzYyLCJleHAiOjE3OTYzNDM1NjJ9.FzGOnLpGOUOQjb8-johh0xSZ8YF1H4gEtLLWqX9HwKA\",\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiMDdkYTlkNTItMjhiZC00YjQ4LWI3YjQtOWE5M2VkNjA0OTc2IiwiYWNjb3VudCI6InJvdF9sYXRlLTQwMV8xNzk2MzM2MzU5ODI0QGV4YW1wbGUuY29tIiwianRpIjoiM2I0M2IxMDAtZjI4ZS00YzA3LWJiMmEtYWYxNjA4ZmQxY2UwIiwidHlwIjoicmVmcmVzaCIsImlhdCI6MTc5NjMzNjM2MiwiZXhwIjoxNzk4OTI4MzYyfQ.hE6MwEs-dCf0FCIo0fZqJscqPxO2PKRJ9PU3LMzoVNQ\",\"expires_at\":1796343562007,\"user\":{\"id\":\"07da9d52-28bd-4b48-b7b4-9a93ed604976\",\"account\":\"rot_late-401_1796336359824@example.com\",\"nickname\":\"轮换验收\",\"source\":\"local\"},\"scope\":\"tw.session.remote@http://127.0.0.1:22609\",\"uid\":\"07da9d52-28bd-4b48-b7b4-9a93ed604976\"}"
+    },
+    "shared": {
+      "ra": {
+        "ok": true,
+        "v": {
+          "user": {
+            "id": "72db8be2-6257-4073-b87c-4b8cb2c9e274",
+            "account": "rot_shared-refresh_1796336362009@example.com",
+            "nickname": "轮换验收",
+            "source": "local"
+          }
+        }
+      },
+      "rb": {
+        "ok": true,
+        "v": {
+          "trips": []
+        }
+      },
+      "stats": {
+        "refresh": 1,
+        "me": 2,
+        "trips": 1
+      },
+      "lost": [],
+      "token": {
+        "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiNzJkYjhiZTItNjI1Ny00MDczLWI4N2MtNGI4Y2IyYzllMjc0IiwiYWNjb3VudCI6InJvdF9zaGFyZWQtcmVmcmVzaF8xNzk2MzM2MzYyMDA5QGV4YW1wbGUuY29tIiwianRpIjoiN2QzZjkzODAtMjJmNS00YWFhLTk2ODktZGE5ODUzMTc2ZjZlIiwidHlwIjoiYWNjZXNzIiwiaWF0IjoxNzk2MzM2MzYzLCJleHAiOjE3OTYzNDM1NjN9.z1Zz-9PViYAdJuUvVQh0y14KxlCdlTXlq4h3ILvIFK4",
+        "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiNzJkYjhiZTItNjI1Ny00MDczLWI4N2MtNGI4Y2IyYzllMjc0IiwiYWNjb3VudCI6InJvdF9zaGFyZWQtcmVmcmVzaF8xNzk2MzM2MzYyMDA5QGV4YW1wbGUuY29tIiwianRpIjoiMjA3ZTMxYzktY2Y2NS00ZWE4LWFhODEtNmZkNjQwYjE4YmM4IiwidHlwIjoicmVmcmVzaCIsImlhdCI6MTc5NjMzNjM2MywiZXhwIjoxNzk4OTI4MzYzfQ.UPiqZ2Uplh_MAKeWmFCP0j4P-56FcF1g26YVbi0glNE"
+      },
+      "user": "72db8be2-6257-4073-b87c-4b8cb2c9e274",
+      "stored": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiNzJkYjhiZTItNjI1Ny00MDczLWI4N2MtNGI4Y2IyYzllMjc0IiwiYWNjb3VudCI6InJvdF9zaGFyZWQtcmVmcmVzaF8xNzk2MzM2MzYyMDA5QGV4YW1wbGUuY29tIiwianRpIjoiN2QzZjkzODAtMjJmNS00YWFhLTk2ODktZGE5ODUzMTc2ZjZlIiwidHlwIjoiYWNjZXNzIiwiaWF0IjoxNzk2MzM2MzYzLCJleHAiOjE3OTYzNDM1NjN9.z1Zz-9PViYAdJuUvVQh0y14KxlCdlTXlq4h3ILvIFK4\",\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhenVyZWtpbG4tdHJpcHdpc2Utc2VydmVyIiwic3ViIjoiNzJkYjhiZTItNjI1Ny00MDczLWI4N2MtNGI4Y2IyYzllMjc0IiwiYWNjb3VudCI6InJvdF9zaGFyZWQtcmVmcmVzaF8xNzk2MzM2MzYyMDA5QGV4YW1wbGUuY29tIiwianRpIjoiMjA3ZTMxYzktY2Y2NS00ZWE4LWFhODEtNmZkNjQwYjE4YmM4IiwidHlwIjoicmVmcmVzaCIsImlhdCI6MTc5NjMzNjM2MywiZXhwIjoxNzk4OTI4MzYzfQ.UPiqZ2Uplh_MAKeWmFCP0j4P-56FcF1g26YVbi0glNE\",\"expires_at\":1796343563435,\"user\":{\"id\":\"72db8be2-6257-4073-b87c-4b8cb2c9e274\",\"account\":\"rot_shared-refresh_1796336362009@example.com\",\"nickname\":\"轮换验收\",\"source\":\"local\"},\"scope\":\"tw.session.remote@http://127.0.0.1:22609\",\"uid\":\"72db8be2-6257-4073-b87c-4b8cb2c9e274\"}"
+    }
+  }
+}
