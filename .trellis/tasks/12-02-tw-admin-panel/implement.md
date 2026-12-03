@@ -17,6 +17,11 @@
 - [ ] 12. 自检：`npm test`；`node --check` 三个脚本；`git grep -n "TW.sso\|SSO_KEY" web/` 为空；`npm start` 后按 prd 验收手测（ADMIN_ACCOUNTS=admin01）；390/1280 浅深色检查（无头浏览器截图存本任务 `research/`，否则写明）
 - [ ] 13. 分支 CI success → 回报 `DONE tw-admin-panel: <commits> | tests: pass | ci: <url> | notes: ...`
 
+## 2026-12-04 接续补充
+
+- [ ] 按父 design 最后一节逐项保留原管理功能；C2 补齐 `trips.create`、本地账号修改、创建停用、昵称/标签搜索与发布筛选后接入。不得隐藏入口或以假保存替代。
+- [ ] 用户详情的关联行程、行程完整每日安排/备注、目的地详情、AI 刷新和清除筛选等浏览器验收逐项留证。
+
 ## 验证命令
 
 ```bash
