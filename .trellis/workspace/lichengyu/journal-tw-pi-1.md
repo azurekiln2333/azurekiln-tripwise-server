@@ -83,3 +83,16 @@
 - 补齐原管理功能（父 design 2026-12-04 C2/C5 补充）：`POST /api/admin/trips`（字符串 userId、404/400、复用 `parseTripBody`+`newTrip`、空子集合、`trip.create` 审计）；`PUT /api/admin/users/:id` 支持 `account`（本地来源可改、规范小写、重复 409 `account_exists`、非本地 409 `conflict`、保持 id/行程/收藏、吊销旧会话）；`POST /api/admin/users` 支持 `disabled` 布尔（缺省 false，停用登录 403）；`/api/admin/trips?q=` 含归属昵称、`/api/admin/destinations?q=` 含 tags 且支持 `published=true|false`（其他值 400）。`newTrip` 仅新增导出，普通行程行为不变。
 - 提交 `2d875f4 feat(admin): restore owner trips, account edits and search filters`；全量 43/43 tests + smoke 120/120。
 - 未新增 C5 缺失 API 之外的内容，未改权限/IdP 参数/仓库可见性。
+
+## 2026-12-04 — CI 失败根因修正（离线 fixture 协议）
+
+- 主 agent 定位：`writeDb(fixture)` 之后才 `server.stop()` 时，Linux SIGTERM 走 `db.saveNow()`，用内存快照覆盖刚写入的 fixture（Windows `child.kill()` 直接终止不 flush，故本机不复现）。这不是随机防抖，而是父 design §4 离线 DB 协议的同一问题，无需改生产代码。
+- 修正三处顺序（均为「先等已产生记录落盘 → stop → 读最终 DB → 改 fixture → writeDb → start」）：
+  - 测试 460 `gateway sessions honour numeric expiry ...`：新增 `waitForRecordedSessions`（按 SHA-256 digest 有界轮询 access/refresh 已落盘）后再 stop。
+  - 测试 356 `gateway login revalidates the snapshot ...`：删除后先 `waitForPersisted` 等到用户消失，再 stop 后重建 user-local fixture。
+  - 测试 513 `legacy unregistered refresh ... never crosses users`：stop 后才清空 `gatewaySessions`。
+  - 新增有界（5s）轮询 helper `waitForPersisted`，不用固定 sleep、不加 `--test-force-exit`、不放宽原 401/200 断言。
+- `test/auth-gateway-compat.test.js` 的固定 40ms 等待改为同款有界轮询（并行跑时更慢）。
+- 本地连续 4 次 `npm test` 全绿：43/43 tests + smoke 120/120。
+- 提交 `694cd79 fix(auth): reject gateway login for users deleted mid-flight`、`c3e758c test(auth): persist fixtures before offline db edits`；Linux CI 在 `c3e758c` 上 `conclusion=success`（run 47226598471 一系）。
+- 纪律修正：本轮曾把临时备份写到 `$env:TEMP`（D:\AppData\Local\Temp），已移动到 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-backend-platform-20261204/discarded-baks/` 保留不删；后续临时文件只放专用 Temp 目录。也未再修改共用 helper 模拟失败。
