@@ -77,8 +77,7 @@ test('gateway sub retains legacy trip and favorite ownership and admin cascades'
   assert.equal(adminTrips.body.items[0].owner.id, 'user-local');
   const removed = await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, 'admin-token');
   assert.equal(removed.status, 200);
-  // 先让服务落盘：内存修改在下一次防抖保存时才写出，不能假定立即可见。
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // 先让服务落盘：内存修改在下一次防抖保存时才写出，不能假定立即可见（并行跑测试时更慢）。
   const deadline = Date.now() + 5000;
   let stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
   while (stored.trips.some((trip) => trip.id === 'legacy-trip') && Date.now() < deadline) {

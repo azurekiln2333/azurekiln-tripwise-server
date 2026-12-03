@@ -3,9 +3,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+
+async function waitForRecordedSessions(dbFile, tokens) {
+  // 两平台都要先确定本次令牌已落盘，再停服务做离线修改：
+  // Windows 上 stop 直接终止、不 flush；Linux 上 SIGTERM 会 saveNow 用内存快照覆盖 fixture。
+  const digests = tokens.map((token) => crypto.createHash('sha256').update(String(token)).digest('hex'));
+  return waitForPersisted(dbFile, (data) => {
+    const recorded = (data.gatewaySessions || []).map((entry) => entry.digest);
+    return digests.every((digest) => recorded.includes(digest));
+  });
+}
 
 const ADMIN_TOKEN = 'admin-access';
 
@@ -109,6 +120,18 @@ function readDb(dbFile) {
 
 function writeDb(dbFile, state) {
   fs.writeFileSync(dbFile, JSON.stringify(state));
+}
+
+/** 轮询直到 db.json 满足条件（有界，5s）；用于等防抖落盘，不靠固定 sleep 或平台 kill 语义。 */
+async function waitForPersisted(dbFile, predicate, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    let data = null;
+    try { data = readDb(dbFile); } catch (_) { /* 文件正在写入，重试 */ }
+    if (data && predicate(data)) return data;
+    if (Date.now() > deadline) throw new Error('timed out waiting for database state to persist');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 }
 
 function seedUser(overrides = {}) {
@@ -361,17 +384,19 @@ test('gateway login revalidates the snapshot after awaiting upstream during dele
   const deleted = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.notEqual(deleted.status, 200);
   assert.equal(deleted.body.access_token, undefined);
-  await settle();
+  // 有界轮询等删除结果落盘（两平台都要等，不靠固定 sleep）。
+  await waitForPersisted(dbFile, (data) => !(data.users || []).some((user) => user.id === 'user-local'));
   const stored = readDb(dbFile);
   assert.equal(stored.users.some((user) => user.id === 'user-local'), false, 'deleted user must not be recreated');
   assert.equal((stored.gatewaySessions || []).length, 0, 'no sessions registered for a deleted user');
 
   // 重建用户后情形二：登录等待期间管理员重置密码——不得登记新版本后发令牌。
+  // 离线改 DB 必须先停服务：SIGTERM 触发 saveNow，会把内存快照覆盖掉刚写入的文件（父 design §4 离线协议）。
+  await server.stop();
   const restored = readDb(dbFile);
   restored.users.push({ id: 'user-local', account: 'user@example.com', nickname: '网关用户', role: 'user', disabled: false, source: 'gateway', tokensValidAfter: null });
   writeDb(dbFile, restored);
   // 重启服务让新用户进内存（服务无热加载）。
-  await server.stop();
   const restarted = await startGateway(t, { directory, mock });
   pending = async () => {
     const reset = await jsonRequest(restarted.base, 'PUT', '/api/admin/users/user-local', { password: '654321' }, ADMIN_TOKEN);
@@ -480,8 +505,9 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, login.body.access_token)).status, 200);
   assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: login.body.access_token })).body.active, true);
 
-  // 登记里写的是数值毫秒时间戳；过期后 access/refresh 都必须拒绝。
-  await settle();
+  // 登记里写的是数值毫秒时间戳；先把本次记录等落盘，再停服务改盘（不依赖平台 kill 语义）。
+  await waitForRecordedSessions(dbFile, [login.body.access_token, login.body.refresh_token]);
+  await server.stop();
   const stored = readDb(dbFile);
   const accessEntry = stored.gatewaySessions.find((entry) => entry.tokenType === 'access' && entry.status === 'active');
   assert.equal(typeof accessEntry.expiresAt, 'number');
@@ -490,8 +516,7 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
   refreshEntry.expiresAt = Date.now() - 10000;
   writeDb(dbFile, stored);
 
-  // 服务无热加载，重启后从磁盘读取过期登记。
-  await server.stop();
+  // 重启后从磁盘读取过期登记：access/refresh 都必须拒绝。
   const restarted = await startGateway(t, { directory, mock });
   assert.equal((await jsonRequest(restarted.base, 'GET', '/api/me', undefined, login.body.access_token)).status, 401);
   assert.equal((await jsonRequest(restarted.base, 'POST', '/api/introspect', { token: login.body.access_token })).body.active, false);
@@ -533,9 +558,10 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   assert.ok(entries.every((entry) => entry.userId === 'user-local'), 'sessions are bound to the mapped local user');
 
   // 自省把刷新后的新 access 报成另一个真实用户：必须拒绝，不得把它登记给原用户。
-  // （旧实现只改写原 access_token，刷新后的新 access 自省为 null，用例名不副实。）
-  writeDb(dbFile, { ...readDb(dbFile), gatewaySessions: [] });
+  // 同样先停服务再改盘：shutdown 的 saveNow 会用内存快照覆盖 fixture。
   await server.stop();
+  const cleared = readDb(dbFile);
+  writeDb(dbFile, { ...cleared, gatewaySessions: [] });
   const otherServer = await startGateway(t, { directory, mock });
   const login = await jsonRequest(otherServer.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
