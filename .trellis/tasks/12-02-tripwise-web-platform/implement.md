@@ -71,6 +71,8 @@
 - [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
 - [ ] B5 C6 完成后派发 C5。
 - [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
+  - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
+  - [ ] C6 main 首次镜像发布 success、GHCR 私有/标签/双架构验证与工作树回收。
 - [ ] C2' 执行 C7。
 
 ## 5. 审查门（每个分支合并前）
@@ -117,3 +119,9 @@
 - 主面板再次核实 `gpt-6-astra xhigh`。四个 Pi 未发生新任务切换；C2 已推 `93bb8c6`，CI `46888700321`、`46888692013` success。
 - Pi 1/4 2026-12-02 多轮会话重派后仍发生 429/UND_ERR_SOCKET/503、渠道不可用，自动重试分别达到 20/9 次；按用户已授权规则于 2026-12-04 新会话回落 `newapi/deepseek-v4.1-flash` 接续当前任务。新任务切回 sol。Pi 2 继续等待 C2；Pi 3 用 sol 修复审查问题。
 - C6 审查阻塞：模板空 APP_VERSION 覆盖镜像版本；tag 发布重写 SHA 标签。C4 审查阻塞：退出后的延迟 refresh 恢复登录；跨源 API 被 CSP 拦截。父 design 与静态 spec 已明确可信 origin 修复契约。
+- 用户最新明确指令覆盖上述模型默认值：四个 Pi 全部使用 `newapi/deepseek-v4.1-flash max`。已逐个 `/new`、切模型及 thinking，核对四个面板页脚，重派原任务并保留工作树。主 agent 仍为 `gpt-6-astra xhigh`。
+- 用户明确要求仓库公开：已执行 `gh repo edit --visibility public --accept-visibility-change-consequences`，`gh repo view` 核实 `visibility=PUBLIC`、`isPrivate=false`。C6 须改仓库可见性断言，GHCR 包本次未公开。
+- 新的范围规则已加入四份派发：只完成既定交付与验收修复，保留既有功能；任务范围外的连带改动先交用户决定。
+- 用户在列明网关认证/DB及CSP跨层影响后回复 `continue`，两项验收修复继续。C2网关会话版本与SSO管理员保护协议已补入父design；C4刷新修复1291797的CI47162559451/47162548036成功。
+- 最新主面板核实 `gpt-6-astra ultra`，符合要求。发现Pi `/new`会恢复默认sol，轮换脚本已改成每次显式切deepseek/max并核验。2026-12-04四会话再次因连接超时/UND_ERR_SOCKET轮换，保留全部在制文件。
+- 2026-12-04 06:08 四 Pi 再次因 UND_ERR_SOCKET/连接超时轮换，模型逐个核实 DeepSeek/max。C2 网关实现 `54d6230` 已提交，继续修复并发删除/重置边界；C4 错开 401 误登出实证已反馈 Pi 3。C3 核心 `91a51f1`，仍等 C2。用户再次 `continue` 批准保留旧管理功能所需后端补充，协议写入父 design 末节。
