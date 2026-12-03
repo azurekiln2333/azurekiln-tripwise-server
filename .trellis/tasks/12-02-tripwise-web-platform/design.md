@@ -134,7 +134,7 @@
 | DELETE | `/api/admin/users/:id` | 级联删除其行程与收藏 |
 | GET | `/api/admin/trips` | `?q=&userId=&status=upcoming|ongoing|past` → `{items: AdminTrip[], total}`；`AdminTrip = { id, title, destination, startDate, endDate, budget, owner: { id, account, nickname }, counts: { activities, todos, packing, expenses, bookings, journal, members }, updatedAt }` |
 | GET | `/api/admin/trips/:id` | 完整行程（与 `/api/trips/:id` 同形状）+ `owner` |
-| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, notes? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
+| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, note? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
 | PUT | `/api/admin/trips/:id` | 可改基础字段（复用 trips 校验）及 `userId`（转移归属） |
 | DELETE | `/api/admin/trips/:id` | |
 | GET | `/api/admin/destinations` | 全部（含草稿） |
@@ -237,7 +237,7 @@
 ### 2026-12-04 C2/C5 补充：保留原管理面板功能
 
 - 用户在说明后端遗漏的四项能力及跨模块影响后回复 `continue`，批准补齐。C2 实现后端，C5 接入原入口，保持既有布局与交互。
-- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `parseTripBody` 与 `db.createTrip`，包括备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
+- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `routes/trips.js` 的 `parseTripBody` 与 `newTrip`，包括既有 `note` 备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
 - `PUT /api/admin/users/:id` 的 `account` 用现有邮箱/手机号校验与 trim/lowercase 规范化；重复返回 409 `account_exists`。只有 `source=local` 可改账号；其他来源改账号返回 409 `conflict`。同值为无操作；真正变更时保持 id、行程与收藏，吊销旧会话并写不含凭据的审计。密码重置与管理员保护继续生效。
 - `POST /api/admin/users` 的 `disabled` 仅接受布尔值，缺省 false；创建为停用的账号登录返回 403。角色/账号/密码规则沿用 C2。
 - `/api/admin/trips?q=` 继续匹配标题、目的地和归属用户昵称；`/api/admin/destinations?q=` 继续匹配名称、地区和标签。匹配不区分大小写，过滤在分页前执行。目的地列表 `published=true|false` 筛选发布/草稿，缺省全部，其他值返回 400。

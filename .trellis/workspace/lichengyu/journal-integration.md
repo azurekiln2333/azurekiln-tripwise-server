@@ -22,3 +22,10 @@
 - C6 不规范 merge `da539a5` 与误改文档标题已重建为 `2e11821`、`a542713`，新旧树完全相同。最终 push run `47214417607` 与 PR run `47214430824` success，审查通过；no-ff 合入 main `38d81b0`，9 项测试和 120 项冒烟通过，已推送，首次 image 发布待完成。
 - C4 审查实证错开 401 会清除刚刷新的有效会话，测试错误接受失败；已派 Pi 3 修复并要求成功重试与会话保留断言。C2 `54d6230` 后继续审查并发用户删除/重置和旧网关迁移，未提前宣布完成。
 - 原管理面板功能盘点完成。用户在明确四项后端补充影响后回复 `continue`，批准保留指定归属新建行程、本地账号编辑、创建停用和昵称/标签搜索；父协议与 C5 验收同步。C3 仍等 C2，C5 等 C2 与 C6 完成。
+
+## 2026-12-04 07:00 — 发布校验与后端审查
+
+- main `38d81b0` / `6473b09` 镜像已构建推送；对应 runs `47215879871` / `47216660376` 均在包可见性断言失败（GHCR 返回 public，约定 private），test/docker-smoke success。匿名 registry 读取 `sha-38d81b0` 成功，digest `sha256:67e08beb4397dd2f67a1e0ac700aeaa6e2ebdeb20ab550935aa7389078713f20` 含 linux/amd64、linux/arm64。没有执行包可见性修改；已把选择交用户，普通 continue 未指定两种方案之一。
+- Pi 4 已新会话 DeepSeek/max，独占临时 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-ghcr-visibility-20261204` / `fix/tw-ghcr-visibility`，仅准备公开方案供 review，待明确授权才能合入。
+- Pi 1/3 再次断流后 06:41 轮换，保留未提交工作。网关独立审查通过（专项9/9、额外6/6，正常退出）；用户批准的四项管理接口 `2d875f4` 进入审查。父协议纠正 `note` / `newTrip` 拼写以匹配现有 API，未改旧接口。
+- C4 的普通 rebase 意外复制了 main/C6 提交；主检确认 74177ce 与 5732650 文件树相同，已指导 Pi 仅重建 C4 独有提交的 DAG、保留 main 可达提交 SHA。还须完成旧 refresh 与同账号重新登录的新 refresh 不共享的最后竞态回归。
