@@ -23,6 +23,8 @@
 - [x] B. 目的地 `id` 先 `typeof string` 再正则；数字 id → 400，补回归
 - [x] C. 恢复 `password=true` 不被 SSO 护栏阻挡（不加 assertPasswordLoginRecoverable）
 - [x] D. 网关会话登记 `gatewaySessions`（只存 SHA-256、userId、tokensValidAfter 版本、类型/状态/到期）：旧 refresh 在重置/停用再启用后 401，停用用户 403；请求等待上游后再次核验；登出使登记失效；`authenticate`/`/api/introspect` 判断一致；兼容无版本旧用户
+- [x] E. 网关登记为权威：已登记当前版本 access 即使上游不回显 iat 也放行；`expiresAt` 按数值毫秒处理；重置/停用/删除同时吊销登记。测试 9/9，断言已反证（回退修复即失败）
+- [x] F. 补齐原管理功能（父 design 2026-12-04 C2/C5 补充）：`POST /api/admin/trips` 指定 userId + `trip.create` 审计；`PUT /api/admin/users/:id` 本地账号规范唯一/保持 id 与关联并吊销旧会话；`POST /api/admin/users` 支持 `disabled` 布尔；`/api/admin/trips?q=` 含归属昵称、`/api/admin/destinations?q=` 含标签与 `published=true|false` 筛选
 - [x] 14. 合并提交标题改为 `chore(merge): merge origin/main into feat/tw-backend-platform`（60dfb85 后 rebase 重写，仅本 feature 分支，未推历史原样复用）
 
 ## 验证命令

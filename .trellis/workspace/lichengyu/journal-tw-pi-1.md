@@ -64,3 +64,22 @@
 - `routes/auth.js`：网关登录登记 access/refresh；网关刷新先查登记版本，上游等待后再次核验用户（删除/停用/版本变化）；轮转后旧 refresh 登记失效并登记新令牌；登出仅本地失效登记，不回传上游；`/api/introspect` 与 `authenticate` 口径一致。
 - 新增 `test/auth-gateway-sessions.test.js`（3 个用例）：轮转/旧 refresh 401、重置后旧 refresh 拒、登出失效、无明文与 64 位哈希断言；有重置版本时未登记 refresh 401、新登录可刷新；`/api/me` 与 `/api/introspect` 一致。
 - `npm test`：33/33 tests，smoke 120/120，exit 0。提交 `54d6230 fix(auth): invalidate gateway sessions on reset and logout` 并 push。
+
+## 2026-12-04 — 轮换至新会话（UND_ERR_SOCKET 后，deepseek-v4.1-flash / thinking=max）
+
+- 上会话 UND_ERR_SOCKET，主 agent 按父 implement §3 轮换并重派；不重试旧连接。本会话模型 `newapi/deepseek-v4.1-flash`、thinking `max`（用户专项决定，不再切回 sol）。
+- 核对：cwd `E:/MyNewProjects/ServerProjects/tripwise-wt/tw-backend-platform`，分支 `feat/tw-backend-platform`，工作树干净，HEAD `27b57a2` 与 `origin/feat/tw-backend-platform` 一致；`main..HEAD` 19 个提交；PR #2 OPEN，CI 在 `27b57a2` 上 success。
+- 保留在制内容：`src/auth.js`、`src/db.js`、`src/routes/auth.js`、`test/auth-gateway-sessions.test.js`（均已提交于 54d6230），本会话只补回归与必要修复，不回滚他人修改。
+- 基线 `npm test`：33/33 tests、smoke 120/120，exit 0。临时根 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-backend-platform-20261204`。
+- 审查发现现有 gateway 会话测试有空洞：断言写完后未真正驱动重置/停用路径（部分只读回写文件便断言）、缺「停用再启用」「reset 后旧 access 拒绝」「上游 await 期间并发 reset/delete」「无 cutoff 旧用户兼容」「无明文/审计」完整覆盖；且 `gatewayAccessAllowed` 可能让仅登记 access 的用户在登出后仍可用 refresh。本轮补齐并修正。
+
+## 2026-12-04 — 接续会话（UND_ERR_SOCKET 轮换后）：网关登记权威 + 管理功能补齐
+
+- 轮换记录：上会话 UND_ERR_SOCKET，本会话按父 implement §3 接续，模型 `newapi/deepseek-v4.1-flash` / thinking `max`（用户专项决定）。cwd/worktree/分支核对一致，未回滚他人修改。
+- 网关会话（父 design §13 C2）：去掉 `authenticate`/`/api/introspect` 里对上游 iat 的二次判定（登记即权威）；`sessionExpired` 支持数值毫秒 `expiresAt`；`invalidateSessions` 与 `db.deleteUser` 同时吊销该用户全部登记；refresh 在任何 await 之前按登记确定用户、await 之后按同一 id/版本复核，杜绝并发重置/删除期间发新会话；未登记且无版本旧令牌保持兼容。
+- 测试反证（临时回退再恢复，未提交）：仅恢复 `tokenIsCurrent(...,false)` → 数值过期用例失败；仅恢复 iat 比较 → 重置/停用用例失败。故这两条修复是真实缺陷修复而非测试迎合。
+- 提交 `64b21b0 fix(auth): trust gateway session registry over upstream iat`（gateway 测试 9/9，全量 39/39 + smoke 120/120）。
+- merge `origin/main@6473b09`，`.env.example` 冲突按两侧字段并存解决，提交 `chore(merge): merge origin/main into feat/tw-backend-platform`，全量仍 39/39。
+- 补齐原管理功能（父 design 2026-12-04 C2/C5 补充）：`POST /api/admin/trips`（字符串 userId、404/400、复用 `parseTripBody`+`newTrip`、空子集合、`trip.create` 审计）；`PUT /api/admin/users/:id` 支持 `account`（本地来源可改、规范小写、重复 409 `account_exists`、非本地 409 `conflict`、保持 id/行程/收藏、吊销旧会话）；`POST /api/admin/users` 支持 `disabled` 布尔（缺省 false，停用登录 403）；`/api/admin/trips?q=` 含归属昵称、`/api/admin/destinations?q=` 含 tags 且支持 `published=true|false`（其他值 400）。`newTrip` 仅新增导出，普通行程行为不变。
+- 提交 `2d875f4 feat(admin): restore owner trips, account edits and search filters`；全量 43/43 tests + smoke 120/120。
+- 未新增 C5 缺失 API 之外的内容，未改权限/IdP 参数/仓库可见性。
