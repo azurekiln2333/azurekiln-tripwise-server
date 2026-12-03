@@ -87,8 +87,6 @@
   let session = null;
   // 身份代数：退出、切换账号/连接时递增，旧请求据此作废。
   let sessionGeneration = 0;
-  // 令牌代数：同身份内的令牌轮换（refresh/login）时递增，不使同身份的并发请求失败。
-  let tokenGeneration = 0;
   // 登录代数：每次交互式登录（含重新登录同一账号）递增，用作废登录前发起的请求。
   let authGeneration = 0;
   let connectionGeneration = 0;
@@ -115,7 +113,6 @@
     const explicit = Boolean(base || new URLSearchParams(location.search).get('api'));
     const generation = ++connectionGeneration;
     sessionGeneration++;
-    tokenGeneration++;
     session = null;
     refreshing = null;
     Object.assign(C, { mode: 'pending', base: target, authMode: null, service: null,
@@ -179,7 +176,6 @@
   function establishSession(data) {
     const next = makeSession(data, session);
     if (!session || session.scope !== next.scope || session.uid !== next.uid) sessionGeneration++;
-    tokenGeneration++;
     authGeneration++;
     session = next;
     store.set(sessionKey(), session);
@@ -188,7 +184,6 @@
   // 只换令牌：同身份，不递增身份代数。
   function setSession(data) {
     session = makeSession(data, session);
-    tokenGeneration++;
     store.set(sessionKey(), session);
     return session;
   }
@@ -200,7 +195,6 @@
   }
   function clearSession() {
     sessionGeneration++;
-    tokenGeneration++;
     session = null;
     refreshing = null;
     store.del(sessionKey());
@@ -210,9 +204,11 @@
       && connectionGeneration === connectionVersion;
   }
   // 身份未变（同一存储键与用户），令牌可能已被 refresh/login 轮换。
-  function sameIdentity(candidate, sessionVersion, connectionVersion) {
+  // 同一秒内用旧凭证重登会得到与旧令牌完全相同的凭证，故再用登录代数识别“已重新登录”。
+  function sameIdentity(candidate, sessionVersion, connectionVersion, authVersion) {
     return Boolean(candidate) === Boolean(session)
       && sessionVersion === sessionGeneration && connectionVersion === connectionGeneration
+      && (authVersion === undefined || authVersion === authGeneration)
       && (!session || (session.scope === candidate.scope && session.uid === candidate.uid));
   }
   function sessionChangedError() {
@@ -242,22 +238,24 @@
     return { status: res.status, data };
   }
 
-  function refreshOnce(expectedSession, expectedSessionGeneration, expectedConnectionGeneration) {
+  function refreshOnce(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration) {
+    // 身份未变但令牌已被别的请求轮换：本次不再刷新，直接复用当前令牌。
     if (!expectedSession || !expectedSession.refresh_token
-        || !isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) {
+        || !sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {
       return Promise.resolve(false);
     }
-    // 同身份已有刷新在进行时共享这一次请求；身份变了（退出/换用户/换服务）则不复用。
+    // 同身份已有刷新在进行时共享这一次请求；身份变了（退出/换用户/换服务/重新登录）则不复用。
     if (refreshing && refreshing.sessionGeneration === expectedSessionGeneration
         && refreshing.connectionGeneration === expectedConnectionGeneration
         && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration)) {
-      return refreshing.promise.then((ok) => ok && isCurrentSession(session, sessionGeneration, expectedConnectionGeneration));
+      return refreshing.promise.then((ok) => ok
+        && sameIdentity(session, sessionGeneration, expectedConnectionGeneration, expectedAuthGeneration));
     }
     const entry = { session: expectedSession, sessionGeneration: expectedSessionGeneration,
       connectionGeneration: expectedConnectionGeneration, promise: null };
     entry.promise = raw('POST', '/api/auth/refresh', { refresh_token: expectedSession.refresh_token })
       .then((r) => {
-        if (!isCurrentSession(expectedSession, expectedSessionGeneration, expectedConnectionGeneration)) return false;
+        if (!sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) return false;
         if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
         if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
           throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
@@ -296,10 +294,11 @@
     if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
         || requestAuthGeneration !== authGeneration) throw sessionChangedError();
     if (r.status === 401 && !isAuth && requestSession) {
-      if (await refreshOnce(requestSession, requestSessionGeneration, requestConnectionGeneration)) {
+      // 同一身份已换过令牌（其他请求的 refresh）：用当前令牌重试一次，不走登出。
+      const rotated = session && session.access_token !== requestSession.access_token;
+      if (rotated || await refreshOnce(requestSession, requestSessionGeneration, requestConnectionGeneration, requestAuthGeneration)) {
         if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
             || requestAuthGeneration !== authGeneration) throw sessionChangedError();
-        // 刷新已换令牌：用当前令牌重试一次（不影响同身份的其他并发请求）。
         requestSession = session;
         r = await raw(method, path, body, requestSession && requestSession.access_token);
         if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
@@ -1358,6 +1357,8 @@
     SSO_ERRORS,
     session: getSession,
     onAuthLost(fn) { lostHandlers.push(fn); },
+    // 只读快照：测试与调试判断当前令牌是否已轮换，不暴露任何写入能力。
+    sessionToken: () => (session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null),
     login,
     register,
     logout,
