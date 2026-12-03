@@ -240,15 +240,18 @@
         || !sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {
       return Promise.resolve(false);
     }
-    // 同身份已有刷新在进行时共享这一次请求；身份变了（退出/换用户/换服务/重新登录）则不复用。
+    // 同身份已有刷新在进行时共享这一次请求；但重新登录（登录代数变化）会换掉凭证，
+    // 旧 refresh 请求仍在飞时必须重新发起，不能把新会话挂在已作废的 refresh 上。
     if (refreshing && refreshing.sessionGeneration === expectedSessionGeneration
         && refreshing.connectionGeneration === expectedConnectionGeneration
+        && refreshing.authGeneration === expectedAuthGeneration
         && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration)) {
       return refreshing.promise.then((ok) => ok
         && sameIdentity(session, sessionGeneration, expectedConnectionGeneration, expectedAuthGeneration));
     }
     const entry = { session: expectedSession, sessionGeneration: expectedSessionGeneration,
-      connectionGeneration: expectedConnectionGeneration, promise: null };
+      connectionGeneration: expectedConnectionGeneration, authGeneration: expectedAuthGeneration,
+      promise: null };
     entry.promise = raw('POST', '/api/auth/refresh', { refresh_token: expectedSession.refresh_token })
       .then((r) => {
         if (!sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) return false;

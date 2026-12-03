@@ -313,6 +313,69 @@ test('a body delayed past the token rotation is not reported as a session change
   assert.equal(api.requests.filter((r) => r.url.endsWith('/api/auth/refresh')).length, 1);
 });
 
+test('a refresh started before a re-login is not shared with the new session', async () => {
+  const relogin = { ...tokens, access_token: 'new-access', refresh_token: 'new-refresh' };
+  let releaseOldRefresh;
+  let oldRefreshStarted;
+  const oldRefreshSeen = new Promise((resolve) => { oldRefreshStarted = resolve; });
+  let logins = 0;
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+    const auth = (options.headers || {}).Authorization;
+    if (url.endsWith('/health')) return healthy();
+    if (url.endsWith('/login')) return response(200, logins++ === 0 ? tokens : relogin);
+    if (url.endsWith('/refresh')) {
+      const body = JSON.parse(options.body || '{}');
+      // 旧 refresh 令牌挂起：期间用户用同一账号重新登录，旧 rt 因而作废
+      if (body.refresh_token === tokens.refresh_token) {
+        oldRefreshStarted();
+        return new Promise((resolve) => { releaseOldRefresh = resolve; });
+      }
+      if (body.refresh_token === 'new-refresh') {
+        return response(200, { ...relogin, access_token: 'rotated-after-relogin' });
+      }
+      return response(401, { error: 'invalid_grant' });
+    }
+    if (url.endsWith('/me')) {
+      return auth === 'Bearer new-access' ? response(200, { user }) : response(401, { error: 'invalid_token' });
+    }
+    if (url.endsWith('/trips/slow')) {
+      // B 在重登后发起；rotated-after-relogin 才是当前有效令牌
+      if (auth === 'Bearer rotated-after-relogin') return response(200, { trips: [{ id: 't-1' }] });
+      return response(401, { error: 'invalid_token' });
+    }
+    throw new Error(`Unexpected request: ${url} ${options.method || 'GET'}`);
+  } });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  const lost = [];
+  api.TW.onAuthLost((e) => lost.push(e.code));
+
+  // A 用旧凭证刷新，服务端一直没回
+  const a = api.TW.get('/api/me');
+  await oldRefreshSeen;
+
+  // 期间同一账号交互式重登，拿到 new-rt
+  await api.TW.login('user@example.com', 'testing');
+  assert.equal(api.TW.session().access_token, 'new-access');
+
+  // B 在重登后发起，其令牌也已失效：必须用 new-rt 重新刷新一次，不得复用挂起的旧 refresh
+  assert.deepEqual(await api.TW.get('/api/trips/slow'), { trips: [{ id: 't-1' }] });
+  assert.equal(api.TW.session().access_token, 'rotated-after-relogin');
+
+  // 迟到的旧 refresh 返回：不得覆盖或清除新会话
+  releaseOldRefresh(response(200, { ...tokens, access_token: 'stale-access', refresh_token: 'stale-refresh' }));
+  await assert.rejects(a, { code: 'session_changed' });
+
+  const refreshBodies = api.requests
+    .filter((r) => r.url.endsWith('/api/auth/refresh'))
+    .map((r) => JSON.parse(r.body || '{}').refresh_token);
+  assert.equal(refreshBodies.filter((t) => t === 'new-refresh').length, 1);
+  assert.equal(refreshBodies.filter((t) => t === 'stale-refresh').length, 0);
+  assert.equal(api.TW.session().access_token, 'rotated-after-relogin');
+  assert.deepEqual(lost, []);
+  assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).access_token, 'rotated-after-relogin');
+});
+
 test('a disabled refresh preserves account_disabled instead of masking it as expiry', async () => {
   const api = loadApi({ fetchImpl: (url) => url.endsWith('/health') ? healthy()
     : url.endsWith('/login') ? response(200, tokens)
