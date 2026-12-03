@@ -58,3 +58,7 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 ### 并行开发启动
 
 四个 Pi 新会话均核实 gpt-6.1-sol/max，已派发 C2/C3/C4/C6；各 1 次派发、0 次重试。四个 worktree 的实体目录位于 Temp，指定 ../tripwise-wt 路径用目录联接保持兼容。后续审查顺序 C6/C2→C3→C4→C5。
+- 已提交并推送 `630eee2` CI；run `46817940678` 暴露 dockerignore 放行整个 scripts 目录，独立修复 `811ed8b` 后 run `46819845506` completed success：test/docker-smoke success，image/release skipped。镜像/setpriv/真实 PID 1 非 root、数据目录与 db 属主、HEALTHCHECK、静态/API 路由、两份 Compose 均通过。
+- `cf00c43` 已提交部署文档、Nginx、独立追加 `.env.example` 和容器 spec，提交前 npm test 9/9 + smoke 120/120、YAML/bash/diff 与文档安全顺序检查通过。推送时连接中断 `Empty reply from server`；只读 ls-remote 确认远端仍为 `811ed8b`，不再重试，按用户硬规则回报 BLOCKED 并等主 agent 新会话重派。
+- 当前本地 HEAD `cf00c43`，未推送；进度保存于子 implement.md 与本 journal（两文件未提交）。PR #4 已存在，最后查询对 main 为 CONFLICTING（main 仅前进父契约与共享 journal），尚未同步 main；新会话先读最新父 design（离线管理员救援契约）、保留两侧日志，再推自己分支并追最终提交 push/PR CI。不改 main、不合其他 feature、不归档 C6；main/tag 私有 GHCR 双架构/标签/包体验证仍由主 agent 合并后完成。
+- 2026-12-04 C6 接续（用户最新指令统一 Pi 模型 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约与静态托管 spec；两侧在制日志 stash→pop 后 `journal-1.md` 自动合并成功。审查修复 `0f70b95`：`.env.example` `APP_VERSION` 改为注释（compose `env_file` 空值会覆盖镜像版本）+ 冒烟模板断言、`type=sha` 仅 main 生成、发布体检改断言仓库 public / GHCR 包 private 且镜像内 `APP_VERSION` 非空。npm test 9/9 + smoke 120/120、`bash -n`、YAML 解析通过；随后推送并追最新 push/PR CI。

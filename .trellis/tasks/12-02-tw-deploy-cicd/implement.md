@@ -8,9 +8,17 @@
 - [x] 3. `ci(docker): add container smoke and publication checks`：`scripts/ci-docker-smoke.sh` + `ci.yml` 的 `docker-smoke`（合法测试邮箱、真实 API 落盘、PID 1 UID/目录属主、镜像白名单与两份 Compose；首轮 Actions 发现 dockerignore 误放宽脚本目录，已收紧白名单并等待重验）
 - [x] 4. `ci(docker): add container smoke and publication checks`：`image`、`release` 作业、`concurrency`（自动 latest 禁用；Release 显式仓库；发布后 workflow token 只读检查私有性、digest/tag/双架构/包体并写 summary，实测待 main/tag）
 - [x] 5. `docs(deploy): add nginx example and deployment guide`：`nginx.conf`、`docs/deploy.md`、`.env.example` 段落（包含私有 GHCR 登录、源码构建、自动更新/回滚、数据备份与管理员 stop → run --rm --no-deps → up -d、Nginx 单端口反代）
-- [ ] 6. 推送分支，`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
+- [ ] 6. 推送分支（含 `origin/main` 合并与 2026-12-04 审查修复），`gh run watch` 直到结束；`test`、`docker-smoke` success，`image`/`release` skipped
 - [ ] 7. 回报 `DONE tw-deploy-cicd: <commits> | tests: pass | ci: <url> | notes: 合并到 main 后需确认 image 作业与 GHCR 标签`
 - [ ] 8. （codex 合并后）协助确认 main 上 `image` 成功：`gh run list --branch main --limit 1`；`gh api /user/packages/container/azurekiln-tripwise-server/versions --jq '.[0].metadata.container.tags'`
+
+## 审查修复（2026-12-04）
+
+- [x] `.env.example` 的 `APP_VERSION` 保持注释：compose `env_file` 会把空值注入并覆盖镜像内置版本；冒烟用模板路径断言（模板 → 无 `APP_VERSION`，显式值 → 可覆盖），发布后体检断言镜像内 `APP_VERSION` 非空。
+- [x] `type=sha` 仅默认分支生成（`enable={{is_default_branch}}`），版本 tag 不再改写用于回滚的 `sha-` 标签；`flavor: latest=false` 保留，`latest` 只由 `is_default_branch` 显式生成。
+- [x] `release` 作业无 checkout，`gh release view/create` 均显式 `GH_REPO: ${{ github.repository }}` 与 `--repo`。
+- [x] 仓库于 2026-12-04 由用户改为 public；`image` 体检断言仓库 public、GHCR 包 private（只读，不改可见性）。
+- [x] 镜像清单/包体检仅在发布后只读运行，不执行任何可见性修改。
 
 ## 验证命令
 
@@ -36,6 +44,10 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 
 - 2026-12-02 推送 `630eee2` 后 Actions run `46817940678`：test success，docker-smoke 因 `/app/scripts` 白名单错误失败；CI 日志证明 `.dockerignore` 中 `!scripts/` 放行整个目录，额外的 `smoke.js` 被带入镜像。已补 `scripts/**` 再逐文件放行后端 CI 与未来的 grant-admin；本地 npm test 9/9 + smoke 120/120、bash 语法、workflow YAML 与 diff 检查通过。修复提交 `811ed8b` 推送后 run `46819845506` 的 `test` / `docker-smoke` success，`image` / `release` skipped。
 - 同步完成部署说明、Nginx 示例与 `.env.example` C6 段落；涵盖私有 GHCR、源码构建、watchtower 停启与 SHA 回滚、数据备份、管理员安全恢复。发布后 GHCR API 在镜像发布前返回 404 属预期；workflow 仅在 main/tag image 已推送后检查，并以 workflow token 只读查询。
+- `cf00c43` 文档与 spec 提交完成，`npm test` 9/9 + smoke 120/120、文档安全顺序、YAML parse、shell syntax、diff 检查均通过；推送返回 `Empty reply from server`，之后只读 `git ls-remote` 确认远端仍停在 `811ed8b`，故 `cf00c43` 确认尚未推送。遵循轮换要求不再重试；步骤 6/7 保持未完成。最新已确认 CI 为 run `46819845506`（commit `811ed8b`）success，PR #4 尚待最终提交 CI。
+
+- 2026-12-04 接续（模型按用户最新指令为 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约、静态托管 spec 与 main 侧 journal；先 stash 两侧在制日志、合并后 pop，`journal-1.md` 自动合并成功，无冲突标记。审查修复提交 `0f70b95`：`.env.example` `APP_VERSION` 注释化 + 冒烟模板断言、`type=sha` 仅 main、发布体检改为仓库 public / GHCR private 且断言镜像内 `APP_VERSION` 非空。`npm test` 9/9 + smoke 120/120、`bash -n`、YAML 解析通过。
+
 
 ## 回滚点
 
