@@ -7,6 +7,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { loadApi } = require('./helpers/web-sandbox');
 
+test('login artwork resolves relative to its stylesheet', () => {
+  const stylesheet = path.resolve(__dirname, '../web/assets/style.css');
+  const css = fs.readFileSync(stylesheet, 'utf8');
+  const artwork = css.match(/url\("([^"]*login\.jpg)"\)/);
+  assert.ok(artwork, 'login artwork must be declared');
+  assert.ok(fs.existsSync(path.resolve(path.dirname(stylesheet), artwork[1])), 'login artwork must exist at the CSS-relative path');
+});
+
 function views() {
   const api = loadApi({ href: 'https://trip.example.com/' });
   // Expose view functions only inside this test; do not ship a testing global.
