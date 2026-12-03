@@ -47,3 +47,9 @@
 - [x] `git grep -n "TW.sso" web/assets/app.js` 无结果；`web/admin*` 无改动（`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空）。
 - [x] 390px 与 1280px、浅色与深色下登录页与主界面无横向滚动、无控制台错误（截图在 `research/`）。
 - [x] 分支 CI success；提交规范、无署名。
+
+## 2026-12-04 审查复审补充要求
+
+- [x] 同一身份内并发请求共享一次 refresh；迟到 401 用当前已轮换令牌重试一次即成功，不登出、不清会话、`onAuthLost` 不触发。
+- [x] 退出、重新登录（含同一账号）、切换用户、切换服务时，旧刷新响应（200/403）与旧请求一律作废，不得写回会话、不得用新账号令牌重放。
+- [x] `WEB_API_ORIGINS` 只允许合法 http/https origin；CSP `connect-src` 默认仅 `self`，配置项才追加，且不从 `?api=` 或其它 query 生成。

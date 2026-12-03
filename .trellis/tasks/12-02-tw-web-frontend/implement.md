@@ -22,6 +22,9 @@
 - [x] P1：延迟 refresh 响应按 session / connection generation 隔离；退出、新登录、切换服务三条路径回归覆盖（16/16，提交 1291797）。
 - [x] P1 复审回归修复（64e8a1f）：refresh 成功不再递增身份代数，新增 `sameIdentity`（存储键 scope + 用户 id）与登录代数 `authGeneration`；同身份并发共享一次 refresh，迟到 401 用当前令牌重试一次，迟到正常响应正常返回；退出/换用户/换服务仍隔离。新增 2 条并发回归（旧代码复现为 `session_changed`）。
 - [x] P2：严格解析 `WEB_API_ORIGINS` 并安全生成 CSP `connect-src`；默认 self，不从 query 构造 CSP；`test/static.test.js` + `test/web-api-origins.test.js` 覆盖（提交 1bd16cf）。
+- [x] P1 复审二次回归修复（943edb5）：`64e8a1f` 的 `refreshOnce` 用 `isCurrentSession`（会话对象同一性）判定，同身份已轮换令牌时拒绝刷新 → 迟到 401 落到 `lostAuth`，报 `session_expired`、清空会话与存储。改为同身份复用当前令牌重试一次，`session_changed` 只在身份/连接/登录代数变化时出现；`sameIdentity` 增加登录代数校验（同一秒重登会得到相同令牌）；删除只增不读的 `tokenGeneration`，新增只读快照 `TW.sessionToken()`。回归：迟到 401 → B 成功 + 重试 1 次 + 会话与存储保留 + `onAuthLost` 0 次；重新登录他人账号 → 仍 `session_changed` 且不重放；旧代码 18/19、新代码 19/19。
+- [x] 修复后复验：`npm test` 43/43；`c4-acceptance-20261204.js` 88/88；新增 `c4-token-rotation-browser.js`（真实 Edge + 真实服务端）17/17。
+- [ ] 更新 `docs/web.md` 的轮换语义说明；`c4-browser-check.js` 为旧脚本（目标端点已被 `c4-acceptance-20261204.js` 取代，`/api/stats`、`/api/ai/chat` 等路径过期），不纳入验收证据，不入提交。
 - [x] 真实浏览器验收（Edge/Playwright）：默认 CSP 阻断未信任跨源，显式 `WEB_API_ORIGINS` 跨源登录成功，`?demo=1` 显式演示；390/1280 浅深色 88/88 通过，证据在 `research/c4-*`。
 - [ ] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
 
