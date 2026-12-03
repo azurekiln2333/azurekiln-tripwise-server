@@ -215,3 +215,11 @@
 - 每个代码/工作流分支必须创建 PR；当前提交的 push 与 PR 检查通过后，主 agent 按 §11 本地 no-ff 合并并推送 main。
 - settings.assertNotLockout 统一使用对象签名 `({ password, ssoEnabled })`。
 - C1 Windows 测试目录使用 E:/MyNewProjects/Temp/azurekiln-tripwise-server-validation-YYYYMMDD 并回收到 ARecyclerBin；测试 helper 为后续任务共享。
+
+### 2026-12-04 C4 审查补充：跨源 API 与会话竞态
+
+- `?api=` 跨源连接由部署者通过 `WEB_API_ORIGINS` 环境变量显式授权，逗号分隔 HTTP(S) origin；默认空，仅 `connect-src 'self'`。静态 HTML CSP 加入这些 origin，不读取 query 生成 CSP，不允许通配符。
+- `src/config.js` 唯一解析入口，导出 `webApiOrigins: string[]`。每项 trim 后必须是无凭据、无路径（可选尾斜杠）、无 query/hash 的 HTTP(S) origin；规范化去重。非法值启动时报错 `WEB_API_ORIGINS must contain only HTTP(S) origins`，不输出原值。远端 API 的 CORS 仍须允许前端来源。
+- C4 额外拥有该修复所需的 `src/config.js`、`src/static.js`、`.env.example`、静态/配置测试；与 C2/C3 的 env 变更只合并各自字段，不覆盖。
+- 前端保存令牌前校验请求发起时的会话/连接代数。退出、切换服务或新登录使旧 refresh 失效；延迟响应不得恢复旧登录或覆盖新登录。
+- 验收：缺省 CSP 拒绝跨源；配置可信本地测试 API 后真实浏览器连接成功；非法 origin 启动失败；延迟 refresh 在退出/重登录/换服务后均不写回令牌。
