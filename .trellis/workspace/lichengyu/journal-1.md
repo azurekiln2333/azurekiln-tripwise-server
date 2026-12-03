@@ -41,3 +41,7 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 ### Status
 
 [OK] **Completed**
+
+### 并行开发启动
+
+四个 Pi 新会话均核实 gpt-6.1-sol/max，已派发 C2/C3/C4/C6；各 1 次派发、0 次重试。四个 worktree 的实体目录位于 Temp，指定 ../tripwise-wt 路径用目录联接保持兼容。后续审查顺序 C6/C2→C3→C4→C5。
