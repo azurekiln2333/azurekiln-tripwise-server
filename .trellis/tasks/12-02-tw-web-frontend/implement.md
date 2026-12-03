@@ -4,7 +4,7 @@
 
 - [x] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-web-frontend`；读 AGENTS.md 项目规则、父 prd/design §6 §8、本任务 prd/design、`.trellis/spec/frontend/index.md`、`quality-guidelines.md`
 - [x] 1. `test(web): add vm sandbox for browser scripts`：`test/helpers/web-sandbox.js` + 一个加载 api.js 的冒烟用例
-- [ ] 2. `feat(web): default to same-origin api and stop silent demo fallback`：api.js 连接状态机（design §1）+ 用例 1–4
+- [x] 2. `feat(web): default to same-origin api and stop silent demo fallback`：api.js 连接状态机（design §1）+ 用例 1–4
 - [ ] 3. `feat(web): add auth config and sso return handling`：api.js design §2 §3 + 用例 5–7
 - [ ] 4. `feat(web): render login methods from server config`：app.js 登录页、连接卡片、文案、删除 `openSso`
 - [ ] 5. `feat(web): show admin entry and sso account details`：菜单入口、账号信息、`account_disabled`

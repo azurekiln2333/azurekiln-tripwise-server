@@ -1,7 +1,6 @@
 /* 行程有谱 · 连接层
- * 先探测真实后端 GET /api/health(默认 http://localhost:8787,可用 ?api= 覆盖);
- * 连上就走真实接口(Bearer 令牌、401 自动刷新、退出时吊销),
- * 连不上则切到浏览器内的演示后端 —— 与服务端同一份接口契约、同样的校验文案。
+ * 默认连接同源真实 API（file:// 使用 localhost，可用 ?api= 覆盖）。
+ * 服务不可达时保持离线；只有显式选择演示或本地文件预览才使用演示数据。
  */
 (function () {
   'use strict';
@@ -51,7 +50,9 @@
   };
 
   // ---------- 连接状态 ----------
-  const C = { mode: 'pending', base: DEFAULT_BASE, authMode: null, service: null, checkedAt: null };
+  const C = { mode: 'pending', base: DEFAULT_BASE, authMode: null, service: null, checkedAt: null, sameOrigin: false, explicitBase: false };
+  let authCfg = null;
+  let demoOptIn = false;
   let session = null;
   let refreshing = null;
   const lostHandlers = [];
@@ -60,30 +61,58 @@
     let q = null;
     try { q = new URLSearchParams(location.search).get('api'); } catch (e) { q = null; }
     if (q) return q;
+    if (location.protocol === 'http:' || location.protocol === 'https:') return location.origin;
     return store.get('tw.base') || DEFAULT_BASE;
   }
   const normBase = (b) => String(b || '').trim().replace(/\/+$/, '');
-  const sessionKey = () => 'tw.session.' + (C.mode === 'remote' ? 'remote@' + C.base : 'demo');
+  const sessionKey = () => 'tw.session.' + (C.mode === 'demo' ? 'demo' : 'remote@' + C.base);
+  function wantsDemo() {
+    let saved = false;
+    try { saved = window.sessionStorage.getItem('tw.demo.optin') === '1'; } catch (e) { /* 内存选择仍有效 */ }
+    return demoOptIn || saved || new URLSearchParams(location.search).get('demo') === '1';
+  }
 
   async function connect(base) {
     const target = normBase(base || initialBase()) || DEFAULT_BASE;
-    C.mode = 'pending';
-    C.base = target;
-    try {
+    const explicit = Boolean(base || new URLSearchParams(location.search).get('api'));
+    Object.assign(C, { mode: 'pending', base: target, authMode: null, service: null,
+      sameOrigin: target === location.origin, explicitBase: explicit });
+    authCfg = null;
+    session = null;
+    if (explicit) store.set('tw.base', target);
+    let timer;
+    if (wantsDemo()) {
+      Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
+    } else try {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = setTimeout(() => ctrl && ctrl.abort(), 1800);
+      timer = setTimeout(() => ctrl && ctrl.abort(), 4000);
       const res = await fetch(target + '/api/health', { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' });
-      clearTimeout(timer);
       const data = await res.json();
       if (!res.ok || !data || data.status !== 'ok') throw new Error('unhealthy');
       Object.assign(C, { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null });
-      store.set('tw.base', target);
     } catch (e) {
-      Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
-    }
+      if (location.protocol === 'file:') Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
+      else C.mode = 'offline';
+    } finally { clearTimeout(timer); }
     C.checkedAt = Date.now();
-    session = store.get(sessionKey());
+    if (C.mode === 'remote' || C.mode === 'demo') session = store.get(sessionKey());
     return conn();
+  }
+
+  async function useDemo() {
+    demoOptIn = true;
+    try { window.sessionStorage.setItem('tw.demo.optin', '1'); } catch (e) { /* 内存选择仍有效 */ }
+    return connect(C.explicitBase ? C.base : undefined);
+  }
+  async function leaveDemo() {
+    demoOptIn = false;
+    try { window.sessionStorage.removeItem('tw.demo.optin'); } catch (e) { /* ignore */ }
+    const q = new URLSearchParams(location.search);
+    if (q.has('demo')) {
+      q.delete('demo');
+      history.replaceState(null, '', location.pathname + (q.size ? '?' + q.toString() : '') + location.hash);
+    }
+    return connect(C.explicitBase ? C.base : undefined);
   }
 
   const conn = () => ({ ...C });
@@ -107,6 +136,7 @@
   // ---------- 传输 ----------
   async function raw(method, path, body, token) {
     if (C.mode === 'demo') return demoHandle(method, path, body, token);
+    if (C.mode !== 'remote') throw new ApiError(0, 'offline', '连不上服务，请稍后重试');
     const headers = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -119,7 +149,7 @@
         cache: 'no-store',
       });
     } catch (e) {
-      throw new ApiError(0, 'network', '连不上服务,请确认后端正在运行');
+      throw new ApiError(0, 'network', '连不上服务，请稍后重试');
     }
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
@@ -1144,6 +1174,8 @@
   window.TW = {
     connect,
     conn,
+    useDemo,
+    leaveDemo,
     session: getSession,
     onAuthLost(fn) { lostHandlers.push(fn); },
     login,
