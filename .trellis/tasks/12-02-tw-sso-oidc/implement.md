@@ -45,6 +45,22 @@
 - PR #5（`feat(sso): add zero-dependency oidc foundation`，DRAFT）CI 全绿：run `47200685217`、`47200695575` 均 `success`，对应 `1c915c4`。
 - `origin/main` 当前不含 C2（PR #2 仍 OPEN）。**未擅自合并其他 feature 分支**，step 5/6（users/routes/server 注册）与管理端 step 9/10/11 继续阻塞，等待主 agent 的 C2 合并 SHA 通知。
 
+## 会话接续（2026-12-04，审查缺陷修复）
+
+- 新 session 核对 cwd、分支 `feat/tw-sso-oidc`，`task.py start` 恢复 pointer（`TRELLIS_CONTEXT_ID` 持久化）。
+- 复核依赖：`origin/main=e21950b` 仍无 C2（PR #2 OPEN）；`src/sso-config.js` 已经是 `1c915c4` 提交内容，非未提交草稿，无待推送提交。按最新指令**不**抢做依赖 C2 的 config/settings/routes，不伪造 C2 接口。
+- 修复核心审查缺陷 `91a51f1 fix(oidc): reject non-object id token payloads as invalid`：`decodeSegment` 解码后拒绝 `null`/数组/标量；先前签名合法但载荷为 `JSON null` 时在 `claims.iss` 处抛 `TypeError`，回调会误判 `internal_error`。补真实签名回归（null/数组/字符串/数字/布尔 5 例，先断言签名有效再断言 `OidcError.reason === 'invalid_id_token'`）。
+- 验证：`npm test` → 39/39 node tests + smoke 120/120；分支 CI run `47208140227` 对 `91a51f1` 为 `success`。
+- 本轮新增未提交文件 `src/sso-users.js`（父 design §7 用户映射：按 `(ssoIssuer,ssoSubject)` 匹配、不按 email 关联本地账号、`email_verified === true` 才认管理员/域名），**未提交**，待 C2 合并后与路由一并接入验证。
+
+## 会话接续（2026-12-04，C3 轮换接续）
+
+- 上会话 `UND_ERR_SOCKET` 断流，按父 implement §3 轮换到本会话；cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、模型 `newapi/deepseek-v4.1-flash` / thinking `max`，独占本 worktree，不回滚他人修改。
+- `git log main..HEAD` 仍是 d57c161/5162179/55d778b/1c915c4/92f24a8/4cbcbed/934a74e/91a51f1 八个提交，HEAD=`91a51f1`；工作树仅 `implement.md`、`journal-1.md` 修改与未跟踪 `src/sso-users.js`，无丢失内容。
+- 依赖仍未满足：`origin/main=e21950b` 无 C2；PR #2（C2）OPEN，PR #5（C3）OPEN/DRAFT、`headRefOid=91a51f1`、check `test` success（run 47208140227）。本地 `git merge-tree HEAD origin/main` 无冲突，但本分支（settings.sso 播种）与 C2（全新 settings 存储）仍需人工合并验证。
+- 基线复跑：`TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204`，`node --test` 39/39、smoke 120/120 通过。
+- 本轮交付不含 C2 猜测接口：把未提交的 `src/sso-users.js` 补测试后提交（父 design §7 契约，纯映射逻辑，可独立验证）。
+
 ## 验证命令
 
 ```bash

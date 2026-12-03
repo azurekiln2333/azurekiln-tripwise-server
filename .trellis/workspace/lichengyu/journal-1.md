@@ -66,3 +66,20 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 ### Status
 
 [WAIT] Phase 1 core complete; blocked on C2 merge for phase 2.
+
+## 2026-12-04 — core review fix (session 01a23dc9)
+
+- Context: branch `feat/tw-sso-oidc`, clean tree, no unpushed commits; `origin/main` still without C2 (PR #2 OPEN).
+- Fixed review finding: `verifyIdToken` threw `TypeError` (surfaced as `internal_error` in callback) when a correctly signed ID token carried a non-object payload. `decodeSegment` now rejects `null`/array/scalar as `OidcError('invalid_id_token')`; added regression covering null, array, string, number, boolean with real RS256 signatures.
+- Commit `91a51f1 fix(oidc): reject non-object id token payloads as invalid`, pushed; CI run `47208140227` success.
+- `npm test`: 39/39 node tests, smoke 120/120.
+- `src/sso-users.js` written but intentionally left uncommitted until C2 merges, so routes and its integration tests land with real C2 interfaces.
+- Remaining: phase 2 waits for the main agent's C2 merge SHA notification.
+
+## 2026-12-04 — rotation resume (session 01a23613)
+
+- Previous session died with `UND_ERR_SOCKET`; resumed in worktree `tw-sso-oidc` / branch `feat/tw-sso-oidc` on `newapi/deepseek-v4.1-flash` thinking `max`.
+- Verified inherited state: HEAD `91a51f1`, eight commits ahead of `main`, tree only carries `implement.md`, `journal-1.md` edits plus untracked `src/sso-users.js` — nothing lost.
+- Dependency still unmet: `origin/main=e21950b` has no C2; PR #2 open, PR #5 open/draft with `test` check success on `91a51f1`. `git merge-tree` against main is clean but the settings contract still needs the real C2 storage to land.
+- Baseline re-run (`TEST_TMP_DIR=...-20261204`): `node --test` 39/39, smoke 120/120.
+- Next: commit the S3 user mapping with its own tests (pure parent-design §7 contract, independent of C2), push, then keep the settings/routes work blocked.
