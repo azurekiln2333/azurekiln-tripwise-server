@@ -201,21 +201,61 @@ for (const invalidation of ['logout', 'new login', 'service switch']) {
   });
 }
 
-test('a 401 that lands after the shared refresh retries once with the new token', async () => {
+test('a 401 that lands after the shared refresh retries once with the rotated token', async () => {
   const rotated = { ...tokens, access_token: 'rotated-access', refresh_token: 'rotated-refresh' };
   let releaseLate;
   let lateStarted;
   const lateObserved = new Promise((resolve) => { lateStarted = resolve; });
   const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+    const auth = (options.headers || {}).Authorization;
     if (url.endsWith('/health')) return healthy();
     if (url.endsWith('/login')) return response(200, tokens);
     if (url.endsWith('/refresh')) return response(200, rotated);
-    if (url.endsWith('/me')) {
-      const auth = (options.headers || {}).Authorization;
-      return auth === 'Bearer rotated-access'
-        ? response(200, { user })
-        : response(401, { error: 'invalid_token' });
+    if (url.endsWith('/me')) return auth === 'Bearer rotated-access' ? response(200, { user }) : response(401, { error: 'invalid_token' });
+    if (url.endsWith('/trips/slow')) {
+      if (auth === 'Bearer rotated-access') return response(200, { trips: [{ id: 't-1' }] });
+      lateStarted();
+      return new Promise((resolve) => { releaseLate = resolve; });
     }
+    throw new Error(`Unexpected request: ${url} ${options.method || 'GET'}`);
+  } });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  const lost = [];
+  api.TW.onAuthLost((e) => lost.push(e.code));
+  // A 与 B 同时带旧令牌发出，同一身份共享一次 refresh
+  const a = api.TW.get('/api/me');
+  const b = api.TW.get('/api/trips/slow');
+  await lateObserved;
+  assert.equal((await a).user.id, user.id);
+  assert.equal(api.TW.session().access_token, 'rotated-access');
+  // B 的 401 在刷新完成后才到达：用当前令牌重试一次，不得判为过期或会话变更
+  releaseLate(response(401, { error: 'invalid_token' }));
+  assert.deepEqual(await b, { trips: [{ id: 't-1' }] });
+  const refreshCalls = api.requests.filter((r) => r.url.endsWith('/api/auth/refresh'));
+  const slowCalls = api.requests.filter((r) => r.url.endsWith('/api/trips/slow'));
+  assert.equal(refreshCalls.length, 1);
+  assert.equal(slowCalls.length, 2);
+  assert.equal(slowCalls.at(-1).headers.Authorization, 'Bearer rotated-access');
+  assert.deepEqual(lost, []);
+  assert.equal(api.TW.session().access_token, 'rotated-access');
+  assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).access_token, 'rotated-access');
+});
+
+test('a retried request still fails as a session change when the identity moved on', async () => {
+  const rotated = { ...tokens, access_token: 'rotated-access', refresh_token: 'rotated-refresh' };
+  const other = { id: 'u-2', account: 'other@example.com', nickname: '另一位', source: 'local' };
+  const otherTokens = { access_token: 'other-access', refresh_token: 'other-refresh', expires_in: 120, user: other };
+  let releaseLate;
+  let lateStarted;
+  const lateObserved = new Promise((resolve) => { lateStarted = resolve; });
+  let logins = 0;
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+    const auth = (options.headers || {}).Authorization;
+    if (url.endsWith('/health')) return healthy();
+    if (url.endsWith('/login')) return response(200, logins++ === 0 ? tokens : otherTokens);
+    if (url.endsWith('/refresh')) return response(200, rotated);
+    if (url.endsWith('/me')) return auth === 'Bearer rotated-access' ? response(200, { user }) : response(401, { error: 'invalid_token' });
     if (url.endsWith('/trips/slow')) {
       lateStarted();
       return new Promise((resolve) => { releaseLate = resolve; });
@@ -224,19 +264,21 @@ test('a 401 that lands after the shared refresh retries once with the new token'
   } });
   await api.TW.connect();
   await api.TW.login('user@example.com', 'testing');
-  // A 与 B 同时带旧令牌发出，同一身份共享一次 refresh
+  const lost = [];
+  api.TW.onAuthLost((e) => lost.push(e.code));
   const a = api.TW.get('/api/me');
-  const b = api.TW.get('/trips/slow');
+  const b = api.TW.get('/api/trips/slow');
   await lateObserved;
   assert.equal((await a).user.id, user.id);
-  assert.equal(api.TW.session().access_token, 'rotated-access');
-  // B 的 401 在刷新完成后才到达：不得报 session_changed
+  // 令牌轮换后重新登录了另一个账号：旧请求的 401 不得用新账号令牌重放
+  await api.TW.login('other@example.com', 'testing');
+  assert.equal(api.TW.session().user.id, other.id);
   releaseLate(response(401, { error: 'invalid_token' }));
-  await assert.rejects(b, (e) => e.code !== 'session_changed');
-  const refreshCalls = api.requests.filter((r) => r.url.endsWith('/api/auth/refresh')).length;
-  const meCalls = api.requests.filter((r) => r.url.endsWith('/api/me'));
-  assert.equal(refreshCalls, 1);
-  assert.equal(meCalls.at(-1).headers.Authorization, 'Bearer rotated-access');
+  await assert.rejects(b, { code: 'session_changed', status: 0 });
+  assert.equal(api.requests.filter((r) => r.url.endsWith('/api/trips/slow')).length, 1);
+  assert.deepEqual(lost, []);
+  assert.equal(api.TW.session().user.id, other.id);
+  assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).access_token, 'other-access');
 });
 
 test('a body delayed past the token rotation is not reported as a session change', async () => {
