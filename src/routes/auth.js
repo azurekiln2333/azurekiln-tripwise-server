@@ -79,20 +79,30 @@ function login(ctx) {
 
   if (oauth2.gatewayEnabled()) {
     return (async () => {
+      // 上游换票等待期间可能发生删除/重置：等待前快照身份与会话版本，返回后必须仍是同一用户、同一版本。
+      const snapshot = existing ? { id: existing.id, version: existing.tokensValidAfter || null } : null;
       try {
         const tokens = await oauth2.gatewayPasswordGrant(accountKey, password);
         // 网关登录成功:补齐本地档案(昵称缺省用账号),再原样返回令牌。
-        let user = db.findUserByAccount(accountKey);
+        let user = snapshot ? db.findUserById(snapshot.id) : null;
+        if (snapshot && !user) return accountDisabled(ctx);
         if (!user) {
+          user = db.findUserByAccount(accountKey);
+          if (user) return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
           user = db.createUser({ account: accountKey, nickname: accountKey, source: 'gateway' });
         }
         if (user.disabled) return accountDisabled(ctx);
+        if (snapshot && (user.tokensValidAfter || null) !== snapshot.version) {
+          // 等待期间被重置/停用：不得把本次上游令牌登记成新版本。
+          return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
+        }
         auth.recordLogin(user);
         // 登记网关会话（只存哈希），以便重置/停用后旧 refresh 不能绕过本地吊销。
+        const version = user.tokensValidAfter || null;
         const expiresAt = typeof tokens.expires_in === 'number' ? Date.now() + tokens.expires_in * 1000 : null;
-        if (tokens.access_token) auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: user.id, expiresAt });
-        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: user.id });
-        ctx.json(200, { ...tokens, user: auth.publicUser(user) });
+        if (tokens.access_token) auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: user.id, version, expiresAt });
+        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: user.id, version });
+        ctx.json(200, { ...tokens, user: auth.publicUser(db.findUserById(user.id) || user) });
       } catch (err) {
         ctx.json(err.status || 502, {
           error: err.code || 'invalid_grant',
@@ -176,32 +186,50 @@ function refresh(ctx) {
   }
   if (!payload && oauth2.gatewayEnabled()) {
     return (async () => {
+      const invalidGrant = (message = 'refresh_token 已失效') =>
+        ctx.json(401, { error: 'invalid_grant', error_description: message });
       try {
+        // 先由本地登记确定这个 refresh 属于谁：已删除/停用/版本不符则直接拒绝，不等上游。
+        const registered = auth.registeredSessionUser(refreshToken);
+        let expected = registered ? registered.user : null;
+        // 已登记但用户已不存在：迁移/删除后不得靠上游身份复活。
+        if (registered && !expected) return invalidGrant('用户不存在');
+        if (expected && expected.disabled) return accountDisabled(ctx);
+        if (expected && !auth.gatewayRefreshAllowed(refreshToken, expected)) return invalidGrant();
+        let expectedId = expected ? expected.id : null;
+        let expectedVersion = expected ? (expected.tokensValidAfter || null) : null;
+
         const tokens = await oauth2.gatewayRefreshGrant(refreshToken);
-        const identity = await oauth2.introspect(tokens.access_token);
-        const user = identity && auth.gatewayUser(identity);
-        if (user && user.disabled) return accountDisabled(ctx);
-        if (user && !auth.tokenIsCurrent(identity, user, false)) {
-          return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
+        const identity = tokens && tokens.access_token ? await oauth2.introspect(tokens.access_token) : null;
+        // 任何路径都必须拿到有效自省结果，否则不发令牌（不能把上游失败/空结果当成成功）。
+        if (!identity) return invalidGrant();
+        const identityUser = auth.gatewayUser(identity);
+        if (!identityUser) return invalidGrant('用户不存在');
+        if (!expected) {
+          // 未登记的旧 refresh：只在此处回退到自省映射，并把快照补全后走同一复核。
+          expected = identityUser;
+        } else if (identityUser.id !== expected.id) {
+          // 自省到另一个用户：不得把他人 access 登记给原用户。
+          return invalidGrant();
         }
-        // 校验原 refresh 的登记版本；未登记且用户已有重置版本时必须拒绝（不得拿新 access 的 iat 代替）。
-        if (user && !auth.gatewayRefreshAllowed(refreshToken, user)) {
-          return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
+        if (!expectedId) {
+          expectedId = identityUser.id;
+          expectedVersion = identityUser.tokensValidAfter || null;
         }
-        // 上游等待期间用户可能被停用/重置/删除：发回前再次核验。
-        if (user) {
-          const fresh = db.findUserById(user.id);
-          if (!fresh) return ctx.json(401, { error: 'invalid_grant', error_description: '用户不存在' });
-          if (fresh.disabled) return accountDisabled(ctx);
-          if (!auth.gatewayRefreshAllowed(refreshToken, fresh)) {
-            return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
-          }
-          // 轮转：旧 refresh 登记失效，登记新令牌。
-          db.revokeGatewaySession(refreshToken);
-          const expiresAt = typeof tokens.expires_in === 'number' ? Date.now() + tokens.expires_in * 1000 : null;
-          if (tokens.access_token) auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: fresh.id, expiresAt });
-          if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: fresh.id });
-        }
+
+        // 上游等待期间用户可能被停用/重置/删除：发回前按同一 id 重新核验。
+        const fresh = db.findUserById(expectedId);
+        if (!fresh) return invalidGrant('用户不存在');
+        if (fresh.disabled) return accountDisabled(ctx);
+        if ((fresh.tokensValidAfter || null) !== expectedVersion) return invalidGrant();
+        if (!auth.gatewayRefreshAllowed(refreshToken, fresh)) return invalidGrant();
+        if (!tokens || !tokens.access_token) return invalidGrant();
+
+        // 轮转：旧 refresh 登记失效，按当前版本登记新令牌。
+        db.revokeGatewaySession(refreshToken);
+        const expiresAt = typeof tokens.expires_in === 'number' ? Date.now() + tokens.expires_in * 1000 : null;
+        auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: fresh.id, version: expectedVersion, expiresAt });
+        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: fresh.id, version: expectedVersion });
         ctx.json(200, tokens);
       } catch (err) {
         ctx.json(err.status || 502, { error: err.code || 'invalid_grant', error_description: err.message });
@@ -262,8 +290,7 @@ function introspectRoute(ctx) {
     if (!payload && oauth2.gatewayEnabled()) {
       const identity = await oauth2.introspect(token);
       const user = identity && auth.gatewayUser(identity);
-      return ctx.json(200, identity && !(user && (user.disabled || !auth.tokenIsCurrent(identity, user, false) ||
-        !auth.gatewayAccessAllowed(token, identity, user)))
+      return ctx.json(200, identity && !(user && (user.disabled || !auth.gatewayAccessAllowed(token, identity, user)))
         ? identity : { active: false });
     }
     const user = payload && db.findUserById(payload.sub);

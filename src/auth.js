@@ -65,7 +65,8 @@ async function authenticate(request) {
     const payload = await oauth2.introspect(token);
     if (!payload) return null;
     const user = gatewayUser(payload);
-    if (user && (user.disabled || !tokenIsCurrent(payload, user, false))) return null;
+    if (user && user.disabled) return null;
+    // 网关侧 iat 不可靠（可能缺省或来自另一签发方）：登记会话的版本是权威，不再用 iat 二次判定。
     if (user && !gatewayAccessAllowed(token, payload, user)) return null;
     return {
       sub: payload.sub,
@@ -100,32 +101,70 @@ function tokenIsCurrent(payload, user, local = true) {
 function invalidateSessions(user) {
   user.tokensValidAfter = new Date(Math.max(Date.now(), (Date.parse(user.tokensValidAfter) || 0) + 1)).toISOString();
   db.saveUser(user);
+  // 重置/停用立即作废该用户已登记的网关会话，不等下一次请求比较版本。
+  db.revokeGatewaySessionsForUser(user.id);
+}
+
+/**
+ * 会话是否未过期。expiresAt 既可能是毫秒时间戳（本服务登记），也可能是 ISO 字符串（人工/迁移写入）。
+ * 空值视为未设置到期，不在此处拦截。
+ */
+function sessionExpired(entry) {
+  if (entry.expiresAt === null || entry.expiresAt === undefined || entry.expiresAt === '') return false;
+  const expiresAt = typeof entry.expiresAt === 'number' ? entry.expiresAt : Date.parse(entry.expiresAt);
+  if (!Number.isFinite(expiresAt)) return false;
+  return expiresAt <= Date.now();
 }
 
 /**
  * 网关 access 是否可用（父 design §13 C2）。
- * 用户存在重置/停用版本时，只接受与该版本匹配的登记会话，避免上游在服务外换出的旧 refresh 拿到新 iat 绕过本地吊销。
- * 尚无版本的旧用户继续放行（兼容），并在后续 refresh 中登记。
+ * 先看登记：已登记的 access 必须为同用户、status=active、未过期且版本与用户当前 tokensValidAfter 匹配，且不得已被作为 refresh 使用。
+ * 只有真正未登记的旧令牌（迁移前签发、用户尚无重置版本）才兼容放行；用户一旦有重置版本，未登记一律拒绝。
  */
 function gatewayAccessAllowed(token, payload, user) {
-  if (!user.tokensValidAfter) return true;
   const entry = db.findGatewaySession(token);
-  return !!entry && entry.status === 'active' && entry.version === user.tokensValidAfter;
+  const version = user.tokensValidAfter || null;
+  if (entry) {
+    if (entry.tokenType !== 'access') return false;
+    if (entry.userId !== user.id) return false;
+    if (entry.status !== 'active') return false;
+    if (sessionExpired(entry)) return false;
+    return entry.version === version;
+  }
+  return !version;
 }
 
 /**
- * 网关 refresh 是否可用。未登记且用户已有重置版本时必须拒绝；否则允许并在刷新后由调用方登记新会话。
+ * 网关 refresh 是否可用。已登记的 refresh 必须为同用户、active、未过期且版本匹配；登出/轮转后即拒。
+ * 未登记的旧 refresh 只在用户尚无重置版本时兼容放行，随后由调用方登记。
  */
 function gatewayRefreshAllowed(token, user) {
   const entry = db.findGatewaySession(token);
-  if (!entry) return !user.tokensValidAfter;
-  if (entry.status !== 'active') return false;
-  return !user.tokensValidAfter || entry.version === user.tokensValidAfter;
+  const version = user.tokensValidAfter || null;
+  if (entry) {
+    if (entry.tokenType !== 'refresh') return false;
+    if (entry.userId !== user.id) return false;
+    if (entry.status !== 'active') return false;
+    if (sessionExpired(entry)) return false;
+    return entry.version === version;
+  }
+  return !version;
 }
 
-/** 登记网关 access/refresh 会话（db 层包 SHA-256，不存明文）。 */
-function registerGatewaySession({ token, tokenType, userId, expiresAt = null }) {
-  return db.recordGatewaySession({ token, tokenType, userId, version: db.findUserById(userId)?.tokensValidAfter || null, expiresAt });
+/**
+ * 用已登记的 refresh 确定其所属用户（不依赖上游自省结果），供 refresh 在任何 await 之前拒绝已删除/停用用户。
+ * 未登记的旧令牌返回 null，由调用方回退到自省映射。
+ */
+function registeredSessionUser(token, tokenType = 'refresh') {
+  const entry = db.findGatewaySession(token);
+  if (!entry || entry.tokenType !== tokenType || entry.userId === undefined || entry.userId === null) return null;
+  return { entry, user: db.findUserById(entry.userId) };
+}
+
+/** 登记网关 access/refresh 会话（db 层包 SHA-256，不存明文）。version 由调用方在换票后按当前用户状态给出。 */
+function registerGatewaySession({ token, tokenType, userId, version = null, expiresAt = null }) {
+  if (!token || !userId) return null;
+  return db.recordGatewaySession({ token, tokenType, userId, version: version || null, expiresAt });
 }
 
 function recordLogin(user) {
@@ -161,5 +200,5 @@ function requireAdmin(handler) {
 module.exports = {
   issueLocalTokens, publicUser, authenticate, requireAuth, requireAdmin, isAdmin,
   tokenIsCurrent, invalidateSessions, recordLogin, gatewayUser,
-  gatewayAccessAllowed, gatewayRefreshAllowed, registerGatewaySession,
+  gatewayAccessAllowed, gatewayRefreshAllowed, registerGatewaySession, registeredSessionUser,
 };

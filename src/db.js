@@ -177,6 +177,8 @@ function deleteUser(id) {
   data.users = data.users.filter((user) => user.id !== id);
   data.trips = data.trips.filter((trip) => !ids.includes(trip.userId));
   for (const key of ids) delete data.favorites[key];
+  // 删除的用户不得再拥有可用的网关会话登记（含迁移前未登记的旧 identity 复活路径）。
+  data.gatewaySessions = data.gatewaySessions.filter((entry) => !ids.includes(entry.userId));
   scheduleSave();
   return data.users.length < before;
 }
@@ -324,6 +326,21 @@ function recordGatewaySession({ token, tokenType, userId, version, expiresAt = n
   return entry;
 }
 
+/** 让某个用户的所有登记会话失效（重置密码、停用、删除）。 */
+function revokeGatewaySessionsForUser(userId) {
+  if (!userId) return 0;
+  const db = load();
+  let count = 0;
+  for (const entry of db.gatewaySessions) {
+    if (entry.userId === userId && entry.status === 'active') {
+      entry.status = 'revoked';
+      count += 1;
+    }
+  }
+  if (count) scheduleSave();
+  return count;
+}
+
 function findGatewaySession(token) {
   if (!token) return null;
   const digest = hashToken(token);
@@ -374,4 +391,5 @@ module.exports = {
   recordGatewaySession,
   findGatewaySession,
   revokeGatewaySession,
+  revokeGatewaySessionsForUser,
 };
