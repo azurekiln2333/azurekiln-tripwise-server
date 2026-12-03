@@ -19,8 +19,10 @@
 
 - [x] 会话轮换：记录前一会话 `UND_ERR_SOCKET`；核对 cwd、分支、干净状态与未推送提交；复核 task journal；模型 `newapi/gpt-6.1-sol max`。
 - [x] 按父契约合入 `origin/main` 的 `b36caf0`，取得 `WEB_API_ORIGINS` 与 session-generation 修复要求；不改 C5 管理端文件。
-- [ ] P1：延迟 refresh 响应按 session / connection generation 隔离；回归覆盖 logout、新登录与切换服务。
-- [ ] P2：严格解析 `WEB_API_ORIGINS` 并安全生成 CSP `connect-src`；默认 self，不从 query 构造 CSP；增加配置/静态测试与 Edge 跨源成功/阻断验证。
+- [x] P1：延迟 refresh 响应按 session / connection generation 隔离；退出、新登录、切换服务三条路径回归覆盖（16/16，提交 1291797）。
+- [x] P1 复审回归修复（64e8a1f）：refresh 成功不再递增身份代数，新增 `sameIdentity`（存储键 scope + 用户 id）与登录代数 `authGeneration`；同身份并发共享一次 refresh，迟到 401 用当前令牌重试一次，迟到正常响应正常返回；退出/换用户/换服务仍隔离。新增 2 条并发回归（旧代码复现为 `session_changed`）。
+- [x] P2：严格解析 `WEB_API_ORIGINS` 并安全生成 CSP `connect-src`；默认 self，不从 query 构造 CSP；`test/static.test.js` + `test/web-api-origins.test.js` 覆盖（提交 1bd16cf）。
+- [x] 真实浏览器验收（Edge/Playwright）：默认 CSP 阻断未信任跨源，显式 `WEB_API_ORIGINS` 跨源登录成功，`?demo=1` 显式演示；390/1280 浅深色 88/88 通过，证据在 `research/c4-*`。
 - [ ] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
 
 ## 验证命令
