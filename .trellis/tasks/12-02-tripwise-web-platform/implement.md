@@ -120,3 +120,5 @@
 - 用户最新明确指令覆盖上述模型默认值：四个 Pi 全部使用 `newapi/deepseek-v4.1-flash max`。已逐个 `/new`、切模型及 thinking，核对四个面板页脚，重派原任务并保留工作树。主 agent 仍为 `gpt-6-astra xhigh`。
 - 用户明确要求仓库公开：已执行 `gh repo edit --visibility public --accept-visibility-change-consequences`，`gh repo view` 核实 `visibility=PUBLIC`、`isPrivate=false`。C6 须改仓库可见性断言，GHCR 包本次未公开。
 - 新的范围规则已加入四份派发：只完成既定交付与验收修复，保留既有功能；任务范围外的连带改动先交用户决定。
+- 用户在列明网关认证/DB及CSP跨层影响后回复 `continue`，两项验收修复继续。C2网关会话版本与SSO管理员保护协议已补入父design；C4刷新修复1291797的CI47162559451/47162548036成功。
+- 最新主面板核实 `gpt-6-astra ultra`，符合要求。发现Pi `/new`会恢复默认sol，轮换脚本已改成每次显式切deepseek/max并核验。2026-12-04四会话再次因连接超时/UND_ERR_SOCKET轮换，保留全部在制文件。
