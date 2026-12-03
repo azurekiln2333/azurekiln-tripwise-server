@@ -201,6 +201,76 @@ for (const invalidation of ['logout', 'new login', 'service switch']) {
   });
 }
 
+test('a 401 that lands after the shared refresh retries once with the new token', async () => {
+  const rotated = { ...tokens, access_token: 'rotated-access', refresh_token: 'rotated-refresh' };
+  let releaseLate;
+  let lateStarted;
+  const lateObserved = new Promise((resolve) => { lateStarted = resolve; });
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+    if (url.endsWith('/health')) return healthy();
+    if (url.endsWith('/login')) return response(200, tokens);
+    if (url.endsWith('/refresh')) return response(200, rotated);
+    if (url.endsWith('/me')) {
+      const auth = (options.headers || {}).Authorization;
+      return auth === 'Bearer rotated-access'
+        ? response(200, { user })
+        : response(401, { error: 'invalid_token' });
+    }
+    if (url.endsWith('/trips/slow')) {
+      lateStarted();
+      return new Promise((resolve) => { releaseLate = resolve; });
+    }
+    throw new Error(`Unexpected request: ${url} ${options.method || 'GET'}`);
+  } });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  // A 与 B 同时带旧令牌发出，同一身份共享一次 refresh
+  const a = api.TW.get('/api/me');
+  const b = api.TW.get('/trips/slow');
+  await lateObserved;
+  assert.equal((await a).user.id, user.id);
+  assert.equal(api.TW.session().access_token, 'rotated-access');
+  // B 的 401 在刷新完成后才到达：不得报 session_changed
+  releaseLate(response(401, { error: 'invalid_token' }));
+  await assert.rejects(b, (e) => e.code !== 'session_changed');
+  const refreshCalls = api.requests.filter((r) => r.url.endsWith('/api/auth/refresh')).length;
+  const meCalls = api.requests.filter((r) => r.url.endsWith('/api/me'));
+  assert.equal(refreshCalls, 1);
+  assert.equal(meCalls.at(-1).headers.Authorization, 'Bearer rotated-access');
+});
+
+test('a body delayed past the token rotation is not reported as a session change', async () => {
+  const rotated = { ...tokens, access_token: 'rotated-access', refresh_token: 'rotated-refresh' };
+  let releaseSlow;
+  let slowStarted;
+  const slowObserved = new Promise((resolve) => { slowStarted = resolve; });
+  const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+    if (url.endsWith('/health')) return healthy();
+    if (url.endsWith('/login')) return response(200, tokens);
+    if (url.endsWith('/refresh')) return response(200, rotated);
+    if (url.endsWith('/me')) {
+      const auth = (options.headers || {}).Authorization;
+      return auth === 'Bearer rotated-access'
+        ? response(200, { user })
+        : response(401, { error: 'invalid_token' });
+    }
+    if (url.endsWith('/trips/slow')) {
+      slowStarted();
+      return new Promise((resolve) => { releaseSlow = resolve; });
+    }
+    throw new Error(`Unexpected request: ${url} ${options.method || 'GET'}`);
+  } });
+  await api.TW.connect();
+  await api.TW.login('user@example.com', 'testing');
+  const slow = api.TW.get('/trips/slow');
+  await slowObserved;
+  assert.equal((await api.TW.get('/api/me')).user.id, user.id);
+  assert.equal(api.TW.session().access_token, 'rotated-access');
+  releaseSlow(response(200, { trips: [] }));
+  assert.deepEqual(await slow, { trips: [] });
+  assert.equal(api.requests.filter((r) => r.url.endsWith('/api/auth/refresh')).length, 1);
+});
+
 test('a disabled refresh preserves account_disabled instead of masking it as expiry', async () => {
   const api = loadApi({ fetchImpl: (url) => url.endsWith('/health') ? healthy()
     : url.endsWith('/login') ? response(200, tokens)
