@@ -21,6 +21,13 @@
 - 主要提交：113a40a、983f57a、2a2b746、2cd4394、577f35c、cff30d0。分支 CI 46797176548 success。
 
 
+## 2026-12-04 — C4 审查修复会话轮换
+
+- 接续前一会话 `UND_ERR_SOCKET`；确认当前 cwd 是独占 worktree `E:/MyNewProjects/ServerProjects/tripwise-wt/tw-web-frontend`，分支 `feat/tw-web-frontend`，起始工作区干净且与 origin feature 同步。模型已核对为 `newapi/gpt-6.1-sol`，thinking max。
+- 执行 task start；复读 C4 task、父任务契约、AGENTS、web 前端 spec 与静态托管 spec。合并 `origin/main` 上父契约提交 `b36caf0`，冲突无，仍未改 C5 管理端。
+- 接续范围：P1 防 refresh 竞态恢复/覆盖会话；P2 `WEB_API_ORIGINS` 安全校验并用于 HTML CSP；测试覆盖实际延迟 refresh 与 Edge 跨源策略；更新 web 文档、验收和检查单。
+- 初始 commit 清单 `main..HEAD` 全部已在远端，无未推送；待按可验证小步运行测试、提交并推送。
+
 ## Session 1: Complete C1 and prepare parallel delivery
 <!-- trellis-session: v=2 fp=71ab5e0a0a28b819 -->
 

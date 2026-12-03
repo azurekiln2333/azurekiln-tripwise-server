@@ -153,6 +153,54 @@ test('account_disabled clears sessions and notifies auth loss with the exact rea
   assert.equal(api.TW.session(), null);
 });
 
+for (const invalidation of ['logout', 'new login', 'service switch']) {
+  test(`a delayed refresh cannot restore or overwrite the session after ${invalidation}`, async () => {
+    let releaseRefresh;
+    let refreshStarted;
+    const refreshObserved = new Promise((resolve) => { refreshStarted = resolve; });
+    const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: async (url, options = {}) => {
+      if (url.endsWith('/health')) return healthy();
+      if (url.endsWith('/login')) return response(200, tokens);
+      if (url.endsWith('/refresh')) {
+        refreshStarted();
+        return new Promise((resolve) => { releaseRefresh = resolve; });
+      }
+      if (url.endsWith('/me')) return response(401, { error: 'invalid_token' });
+      if (url.endsWith('/logout')) return response(200, { ok: true });
+      if (url.startsWith('https://other.example.com/api/health')) return healthy();
+      throw new Error(`Unexpected request: ${url} ${options.method || 'GET'}`);
+    } });
+    await api.TW.connect();
+    await api.TW.login('user@example.com', 'testing');
+    const pendingRequest = api.TW.get('/api/me');
+    await refreshObserved;
+
+    if (invalidation === 'logout') {
+      await api.TW.logout();
+    } else if (invalidation === 'new login') {
+      await api.TW.login('user@example.com', 'new-password');
+    } else {
+      await api.TW.connect('https://other.example.com');
+    }
+    const current = api.TW.session();
+    releaseRefresh(response(200, { ...tokens, access_token: 'stale-refresh-access', refresh_token: 'stale-refresh-token' }));
+    await assert.rejects(pendingRequest, { code: 'session_changed', status: 0 });
+
+    if (invalidation === 'logout') {
+      assert.equal(api.TW.session(), null);
+      assert.equal(api.localStorage.getItem('tw.session.remote@https://trip.example.com'), null);
+    } else if (invalidation === 'new login') {
+      assert.equal(api.TW.session().access_token, current.access_token);
+      assert.equal(api.TW.session().access_token, tokens.access_token);
+      assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).refresh_token, tokens.refresh_token);
+    } else {
+      assert.equal(api.TW.conn().base, 'https://other.example.com');
+      assert.equal(api.TW.session(), null);
+      assert.equal(JSON.parse(api.localStorage.getItem('tw.session.remote@https://trip.example.com')).access_token, tokens.access_token);
+    }
+  });
+}
+
 test('a disabled refresh preserves account_disabled instead of masking it as expiry', async () => {
   const api = loadApi({ fetchImpl: (url) => url.endsWith('/health') ? healthy()
     : url.endsWith('/login') ? response(200, tokens)
