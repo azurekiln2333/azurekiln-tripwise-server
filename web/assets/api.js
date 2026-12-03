@@ -7,6 +7,37 @@
 
   const DEFAULT_BASE = 'http://localhost:8787';
   const DEMO_ACCOUNT = { account: '13800138000', password: 'tripwise' };
+  const SSO_ERRORS = Object.freeze({
+    sso_disabled: 'SSO 登录未开启',
+    transaction_expired: '登录请求已过期，请重新发起 SSO 登录',
+    state_mismatch: '登录校验失败，请重新发起 SSO 登录',
+    missing_code: '认证服务没有返回授权码，请重试',
+    provider_error: '认证服务拒绝了本次登录',
+    not_allowed: '该账号不允许登录本站，请联系管理员',
+    account_disabled: '账号已停用，请联系管理员',
+    discovery_failed: '无法连接认证服务，请稍后重试',
+    token_exchange_failed: '认证服务换取令牌失败，请重试',
+    invalid_id_token: '认证结果校验失败，请重试',
+    invalid_grant: 'SSO 登录凭证无效或已过期，请重新登录',
+    login_method_disabled: '该登录方式已关闭，请使用其他登录方式',
+    internal_error: 'SSO 登录失败，请稍后重试',
+  });
+  const ssoErrorMessage = (code) => Object.prototype.hasOwnProperty.call(SSO_ERRORS, code)
+    ? SSO_ERRORS[code] : 'SSO 登录失败，请重试或联系管理员';
+  const pendingSso = { code: null, error: null };
+  // Run synchronously, before the page router or any async connection attempt.
+  (function captureSsoReturn() {
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const query = new URLSearchParams(location.search);
+    pendingSso.code = hash.get('sso_code');
+    pendingSso.error = query.get('auth_error');
+    if (!hash.has('sso_code') && !query.has('auth_error')) return;
+    const hadCode = hash.has('sso_code');
+    hash.delete('sso_code');
+    query.delete('auth_error');
+    const fragment = hadCode ? (hash.size ? '#' + hash.toString() : '') : location.hash;
+    history.replaceState(null, '', location.pathname + (query.size ? '?' + query.toString() : '') + fragment);
+  })();
 
   // ---------- 存储:localStorage 不可用时退回内存 ----------
   const mem = {};
@@ -163,9 +194,12 @@
       refreshing = raw('POST', '/api/auth/refresh', { refresh_token: rt })
         .then((r) => {
           if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
+          if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
+            throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
+          }
           return false;
         })
-        .catch(() => false)
+        .catch((e) => { if (e.code === 'account_disabled') throw e; return false; })
         .finally(() => { refreshing = null; });
     }
     return refreshing;
@@ -177,16 +211,23 @@
     return '请求没有成功,请重试';
   }
 
+  function loseAuth(error) {
+    clearSession();
+    lostHandlers.forEach((fn) => { try { fn(error); } catch (e) { /* ignore */ } });
+    return error;
+  }
+
   async function send(method, path, body) {
     const isAuth = path.indexOf('/api/auth/') === 0;
     let r = await raw(method, path, body, session && session.access_token);
     if (r.status === 401 && !isAuth && session) {
       if (await refreshOnce()) r = await raw(method, path, body, session && session.access_token);
     }
+    if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
+      throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
+    }
     if (r.status === 401 && !isAuth) {
-      clearSession();
-      lostHandlers.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
-      throw new ApiError(401, 'session_expired', '登录已过期,请重新登录');
+      throw loseAuth(new ApiError(401, 'session_expired', '登录已过期，请重新登录'));
     }
     if (r.status < 200 || r.status >= 300) {
       const d = r.data || {};
@@ -196,6 +237,47 @@
   }
 
   // ---------- 认证 ----------
+  const DEMO_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: false, sso: false }, sso: null };
+  const LEGACY_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: true, sso: false }, sso: null };
+  async function authConfig({ force = false } = {}) {
+    if (authCfg && !force) return clone(authCfg);
+    if (C.mode === 'demo') authCfg = clone(DEMO_AUTH_CONFIG);
+    else {
+      const r = await raw('GET', '/api/auth/config');
+      if (r.status === 404) authCfg = { ...clone(LEGACY_AUTH_CONFIG), authMode: C.authMode };
+      else if (r.status === 200 && r.data && r.data.methods) authCfg = r.data;
+      else throw new ApiError(r.status, r.data && r.data.error || 'auth_config_failed',
+        r.data && r.data.error_description || '无法读取登录方式，请重新检测连接');
+    }
+    return clone(authCfg);
+  }
+  function ssoLogin(next = '/') {
+    const safeNext = next === '/admin' ? '/admin' : '/';
+    location.assign(C.base + '/api/auth/oidc/login?next=' + encodeURIComponent(safeNext));
+  }
+  let ssoFinishing = null;
+  function finishSsoReturn() {
+    if (ssoFinishing) return ssoFinishing;
+    const { code, error } = pendingSso;
+    pendingSso.code = null;
+    pendingSso.error = null;
+    if (!code && !error) return Promise.resolve(null);
+    ssoFinishing = (async () => {
+      if (error) return { ok: false, code: error, message: ssoErrorMessage(error) };
+      if (C.mode !== 'remote') return { ok: false, code: 'offline', message: '连不上服务，请重新连接后发起 SSO 登录' };
+      try {
+        const r = await raw('POST', '/api/auth/sso/exchange', { code });
+        if (r.status !== 200 || !r.data || !r.data.access_token || !r.data.user) {
+          const reason = r.data && r.data.error || 'internal_error';
+          return { ok: false, code: reason, message: ssoErrorMessage(reason) };
+        }
+        setSession(r.data);
+        return { ok: true, user: r.data.user };
+      } catch (e) { return { ok: false, code: e.code || 'internal_error', message: e.status === 0 ? e.message : ssoErrorMessage(e.code) }; }
+    })().finally(() => { ssoFinishing = null; });
+    return ssoFinishing;
+  }
+
   async function login(account, password) {
     const data = await send('POST', '/api/auth/login', { account, password });
     setSession(data);
@@ -1176,6 +1258,10 @@
     conn,
     useDemo,
     leaveDemo,
+    authConfig,
+    ssoLogin,
+    finishSsoReturn,
+    SSO_ERRORS,
     session: getSession,
     onAuthLost(fn) { lostHandlers.push(fn); },
     login,
