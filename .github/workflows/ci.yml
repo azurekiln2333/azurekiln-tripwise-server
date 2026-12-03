@@ -52,7 +52,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch,enable={{is_default_branch}}
-            type=sha,format=short,prefix=sha-
+            type=sha,format=short,prefix=sha-,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           flavor: latest=false
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           repo_private=$(gh api "/repos/$GITHUB_REPOSITORY" --jq '.private')
-          [[ "$repo_private" == true ]] || { echo 'Repository must remain private' >&2; exit 1; }
+          [[ "$repo_private" == false ]] || { echo 'Repository is expected to be public; see parent design §10' >&2; exit 1; }
           package_name="${GITHUB_REPOSITORY#*/}"
           package_api="/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package_name}"
           visibility=$(gh api "$package_api" --jq '.visibility')
@@ -122,6 +122,7 @@ jobs:
           grep -Fq 'linux/amd64' <<< "$platforms"
           grep -Fq 'linux/arm64' <<< "$platforms"
           docker pull "$published_image"
+          # 镜像只放行构建产物；APP_VERSION 必须来自构建参数，而不是被模板空值覆盖。
           docker run --rm --network none --entrypoint node "$published_image" -e '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
@@ -129,12 +130,14 @@ jobs:
             const scripts = fs.readdirSync("/app/scripts");
             assert(scripts.includes("ci-backend.sh"));
             assert(scripts.every(name => ["ci-backend.sh", "grant-admin.js"].includes(name)));
+            assert.notStrictEqual(process.env.APP_VERSION, "");
+            assert.match(process.env.APP_VERSION, /^(main-[0-9a-f]{7}|[0-9]+\.[0-9]+\.[0-9]+)$/);
           '
           {
             echo '### GHCR publication verification'
             echo "- Image: ${IMAGE}"
             echo "- Digest: ${IMAGE_DIGEST}"
-            echo '- Repository and package visibility: private (workflow token, read-only checks)'
+            echo '- Repository visibility: public; GHCR package visibility: private (workflow token, read-only checks)'
             echo "- Published tags on this digest: ${tag_names[*]}"
             echo '- Platforms: linux/amd64, linux/arm64'
             echo '- Published /app payload: allowlist passed; no runtime data or project secrets'

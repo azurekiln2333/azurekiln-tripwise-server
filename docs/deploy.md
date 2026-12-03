@@ -11,7 +11,9 @@ mkdir -p data
 
 编辑 `.env`：必须设置高熵 `JWT_SECRET`（例如 `openssl rand -hex 32`），不要把真实密钥提交到 Git。建议设置 `SETTINGS_ENCRYPTION_KEY`（同样可用 `openssl rand -hex 32`），以保护持久化的敏感设置。首次管理员通过 `ADMIN_ACCOUNTS` 指定账号；多个账号用逗号分隔。
 
-如果使用私有 GHCR 镜像，在服务器创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录，compose 中的 watchtower 只读挂载该配置。
+`.env.example` 中的 `APP_VERSION` 保持注释状态。容器镜像已内置构建版本（`main-<sha>` 或 `X.Y.Z`），而 compose 的 `env_file` 会把 `.env` 里的空值同样注入容器，从而覆盖镜像版本。只有确实要把运行版本号改成其他标识时才取消注释并显式写值。
+
+源码仓库是公开的，但 GHCR 镜像包保持私有：拉取前先认证。在服务器创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录，compose 中的 watchtower 只读挂载该配置。
 
 ```bash
 docker login ghcr.io -u <github-user>
@@ -75,7 +77,7 @@ docker compose -f docker-compose.yaml pull tripwise
 docker compose -f docker-compose.yaml up -d tripwise
 ```
 
-不要通过修改 GitHub 仓库或 GHCR 包的可见性来绕过私有镜像认证；本项目不应擅自公开。
+不要通过修改 GHCR 包的可见性来绕过镜像认证；镜像包保持私有。只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
 
 ## 数据备份与恢复
 

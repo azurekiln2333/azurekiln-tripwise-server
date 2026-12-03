@@ -101,10 +101,29 @@ until [[ "$(docker inspect --format '{{.State.Health.Status}}' "$CONTAINER_ID")"
 done
 
 cp docker-compose.yaml docker-compose.build.yaml "$SMOKE_DIR/"
-: > "$SMOKE_DIR/.env"
+cp .env.example "$SMOKE_DIR/.env"
 (
   cd "$SMOKE_DIR"
   docker compose -f docker-compose.yaml config -q
   docker compose -f docker-compose.yaml -f docker-compose.build.yaml config -q
 )
+# 直接使用模板作为 env_file 时，APP_VERSION 必须保持未设置，否则会覆盖镜像内置版本。
+compose_json=$(cd "$SMOKE_DIR" && docker compose -f docker-compose.yaml config --format json)
+node -e '
+  const assert = require("node:assert/strict");
+  const config = JSON.parse(process.argv[1]);
+  const env = config.services.tripwise.environment;
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(env, "APP_VERSION"), false);
+  assert.strictEqual(env.HOST, "0.0.0.0");
+  assert.strictEqual(env.PORT, "8787");
+' "$compose_json"
+# 显式设置时仍可覆盖，避免把模板注释当成禁止使用该变量。
+printf 'APP_VERSION=compose-override\n' >> "$SMOKE_DIR/.env"
+compose_json=$(cd "$SMOKE_DIR" && docker compose -f docker-compose.yaml config --format json)
+node -e '
+  const assert = require("node:assert/strict");
+  const config = JSON.parse(process.argv[1]);
+  assert.strictEqual(config.services.tripwise.environment.APP_VERSION, "compose-override");
+' "$compose_json"
+: > "$SMOKE_DIR/.env"
 echo 'Docker image allowlist, non-root entrypoint, bind-mount/database ownership, healthcheck, static/API routes, and both Compose configurations passed.'
