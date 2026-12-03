@@ -22,7 +22,8 @@
 - [x] A. SSO-only 管理员保护：持久 `password=false` 时停用/降级/删除须保留至少一个未停用且有 `ssoSubject` 的管理员；`FORCE_PASSWORD_LOGIN` 不绕过。`protectUser` 读持久设置，补 HTTP 409 回归
 - [x] B. 目的地 `id` 先 `typeof string` 再正则；数字 id → 400，补回归
 - [x] C. 恢复 `password=true` 不被 SSO 护栏阻挡（不加 assertPasswordLoginRecoverable）
-- [ ] D. 网关会话登记 `gatewaySessions`（只存 SHA-256、userId、tokensValidAfter 版本、类型/状态/到期）：旧 refresh 在重置/停用再启用后 401，停用用户 403；请求等待上游后再次核验；登出使登记失效；`authenticate`/`/api/introspect` 判断一致；兼容无版本旧用户
+- [x] D. 网关会话登记 `gatewaySessions`（只存 SHA-256、userId、tokensValidAfter 版本、类型/状态/到期）：旧 refresh 在重置/停用再启用后 401，停用用户 403；请求等待上游后再次核验；登出使登记失效；`authenticate`/`/api/introspect` 判断一致；兼容无版本旧用户
+- [x] 14. 合并提交标题改为 `chore(merge): merge origin/main into feat/tw-backend-platform`（60dfb85 后 rebase 重写，仅本 feature 分支，未推历史原样复用）
 
 ## 验证命令
 

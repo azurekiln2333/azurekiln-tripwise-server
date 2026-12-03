@@ -55,3 +55,12 @@
 - 目的地 `id` 先 `typeof string` 再正则，数字 id 返回 400；补 HTTP 回归。
 - `npm test`：30/30 tests，smoke 120/120，exit 0。提交 `60dfb85 fix(admin): keep one sso administrator in password-off mode` 并 push。
 - `git merge origin/main`（含 `e21950b` 网关会话契约等 6 个 main 提交）无冲突。剩 implementation 项 D：`gatewaySessions` 登记与 refresh 版本校验。
+
+## 2026-12-04 — 合并标题修正与网关会话登记
+
+- 按用户指令修正合并提交标题：`rebase -i --rebase-merges` 将 `merge -C 6dd1686 main` 改为 `merge -c 6dd1686 main`，标题现为 `chore(merge): merge origin/main into feat/tw-backend-platform`；父提交仍为 `60dfb85` + `e21950b`，无署名。该提交从未推送，普通 `git push` 即可，无需 force。以后 merge 一律显式 `-m`。
+- 实现父 design §13 C2 项 D：`db.js` 新增 `gatewaySessions` 集合（`hashToken`/`recordGatewaySession`/`findGatewaySession`/`revokeGatewaySession`，只存 SHA-256、`userId`、`version`、类型/状态/到期，无明文）。
+- `auth.js` 新增 `gatewayAccessAllowed`（有重置版本时只认匹配当前版本且 active 的登记）、`gatewayRefreshAllowed`（未登记且有版本则拒绝）、`registerGatewaySession`；顺手修回上次误删的 `tokenIsCurrent` 的 `if (!user.tokensValidAfter) return true;` 守卫（曾导致回归，已恢复）。
+- `routes/auth.js`：网关登录登记 access/refresh；网关刷新先查登记版本，上游等待后再次核验用户（删除/停用/版本变化）；轮转后旧 refresh 登记失效并登记新令牌；登出仅本地失效登记，不回传上游；`/api/introspect` 与 `authenticate` 口径一致。
+- 新增 `test/auth-gateway-sessions.test.js`（3 个用例）：轮转/旧 refresh 401、重置后旧 refresh 拒、登出失效、无明文与 64 位哈希断言；有重置版本时未登记 refresh 401、新登录可刷新；`/api/me` 与 `/api/introspect` 一致。
+- `npm test`：33/33 tests，smoke 120/120，exit 0。提交 `54d6230 fix(auth): invalidate gateway sessions on reset and logout` 并 push。
