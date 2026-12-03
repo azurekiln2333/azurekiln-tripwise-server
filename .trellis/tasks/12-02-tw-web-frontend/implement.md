@@ -9,11 +9,11 @@
 - [x] 4. `feat(web): render login methods from server config`：app.js 登录页、连接卡片、文案、删除 `openSso`
 - [x] 5. `feat(web): show admin entry and sso account details`：菜单入口、账号信息、`account_disabled`
 - [x] 6. `fix(web): use deployed origin for share links`：share.js / share.html
-- [ ] 7. `docs(web): document web connection and sso return flow`：`docs/web.md`
-- [ ] 8. 自检：`npm test`；`for f in web/assets/*.js; do node --check "$f"; done`；`git grep -nE "box-shadow:\s*[^n]|border-radius:\s*(1[3-9]|[2-9][0-9])px" -- web/assets/style.css web/assets/share.css` 无新增；`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空
-- [ ] 9. 联调（C2/C3 已合并进 main 时）：`git merge main`；`npm start` 后按 prd 验收逐条手测（只剩 SSO 时登录页、`/?auth_error=...`）；未合并则在回报 notes 中写明“联调留给 C7”
-- [ ] 10. 视觉检查：有无头浏览器则 `msedge --headless=new --window-size=390,844 --screenshot=...` 与 1280 宽各一张（浅/深色），保存到本任务 `research/`；否则写明手工检查结果
-- [ ] 11. 分支 CI success → 回报 `DONE tw-web-frontend: <commits> | tests: pass | ci: <url> | notes: ...`
+- [x] 7. `docs(web): document web connection and sso return flow`：`docs/web.md`（已提交 8bea005）
+- [x] 8. 自检：`npm test` 通过（30 个 Node 测试 + 120 smoke 断言）；逐个 `node --check web/assets/*.js` 通过；视觉 grep 无违规；`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空。补充回归：登录 CSS 图片 URL 必须相对 stylesheet 可解析（33a35bf）。
+- [x] 9. 联调边界已核实：当前 main 尚未合并 C2/C3；用 `test/helpers/server.js` 的临时后端完成真实 local-auth / 行程全量子资源 / 收藏 / 统计 / AI 未配置降级 / 分享页面端到端。C2/C3 API 与有效 SSO IdP 联调留给 C7。
+- [x] 10. Edge 视觉验收：390px 与 1280px、浅/深色完成登录、SSO-only 登录及主界面；均无横向滚动、无控制台/脚本错误，图片与 Google Fonts 成功加载。12 张截图保存在本任务 `research/`。
+- [x] 11. PR #3 已从 draft 改为 ready for review；分支最新 head CI 46819094776、46819087670 均 success。
 
 ## 验证命令
 
