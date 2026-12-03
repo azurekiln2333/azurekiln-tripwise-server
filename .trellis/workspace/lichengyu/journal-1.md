@@ -41,3 +41,28 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 ### Status
 
 [OK] **Completed**
+
+## Session 2: C3 SSO resume — confirm phase-1 core and hold for C2
+
+<!-- trellis-session: v=2 fp=9c3d1a7e55b2f0c4 -->
+
+**Date**: 2026-12-04
+**Task**: 12-02-tw-sso-oidc (C3 OIDC SSO)
+**Branch**: `feat/tw-sso-oidc`
+
+### Summary
+
+Resumed after a connection-reset rotation. Active-task pointer had been lost and was restored via `task.py start`. Confirmed the previously "uncommitted" sso-config draft was in fact already delivered as `1c915c4` and pushed; no unpushed commits existed. Re-verified the C2 boundary: every C2 interface is guarded by `typeof` so nothing is faked, and `assertNotLockout` uses `{ password, ssoEnabled }`. Local `npm test` green (38/38 node + 120/120 smoke). PR #5 CI all success. `origin/main` still lacks C2 (PR #2 open), so users/routes/admin work stays blocked pending the main agent's merge SHA.
+
+### Verification
+
+| Check | Result |
+|-------|--------|
+| `npm test` | 38/38 node tests, smoke 120/120 |
+| PR #5 CI | runs 47200685217, 47200695575 both success |
+| Branch state | clean, HEAD == origin/feat/tw-sso-oidc |
+| C2 dependency | not merged into origin/main |
+
+### Status
+
+[WAIT] Phase 1 core complete; blocked on C2 merge for phase 2.

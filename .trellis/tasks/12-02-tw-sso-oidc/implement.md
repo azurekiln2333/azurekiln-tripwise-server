@@ -7,7 +7,7 @@
 - [x] 1. `feat(sso): add aes-gcm secret box for settings`：`src/secretbox.js` + `test/secretbox.test.js`
 - [x] 2. `test/helpers/mock-idp.js`（随 `55d778b feat(sso): add zero-dependency oidc client` 提交）
 - [x] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
-- [ ] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落
+- [x] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落（`1c915c4`）
 - [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册
 - [ ] 6. `test(sso): cover oidc login flow and failure reasons`：`test/oidc.test.js`
 - [ ] 7. 阶段一完成 → 推送，CI 绿 → 向 codex 回报 `PROGRESS tw-sso-oidc: phase1 done, waiting for C2 merge`
@@ -34,6 +34,16 @@
 - `git fetch --prune` 后 `origin/main` 为 `0cca096`，C2 PR #2 尚未合入；按 C3 分阶段契约继续等待，未伪造 settings/auth/db 接口。
 - 使用 `TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261202` 跑完整 `npm test`：24 node tests 通过，smoke 120/120。现有 OIDC/secretbox 测试及 mock IdP 复核通过，无新的源码变更。
 - 本次轮换记录需提交并推送；向主 agent 报告核心已验证、等待 C2 合并，之后接续 sso-config/users/routes 和 admin 接入。
+
+## 会话接续（2026-12-04）
+
+- 新 session 核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、工作树干净（`git status --porcelain` 空），按用户最新指令模型为 `newapi/deepseek-v4.1-flash` / thinking `max`。
+- 已执行 `task.py start` 恢复 active-task pointer（原 pointer 丢失，`task.py current` 为空）。
+- 核对交付现状：step 4（`src/sso-config.js` + `src/config.js` + `.env.example` + `test/sso-config.test.js`）已由 `1c915c4 feat(sso): add sso config storage and validation` 提交并推送，非未提交草稿；`origin/feat/tw-sso-oidc` 已含该提交，无待推送提交。
+- `src/sso-config.js` 对 C2 接口（`db.getSso/setSso/getLoginMethods/assertNotLockout`）全部 `typeof` 守卫、缺省安全跳过，未伪造 C2 的 settings/auth/db 接口；`assertNotLockout` 调用形状为 `{ password, ssoEnabled }`，符合父契约。
+- 本地验证：`npm test` → 38/38 node tests + smoke 120/120 通过。
+- PR #5（`feat(sso): add zero-dependency oidc foundation`，DRAFT）CI 全绿：run `47200685217`、`47200695575` 均 `success`，对应 `1c915c4`。
+- `origin/main` 当前不含 C2（PR #2 仍 OPEN）。**未擅自合并其他 feature 分支**，step 5/6（users/routes/server 注册）与管理端 step 9/10/11 继续阻塞，等待主 agent 的 C2 合并 SHA 通知。
 
 ## 验证命令
 
