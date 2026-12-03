@@ -31,3 +31,33 @@ Good: GET `/assets/style.css` returns CSS with ETag. Base: HEAD `/` returns the 
 ## 7. Wrong vs correct
 
 Wrong: pass only `new URL(req.url, base).pathname` into the static guard and test traversal with fetch (both normalize dot segments). Correct: guard the raw request pathname and use `http.get({ path })` for traversal tests.
+
+## Trusted API origins (C4 review contract, 2026-12-04)
+
+### 1. Scope / trigger
+
+The documented `?api=` override needs matching browser CSP permissions for deployments that explicitly trust another API origin.
+
+### 2. Signatures
+
+`config.webApiOrigins: string[]`; HTML `connect-src` is `'self'` plus these normalized origins. Parse environment only in `src/config.js`.
+
+### 3. Contract
+
+`WEB_API_ORIGINS` is an optional comma-separated list of HTTP(S) origins. Empty means same-origin only. Trim entries, normalize and deduplicate. Query values never change response CSP. The API deployment must independently configure CORS for the frontend origin.
+
+### 4. Validation and errors
+
+Reject credentials, non-root paths, query/hash, wildcards, non-HTTP(S) protocols and malformed URLs. Invalid configuration fails startup with `WEB_API_ORIGINS must contain only HTTP(S) origins`; do not echo raw values. An optional root trailing slash is allowed.
+
+### 5. Good / base / bad cases
+
+Good: `https://api.example.test,http://127.0.0.1:18787`. Base: unset retains `connect-src 'self'`. Bad: `https://user:password@api.example.test/path` fails startup.
+
+### 6. Tests required
+
+Assert normalization/deduplication and invalid-input startup failures. Assert HTML CSP includes only configured origins. Real browser tests must show blocked unconfigured cross-origin fetch and successful configured cross-origin fetch; VM tests alone do not enforce CSP.
+
+### 7. Wrong vs correct
+
+Wrong: append arbitrary `?api=` to CSP or allow `connect-src *`. Correct: append only deployment-controlled validated `WEB_API_ORIGINS`.

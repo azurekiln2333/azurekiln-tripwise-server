@@ -55,3 +55,6 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - `main..HEAD` 已有 `68511cc`（Docker）和 `a79d450`（Compose）；保留 6 项有效在制变更，重读父子规划、jsonl 引用 spec、只读参考文件并以 `PI_SESSION_ID` 激活 C6；现有 PR #4 继续使用。
 - 冒烟账号改为 `ci-smoke@example.test`；Release `view/create` 显式 repo；metadata 禁用自动 latest。发布后 workflow token 只读核对 repo/GHCR 私有、同一 digest 的预期 tags、amd64+arm64 和实际镜像包体白名单，summary 只输出非敏感结论。
 - 本地 `npm test` 9/9、smoke 120/120；Git Bash 语法与 workflow YAML 解析通过。无 Docker，不把静态检查当容器实测；本次提交后由 push/PR CI 验证容器与 Compose。
+### 并行开发启动
+
+四个 Pi 新会话均核实 gpt-6.1-sol/max，已派发 C2/C3/C4/C6；各 1 次派发、0 次重试。四个 worktree 的实体目录位于 Temp，指定 ../tripwise-wt 路径用目录联接保持兼容。后续审查顺序 C6/C2→C3→C4→C5。
