@@ -63,8 +63,11 @@ until curl --fail --silent --connect-timeout 1 --max-time 2 "$base_url/api/healt
   sleep 1
 done
 
+# 期望版本经参数传入，不依赖运行参数或 env_file；发布体检用同一断言方式。
+expected_version=ci
 health=$(curl --fail --silent --max-time 5 "$base_url/api/health")
-node -e 'const h=JSON.parse(process.argv[1]); if (h.status !== "ok" || h.version !== "ci") process.exit(1)' "$health"
+node -e 'const h=JSON.parse(process.argv[1]); if (h.status !== "ok" || h.version !== process.argv[2]) process.exit(1)' \
+  "$health" "$expected_version"
 for route in / /admin /share; do
   content_type=$(curl --fail --silent --max-time 5 --output /dev/null --write-out '%{content_type}' "$base_url$route")
   [[ "$content_type" == text/html* ]] || { echo "$route did not return HTML: $content_type" >&2; exit 1; }
