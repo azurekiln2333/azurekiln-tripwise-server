@@ -103,13 +103,32 @@ until [[ "$(docker inspect --format '{{.State.Health.Status}}' "$CONTAINER_ID")"
   sleep 1
 done
 
-cp docker-compose.yaml docker-compose.build.yaml "$SMOKE_DIR/"
+cp docker-compose.yaml docker-compose.private.yaml docker-compose.build.yaml "$SMOKE_DIR/"
 cp .env.example "$SMOKE_DIR/.env"
 (
   cd "$SMOKE_DIR"
   docker compose -f docker-compose.yaml config -q
+  docker compose -f docker-compose.yaml -f docker-compose.private.yaml config -q
   docker compose -f docker-compose.yaml -f docker-compose.build.yaml config -q
 )
+# 公开镜像必须开箱可用：默认 compose 不得引用私有 config.json 路径，
+# 凭据挂载只能出现在显式的私有镜像覆盖文件里。
+compose_json=$(cd "$SMOKE_DIR" && docker compose -f docker-compose.yaml config --format json)
+node -e '
+  const assert = require("node:assert/strict");
+  const config = JSON.parse(process.argv[1]);
+  const targets = config.services.watchtower.volumes.map((volume) => volume.target);
+  assert.deepEqual(targets, ["/var/run/docker.sock"]);
+' "$compose_json"
+private_json=$(cd "$SMOKE_DIR" && docker compose -f docker-compose.yaml -f docker-compose.private.yaml config --format json)
+node -e '
+  const assert = require("node:assert/strict");
+  const config = JSON.parse(process.argv[1]);
+  const targets = config.services.watchtower.volumes.map((volume) => volume.target);
+  assert(targets.includes("/config.json"));
+  const source = config.services.watchtower.volumes.find((volume) => volume.target === "/config.json").source;
+  assert(source.endsWith("/config.json"));
+' "$private_json"
 # 直接使用模板作为 env_file 时，APP_VERSION 必须保持未设置，否则会覆盖镜像内置版本。
 compose_json=$(cd "$SMOKE_DIR" && docker compose -f docker-compose.yaml config --format json)
 node -e '
