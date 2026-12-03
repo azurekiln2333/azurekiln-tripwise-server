@@ -42,6 +42,30 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 
 [OK] **Completed**
 
+## 2026-12-02 — C6 tw-pi-4 会话轮换与接续
+
+- 上个 pi 会话出现 `UND_ERR_SOCKET`，主 agent 按父 implement.md §3 轮换；本会话模型 newapi/gpt-6.1-sol、thinking max，已核实 cwd 为独占 tw-deploy-cicd 工作树、分支 feat/tw-deploy-cicd。
+- `git log --oneline main..HEAD` 无提交；保留任务状态与 7 个新增部署文件，未回滚任何改动。已读父/子规划、jsonl 引用 spec 与 cnb2api-panel 只读参考，激活 C6，从步骤 1 继续。
+- 本机无 Docker：本地 npm test 与 shell/工作流静态校验，容器/setpriv/Compose 权限实测交 GitHub Actions；发布后 workflow token 提供 private、标签与架构证明。
+- 自查待修：docker exec id 不是应用进程身份；冒烟应检查实际 PID 1 UID、db.json 属主及镜像白名单。grant-admin 恢复须 stop → run --rm --no-deps → up -d，避免 JSON 数据文件并发写入。
+
+### C6 第二次断流轮换与 CI 接续
+
+- 上一会话 `UND_ERR_SOCKET` 后由主 agent 重派；当前 session `01a23529-a195-7689-9dd3-e3a0cfcb1bcc`，已核实 `newapi/gpt-6.1-sol`、`max`，cwd 为独占工作树、分支 `feat/tw-deploy-cicd`。Git 顶层解析到临时目录下同一 worktree，未在主工作树写入。
+- `main..HEAD` 已有 `68511cc`（Docker）和 `a79d450`（Compose）；保留 6 项有效在制变更，重读父子规划、jsonl 引用 spec、只读参考文件并以 `PI_SESSION_ID` 激活 C6；现有 PR #4 继续使用。
+- 冒烟账号改为 `ci-smoke@example.test`；Release `view/create` 显式 repo；metadata 禁用自动 latest。发布后 workflow token 只读核对 repo/GHCR 私有、同一 digest 的预期 tags、amd64+arm64 和实际镜像包体白名单，summary 只输出非敏感结论。
+- 本地 `npm test` 9/9、smoke 120/120；Git Bash 语法与 workflow YAML 解析通过。无 Docker，不把静态检查当容器实测；本次提交后由 push/PR CI 验证容器与 Compose。
 ### 并行开发启动
 
 四个 Pi 新会话均核实 gpt-6.1-sol/max，已派发 C2/C3/C4/C6；各 1 次派发、0 次重试。四个 worktree 的实体目录位于 Temp，指定 ../tripwise-wt 路径用目录联接保持兼容。后续审查顺序 C6/C2→C3→C4→C5。
+- 已提交并推送 `630eee2` CI；run `46817940678` 暴露 dockerignore 放行整个 scripts 目录，独立修复 `811ed8b` 后 run `46819845506` completed success：test/docker-smoke success，image/release skipped。镜像/setpriv/真实 PID 1 非 root、数据目录与 db 属主、HEALTHCHECK、静态/API 路由、两份 Compose 均通过。
+- `cf00c43` 已提交部署文档、Nginx、独立追加 `.env.example` 和容器 spec，提交前 npm test 9/9 + smoke 120/120、YAML/bash/diff 与文档安全顺序检查通过。推送时连接中断 `Empty reply from server`；只读 ls-remote 确认远端仍为 `811ed8b`，不再重试，按用户硬规则回报 BLOCKED 并等主 agent 新会话重派。
+- 当前本地 HEAD `cf00c43`，未推送；进度保存于子 implement.md 与本 journal（两文件未提交）。PR #4 已存在，最后查询对 main 为 CONFLICTING（main 仅前进父契约与共享 journal），尚未同步 main；新会话先读最新父 design（离线管理员救援契约）、保留两侧日志，再推自己分支并追最终提交 push/PR CI。不改 main、不合其他 feature、不归档 C6；main/tag 私有 GHCR 双架构/标签/包体验证仍由主 agent 合并后完成。
+- 2026-12-04 C6 接续（用户最新指令统一 Pi 模型 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约与静态托管 spec；两侧在制日志 stash→pop 后 `journal-1.md` 自动合并成功。审查修复 `0f70b95`：`.env.example` `APP_VERSION` 改为注释（compose `env_file` 空值会覆盖镜像版本）+ 冒烟模板断言、`type=sha` 仅 main 生成、发布体检改断言仓库 public / GHCR 包 private 且镜像内 `APP_VERSION` 非空。npm test 9/9 + smoke 120/120、`bash -n`、YAML 解析通过；随后推送并追最新 push/PR CI。
+
+## 2026-12-04 — C6 版本断言修复与 PR CI 收尾（tw-pi-4，deepseek-v4.1-flash / max）
+
+- 续接核对：`main..HEAD` 与 `git ls-remote` 显示 `cf00c43`、`0f70b95`、`5bf1ca4` 均已推送；`5bf1ca4` 触发的 run 被本次推送取消。
+- 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
+- PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
+- `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。

@@ -12,7 +12,7 @@
 
 ## Requirements
 
-1. `admin-api.js`（在 api.js 之后加载）：`TW.admin = { overview, users: { list, create, update, remove }, trips: { list, get, update, remove }, destinations: { list, create, update, remove }, settings: { get, updateLoginMethods, updateSso, testSso }, events: { list } }`，基于 `TW.get/post/put/del`，query 用 `URLSearchParams` 构造（空值不传）。演示模式（`TW.conn().mode === 'demo'`）下 users/trips/destinations/overview 适配 `TW.demoAdmin`（转换成 AdminUser/AdminTrip 形状），settings/events 返回 `ApiError(0, 'demo_unsupported', '离线演示不支持此项设置')`。
+1. `admin-api.js`（在 api.js 之后加载）：`TW.admin = { overview, users: { list, create, update, remove }, trips: { list, get, create, update, remove }, destinations: { list, create, update, remove }, settings: { get, updateLoginMethods, updateSso, testSso }, events: { list } }`，基于 `TW.get/post/put/del`，query 用 `URLSearchParams` 构造（空值不传）。演示模式（`TW.conn().mode === 'demo'`）下 users/trips/destinations/overview 适配 `TW.demoAdmin`（转换成 AdminUser/AdminTrip 形状），settings/events 返回 `ApiError(0, 'demo_unsupported', '离线演示不支持此项设置')`。
 2. 进入流程：`TW.connect()` → `TW.finishSsoReturn()` → 无会话显示登录卡片（按 `TW.authConfig().methods` 渲染，与前台规则一致，SSO 按钮 `TW.ssoLogin('/admin')`，账号密码登录调用 `TW.login`）→ `TW.me()`：`role !== 'admin'` 显示“当前账号没有管理员权限”空状态（含“返回前台”“退出登录”）；`offline` 显示连接错误与重试。只有管理员才渲染侧栏与数据。
 3. 顶栏：显示当前管理员昵称、“退出登录”；徽标“本地演示”只在演示模式显示；去掉“演示数据仅保存在当前浏览器”等演示文案（演示模式下保留）。
 4. 概览：`/api/admin/overview` 的指标卡、最近行程、目的地分布图（保留现有 SVG 条形图）、需要关注（SSO 未配置/已开启但未完全配置、账号密码登录状态、草稿目的地、停用账号）、最近操作。
@@ -30,6 +30,8 @@
 12. 文档 `docs/admin-panel.md`：页面功能、只留 SSO 的操作顺序、应急恢复。
 
 ## Acceptance Criteria
+
+- [ ] 保留原管理面板功能清单（父 design 末节）：指定归属新建行程、本地用户账号编辑、创建停用、备注及完整每日安排、昵称/标签搜索、目的地草稿默认与发布筛选；原详情入口、AI 刷新、清除筛选、指标跳转、主题/键盘/焦点/移动卡片均保留。
 
 - [ ] `npm test` 全绿；`node --check web/assets/admin.js web/assets/admin-api.js web/assets/api.js` 通过。
 - [ ] 未登录访问 `/admin` 显示登录卡片；普通用户登录后显示无权限状态且任何 `/api/admin/*` 都未被请求成功。

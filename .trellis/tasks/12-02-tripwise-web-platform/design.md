@@ -129,11 +129,12 @@
 |---|---|---|
 | GET | `/api/admin/overview` | `{ counts: { users, activeUsers, disabledUsers, admins, trips, upcomingTrips, ongoingTrips, pastTrips, destinations, publishedDestinations, draftDestinations }, recentTrips: [AdminTrip ×5], destinationDistribution: [{ destination, count }], events: [Event ×8], attention: { ssoEnabled, ssoConfigured, passwordLogin } }` |
 | GET | `/api/admin/users` | `?q=&role=&status=active|disabled` → `{items: AdminUser[], total}`；`AdminUser = { id, account, nickname, source, role, disabled, email, createdAt, updatedAt, lastLoginAt, tripCount }`（绝不返回 passwordHash/华为 ID） |
-| POST | `/api/admin/users` | `{ account, nickname, password, role? }`（复用现有账号/昵称/密码校验） |
-| PUT | `/api/admin/users/:id` | `{ nickname?, role?, disabled?, password? }` |
+| POST | `/api/admin/users` | `{ account, nickname, password, role?, disabled? }`（复用现有账号/昵称/密码校验；disabled 默认 false） |
+| PUT | `/api/admin/users/:id` | `{ account?, nickname?, role?, disabled?, password? }`；account 仅本地账号允许修改，保持用户 id 与关联数据 |
 | DELETE | `/api/admin/users/:id` | 级联删除其行程与收藏 |
 | GET | `/api/admin/trips` | `?q=&userId=&status=upcoming|ongoing|past` → `{items: AdminTrip[], total}`；`AdminTrip = { id, title, destination, startDate, endDate, budget, owner: { id, account, nickname }, counts: { activities, todos, packing, expenses, bookings, journal, members }, updatedAt }` |
 | GET | `/api/admin/trips/:id` | 完整行程（与 `/api/trips/:id` 同形状）+ `owner` |
+| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, notes? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
 | PUT | `/api/admin/trips/:id` | 可改基础字段（复用 trips 校验）及 `userId`（转移归属） |
 | DELETE | `/api/admin/trips/:id` | |
 | GET | `/api/admin/destinations` | 全部（含草稿） |
@@ -232,3 +233,13 @@
 - 对已有重置版本的用户，网关 access 必须匹配当前版本登记；防止旧上游 refresh 在服务外换出新 iat 的 access 绕过本地吊销。正常重新密码登录会登记当前版本，不受旧会话影响。`authenticate` 与 `/api/introspect` 使用一致判断；登出也使对应登记失效。
 - 持久 password=false 时，停用/降级/删除管理员还须保证至少保留一个未停用且有 `ssoSubject` 的管理员。`FORCE_PASSWORD_LOGIN` 应急覆盖不得绕过此持久护栏。与现有自我保护、最后管理员保护共同生效。
 - 验收：旧网关 refresh 在密码重置或停用再启用后返回401，已停用用户返回403；新密码登录后可正常刷新；首次迁移旧用户无重置版本时仍可用；并发重置/删除不得发新会话；数据库/审计无明文token。SSO-only三条管理员破坏性操作返回409，设置和用户数据保持原样。
+
+### 2026-12-04 C2/C5 补充：保留原管理面板功能
+
+- 用户在说明后端遗漏的四项能力及跨模块影响后回复 `continue`，批准补齐。C2 实现后端，C5 接入原入口，保持既有布局与交互。
+- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `parseTripBody` 与 `db.createTrip`，包括备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
+- `PUT /api/admin/users/:id` 的 `account` 用现有邮箱/手机号校验与 trim/lowercase 规范化；重复返回 409 `account_exists`。只有 `source=local` 可改账号；其他来源改账号返回 409 `conflict`。同值为无操作；真正变更时保持 id、行程与收藏，吊销旧会话并写不含凭据的审计。密码重置与管理员保护继续生效。
+- `POST /api/admin/users` 的 `disabled` 仅接受布尔值，缺省 false；创建为停用的账号登录返回 403。角色/账号/密码规则沿用 C2。
+- `/api/admin/trips?q=` 继续匹配标题、目的地和归属用户昵称；`/api/admin/destinations?q=` 继续匹配名称、地区和标签。匹配不区分大小写，过滤在分页前执行。目的地列表 `published=true|false` 筛选发布/草稿，缺省全部，其他值返回 400。
+- C5 保留新建指定归属行程、用户账号编辑与创建停用、备注编辑、详情完整每日安排、用户关联行程详情、目的地详情、AI 状态刷新、清除筛选、指标跳转、三态主题、hash 直达、弹窗键盘与焦点行为。目的地新增默认草稿，标签支持顿号及中英文逗号；桌面表格/移动卡片与原件一致。
+- 验收以 HTTP 与浏览器真实操作为准：指定归属创建→目标用户可读；账号修改→原账号不能登录、新账号可登录且关联数据不变；创建停用→403；昵称/标签搜索跨页总数正确；草稿/发布筛选正确。错误示例：只隐藏缺失能力入口或在浏览器假保存；正确做法：保留原入口并调用管理 API。
