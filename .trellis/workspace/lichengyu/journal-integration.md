@@ -29,3 +29,12 @@
 - Pi 4 已新会话 DeepSeek/max，独占临时 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-ghcr-visibility-20261204` / `fix/tw-ghcr-visibility`，仅准备公开方案供 review，待明确授权才能合入。
 - Pi 1/3 再次断流后 06:41 轮换，保留未提交工作。网关独立审查通过（专项9/9、额外6/6，正常退出）；用户批准的四项管理接口 `2d875f4` 进入审查。父协议纠正 `note` / `newTrip` 拼写以匹配现有 API，未改旧接口。
 - C4 的普通 rebase 意外复制了 main/C6 提交；主检确认 74177ce 与 5732650 文件树相同，已指导 Pi 仅重建 C4 独有提交的 DAG、保留 main 可达提交 SHA。还须完成旧 refresh 与同账号重新登录的新 refresh 不共享的最后竞态回归。
+
+## 2026-12-04 — 最新验收与分支并行接续
+
+- 主面板再次核验 Astra ultra，四 Pi 为 DeepSeek/max。Pi1 的 ECONNRESET 后新会话 `01a23ea6-613a-73b7-aa65-2736bfab7fcb` 保留4项修改并提交。Pi2 旧会话新近出现 ECONNRESET/连接超时，保存3项路由/测试修改后轮换；完整派发文本与轮换快照留在 Temp 调度目录。
+- C2 `3f6e317` 虽 43 项测试与 CI 绿，独立 HTTP 审查复现删除用户后旧 access 仍可 POST 行程 201。Pi1 `2276a65` 增加已删除网关身份拒绝、持久删除标记与真实读写断言，去掉全部固定 settle；最终记录 `359d1fb`，本地45/45、smoke120/120，push47248130661/PR47248138736成功。限定复查同账号重建与已报告 lastLoginAt 时序；尚未合入。
+- C4 `0aad42c` 修复共享refresh缺少authGeneration实参；最终 `f7cdbfc` 已完成feature历史同步和推送，push47254636607/PR47254646939成功。main始终未force-push。
+- C3获主agent调度授权直接merge C2分支，`e6e8aa9`、null断言`1e809b6`、真实adapter`c3f1d33`；完整OIDC路由和mock测试在制。C5将按同样方式使用已验证C2/C4开始独立开发，以免外部GHCR决策阻塞所有实现；正式main合并顺序不变。
+- GHCR公开草稿PR6 `ea7df0f` 的push47229265340/PR47229273945成功，独立review重新派发。原reviewers遭429，未把失败当通过。用户明确选项仍待回复，main发布失败仍为既有public/private断言。
+- C2最终限定复查再次复现：delete→同account重建→新密码登录后，旧未登记legacy access恢复200并能读新行程；旧已登记access仍401。已完整派Pi1修复，无新增功能。Pi1/Pi2于04:59 UTC新会话DeepSeek/max轮换，分别`01a23f6c-67b1-73b7-aa65-273852688c51`、`01a23f6c-67c2-76bc-a53b-47bd48be1b61`。Pi2已先提交至`4b11785`，新会话须按git实际状态接续。

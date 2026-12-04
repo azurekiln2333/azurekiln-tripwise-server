@@ -12,6 +12,8 @@
 
 ## 1. pi 子 agent 准备（一次性，每次重开 pi 会话时也执行）
 
+> 当前调度覆盖（2026-12-04 用户专项指令）：四个 Pi 始终使用 `newapi/deepseek-v4.1-flash`、thinking `max`。下文 sol 命令保留为原规划记录，当前新会话由调度脚本显式切 DeepSeek/max。临时 worktree 实体仅建在 `E:/MyNewProjects/Temp/`，验收合入后移动到 `ARecyclerBin`。
+
 ### 2026-12-02 主会话自检记录
 
 - 配置文件 `model=gpt-6-astra`、`model_reasoning_effort=xhigh`，`herdr agent read w7N:p3` 页脚同样为 `gpt-6-astra xhigh`。
@@ -70,6 +72,7 @@
 - [x] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
 - [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
 - [ ] B5 C6 完成后派发 C5。
+  - C6 代码已合入；GHCR 可见性决策阻塞 main 发布门期间，允许 C3/C5 在各自 feature 分支显式合入已通过 CI 的依赖提交继续开发。C3 已合 C2 `359d1fb`；C5 以 main 建独立 worktree 后合入 C2 与 C4 `f7cdbfc`，只实现原 C5 范围。main 合并顺序与每次合并后的全绿门保持不变，C3 的最终端点由 C5 后续同步。
 - [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
   - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
   - [ ] C6 main 首次镜像发布 success、GHCR 私有/标签/双架构验证与工作树回收。
@@ -127,3 +130,11 @@
 - 最新主面板核实 `gpt-6-astra ultra`，符合要求。发现Pi `/new`会恢复默认sol，轮换脚本已改成每次显式切deepseek/max并核验。2026-12-04四会话再次因连接超时/UND_ERR_SOCKET轮换，保留全部在制文件。
 - 2026-12-04 06:08 四 Pi 再次因 UND_ERR_SOCKET/连接超时轮换，模型逐个核实 DeepSeek/max。C2 网关实现 `54d6230` 已提交，继续修复并发删除/重置边界；C4 错开 401 误登出实证已反馈 Pi 3。C3 核心 `91a51f1`，仍等 C2。用户再次 `continue` 批准保留旧管理功能所需后端补充，协议写入父 design 末节。
 - C2 网关修复 `64b21b0` 后专项 9/9 与独立 6/6 通过且正常退出；管理补充 `2d875f4` 已提交，进入限定审查。C4 错开401已过原11组复验，仍补刷新中同账号重登录隔离；历史重写须保留 main/C6 原 DAG，禁止复制已合主线提交。
+
+### 2026-12-04 最新复查与接续
+
+- [x] C2 Linux 离线夹具顺序修复 `c3e758c`；删除网关用户后仍可写行程的独立复现已交 Pi1，修复 `2276a65`、记录 `359d1fb`。本地 45/45 + smoke 120/120，push `47248130661` / PR `47248138736` success。
+- [ ] C2 最终门：独立复查发现 delete→同账号重建→新登录后，旧未登记 legacy access 复活并能读新用户行程；旧已登记access正确拒绝。已派Pi1修复tombstone只在用户不存在时生效的缺口并补HTTP回归；尚未合main。
+- [x] C4 最后共享 refresh 登录代数修复 `0aad42c`；最终 `f7cdbfc` 已推送，push `47254636607` / PR `47254646939` success。feature 历史已恢复主线原 DAG，未改写 main。
+- [ ] C3 已通过 feature 合入 C2，适配器 `c3f1d33`，路由/测试及文档已推进至 `4b11785`；断流后新会话复核最终验收与CI，随后同步C2同账号重建修复。
+- [ ] PR #6 `ea7df0f` 公开方案草稿：push `47229265340` / PR `47229273945` success，最终独立审查中；等待用户明确选择 GHCR 公开或新的私有包名。不得把普通 continue 当作选项答复。
