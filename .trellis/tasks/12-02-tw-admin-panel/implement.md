@@ -17,7 +17,7 @@
 - [x] 10. C4 合并后：`refactor(web): drop browser-side sso entry storage` — `386e922`（删 api.js `SSO_KEY`/`sso` 块与导出）
 - [x] 11. `docs(admin-web): document admin panel and sso-only setup`：`docs/admin-panel.md` — `f3e26be`
 - [x] 12. 自检：`npm test`（165/165）+ smoke 120/120；`node --check` 三个脚本；`git grep -n "TW.sso\|SSO_KEY" web/` 为空；无头浏览器验收 390/1280 浅深色，截图与 JSON 存本任务 `research/`
-- [ ] 13. 分支 CI success → 回报 `DONE tw-admin-panel: <commits> | tests: pass | ci: <url> | notes: ...`（**待主线合并门**：C5 未合并入 `main`，主线发布门未绿前不勾选）
+- [x] 13. 分支 CI success（push 与 pull_request 两个 run）→ 回报 `DONE tw-admin-panel: <commits> | tests: pass | ci: <url> | notes: ...`；主线合并门仍由主 agent 控制，本任务不自行改 `main`
 
 ## 2026-12-04 接续补充
 
@@ -26,38 +26,53 @@
 
 ## 浏览器验收证据（2026-12-04）
 
-脚本：`research/c5-acceptance-20261204.js`（真实服务 + 真实管理 API）、`research/c5-sso-acceptance-20261204.js`（mock IdP + 真实服务）。
+脚本：`research/c5-acceptance-20261204.js`（真实服务 + 真实管理 API）、`research/c5-sso-acceptance-20261204.js`（mock IdP + 真实服务）。两个脚本在任一用例失败时都会设置非零退出码，可用于 CI 拦截。
+
+> 2026-12-04 独立审查复验：基线已同步至 `origin/main` `6b9b1e4`（`b108fe0`）。复验后主脚本 68/68、SSO 脚本 29/29，均退出码 0。
 
 | 用例 | 操作 | 实际断言 | 结果 | 截图 |
 | --- | --- | --- | --- | --- |
 | 登录门禁 | 未登录访问 `/admin` | 渲染登录卡片而非无权限卡 | PASS | `research/c5-login-1280-light.png` |
 | 普通用户无权限 | 普通账号登录 | 显示无权限，管理接口请求 0 次 | PASS | `research/c5-forbidden-1280-light.png` |
 | 用户新增/搜索 | 新建 `成员甲`，昵称搜 `成员` | 列表仅剩 1 行 | PASS | — |
-| 编辑+停用 | 改名 `成员乙`、设密码、勾选停用 | 停用账号登录 403 | PASS | — |
-| 重置密码+重新启用 | 同弹窗改密码为 `Testing-777888`、取消停用 | 旧密码 401、新密码 200 且 `disabled=false` | PASS | — |
+| 改账号+改名 | 编辑已有 `成员甲`：改昵称为 `成员乙`、改账号为 `c5-renamed-*` | 列表显示新昵称与新账号；新账号登录 200、旧账号 401 | PASS | — |
+| 弹窗焦点 | 打开编辑器、按 Esc | `activeElement=edit-nickname`；Esc 后焦点回到触发按钮（`data-action=edit`） | PASS | — |
+| 创建即停用 | 新建 `生来停用` 时勾选停用 | 管理 API `disabled=true`；该账号登录 403 | PASS | — |
+| 停用→启用+重置密码 | 编辑停用，再取消停用并改密码 | 停用 403；旧密码 401、新密码 200 且 `disabled=false` | PASS | — |
 | 删除用户 | 新建后点删除并确认 | 管理列表按账号查询命中 0 | PASS | — |
-| 弹窗键盘/焦点 | 打开编辑器、按 Esc | `activeElement=edit-nickname`；Esc 关闭弹窗 | PASS | — |
 | 用户详情 | 打开详情弹窗 | 含来源/角色/状态与关联行程区块 | PASS | `research/c5-users-1280-light.png` |
-| 行程详情 | 归属 `c5-owner-*` 新建行程后看详情 | 显示归属账号、备注原文、每日安排分组、`¥1,200`、`2026-12-11~2026-12-13` | PASS | `research/c5-trip-details-1280-light.png` |
-| 归属转移 | 编辑改归属为目标用户 | 目标用户令牌读 `/api/trips` 命中该行程（1 条）；原拥有者 0 条且列表 200 | PASS | — |
+| 用户关联行程（真实） | 归属转移后，用持有行程的目标用户查详情 | 详情含真实行程标题、`京都`、起止日期，且无空占位；原拥有者详情显示空占位 | PASS | `research/c5-user-trip-link-1280-light.png` |
+| 行程每日活动（真实） | 用原拥有者令牌写入 2 条活动（第 1 天 `清水寺参拜` 09:30 带备注、第 2 天 `岚山竹林小火车` 14:00）后看详情 | 两条标题+时间均在；`第 1 天`/`第 2 天` 分组；活动备注原文在；无 `尚未添加安排` 占位 | PASS | `research/c5-trip-details-1280-light.png` |
+| 行程详情其余字段 | 同一弹窗 | 归属账号、行程备注原文、`¥1,200`、`2026-12-11~2026-12-13` | PASS | 同上 |
+| 归属转移 | 编辑改归属为目标用户，再用双方各自令牌读 `/api/trips` | 目标用户命中 1 条；原拥有者 0 条且列表 200 | PASS | — |
 | 目的地草稿 | 新建不勾发布 | 前台目录不含；草稿筛选可见 | PASS | — |
 | 目的地发布 | 勾选发布保存 | 前台目录出现 | PASS | `research/c5-destinations-1280-light.png` |
-| 目的地详情 | 打开详情弹窗 | 亮点一/上午 均在；标签 `验收`、`草稿`、`测试` 由 `。、,，` 拆分；状态已发布 | PASS | — |
-| 清除筛选 | 搜索后点清除筛选 | 搜索框清空，行数恢复 7 | PASS | — |
+| 目的地详情 | 打开详情弹窗 | 亮点一/上午均在；标签 `验收`、`草稿`、`测试` 由 `。、,，` 拆分；状态已发布 | PASS | — |
+| 清除筛选 | 搜索后点清除筛选 | 搜索框清空，行数恢复 | PASS | — |
 | 操作记录 | 打开事件页 | 列出新增用户/目的地审计 | PASS | — |
-| 取消 SSO 危险配置 | 关闭账号密码并保存 | 开关回退为开启并提示需先开启 SSO；服务端直连返回 409 `lockout_risk` | PASS | `research/c5-settings-lockout-1280-light.png` |
-| AI 刷新 | 点 AI 面板刷新 | 重新拉取设置后仍渲染状态面板 | PASS | `research/c5-settings-1280-light.png` |
+| 取消 SSO 危险配置 | 关闭账号密码并保存（无 SSO 管理员） | 开关回退为开启并提示需先开启 SSO；服务端直连返回 409 `lockout_risk` | PASS | `research/c5-settings-lockout-1280-light.png` |
+| AI 刷新 | 点 AI 面板刷新，监听响应 | 真实重拉 `/api/admin/settings`（≥1 次，200），页面状态与服务端 `ai.configured` 一致 | PASS | `research/c5-settings-1280-light.png` |
 | 三态主题 | 依次选 系统/浅色/深色 | 存储 `system`，`data-theme` 依次 `null`/`light`/`dark` | PASS | `overview-1280-dark.png` 等 |
 | hash 直达 | 打开 `/admin#users?q=admin` | 搜索框值为 `admin`，导航 `aria-current=page` | PASS | — |
 | 窄屏 | 390 宽行程页 + 菜单按钮 | 溢出 0px；`data-open=true` 展开侧栏 | PASS | `research/c5-trips-390-light.png` |
-| SSO 保存 | 设置页填 issuer/clientId/secret 保存 | `configured=true`，密钥不回显 | PASS | `research/c5-sso-form-1280-light.png` |
+| SSO 保存 | 设置页填 issuer/clientId/secret 保存 | `configured=true`；响应 `hasClientSecret=true` 且不含测试密钥；保存后输入框 `value=''` 且提示“已保存” | PASS | `research/c5-sso-form-1280-light.png` |
 | SSO 测试连接 | 点“测试连接” | 命中 mock IdP 发现文档，显示授权端点 | PASS | `research/c5-sso-test-1280-light.png` |
-| 回调地址复制 | 点“复制”后读剪贴板 | 剪贴板 == `/api/auth/oidc/callback`，且为 IdP 收到的 `redirect_uri` | PASS | — |
+| 回调地址复制 | 点“复制”后读剪贴板 | 剪贴板内容 == `/api/auth/oidc/callback` == IdP 实际收到的 `redirect_uri` | PASS | — |
 | SSO 管理员登录 | 退出后点 SSO 登录 | 进入后台；会话 `source=sso`、`role=admin`；PKCE S256 + nonce + state | PASS | `research/c5-sso-sso-admin-1280-light.png` |
-| 仅 SSO 登录 | 有 SSO 管理员后关闭账号密码 | `/api/auth/config` → `password:false, sso:true`；密码登录 403；四步清单推进 | PASS | `research/c5-sso-sso-only-1280-light.png` |
-| 仅 SSO 登录页 | 退出后看登录卡片 | 无密码输入框，存在 SSO 按钮；390 宽无横向滚动 | PASS | `research/c5-sso-login-sso-only-1280-light.png`、`c5-sso-login-sso-only-390-light.png` |
+| 三项全关 | 关闭 password/register/huawei 后保存 | 持久值三项 false；effective methods 只剩 sso；`/api/auth/config` 只暴露 sso；四步清单 4/4 | PASS | `research/c5-sso-sso-only-1280-light.png` |
+| 密码登录被拒 | 三项全关后调 `/api/auth/login` | 精确 403 `login_method_disabled`（非 400） | PASS | — |
+| 锁死防护 | 密码已关时 PUT SSO `enabled=false` | 精确 409 `lockout_risk`；拒绝后 SSO 仍可用、系统仍可登录 | PASS | — |
+| 仅 SSO 登录页 | 退出后看 `/admin` 登录卡片 | 无密码输入框、有 SSO 按钮，说明含提供方名称 | PASS | `research/c5-sso-login-sso-only-1280-light.png` |
+| 前台只剩 SSO | 打开前台 `/` 登录页 | `#login` 内有 `[data-act="sso-login"]`，无密码输入框 | PASS | `research/c5-sso-front-sso-only-1280-light.png` |
+| 仅 SSO 窄屏 | 390 宽看登录页 | 溢出 0px | PASS | `research/c5-sso-login-sso-only-390-light.png` |
 
-合计：主验收 56/56、SSO 验收 21/21，控制台零错误。
+合计：主验收 **68/68**、SSO 验收 **29/29**，控制台零错误（负向用例主动触发的 409 网络日志不计）。两个脚本失败时都会返回非零退出码。
+
+## 与原需求的差异记录
+
+- 新建用户时账号为必填（前端与后端均校验），因此“改名/改账号”用例走编辑路径验证，而非新建时留空。
+- SSO 四步清单第 4 步（关闭账号密码与华为登录）取决于 huawei 开关持久值；三项全关后为 4/4，此前的 3/4 是 huawei 仍为 true 所致，与页面重载无关。
+
 
 ## 验证命令
 

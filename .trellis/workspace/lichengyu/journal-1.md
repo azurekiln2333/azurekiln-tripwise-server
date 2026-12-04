@@ -317,3 +317,15 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 证据：`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json` 与截图；逐项操作/断言/截图列在任务 `implement.md`。
 - 推送与 CI：`327852e`→`7ef6382`；run 47307989127（merge）、47312811162（test）、47313584562（docs）均 completed success。PR #7 保持 OPEN 未合并（mergeable=CONFLICTING，因未纳入 C3 主集成）。
 - 未勾选：`implement.md` 第 13 项（主线合并门）保留 `[ ]`，等主线发布门变绿。
+
+## 2026-12-04 — C5 审查阻塞复验补齐（tw-pi-4）
+
+- 基线同步：PR #7 的 base 仍是 `31ca6f4`，实际 `origin/main` 已到 `6b9b1e4`（含 C2 合并 `69dc169`）。`git merge --no-commit --no-ff origin/main` 零冲突 → `b108fe0`，合并后 npm test 165/165 + smoke 120/120。
+- 退出码：两个浏览器验收脚本此前只写 JSON 看总计；现在任一用例失败都会设置 `process.exitCode = 1` 并打印失败清单。实测失败场景退出码 1、全通过退出码 0。
+- 用户相关断言改为真实数据：改名改账号走编辑路径（新建时账号前端/后端都必填，原先“留空新建”的设计不成立），并证明新账号可登录、旧账号 401；新增“创建即停用”用例（落库 `disabled=true` 且登录 403）；Esc 关闭弹窗后断言焦点回到触发按钮。
+- 行程/关联行程改为真实内容：用原拥有者令牌写入两条每日活动（`清水寺参拜` 09:30 带备注、`岚山竹林小火车` 14:00），详情断言标题+时间+按天分组+活动备注；用户详情在归属转移后用持有者查，断言真实标题/京都/起止日期，原拥有者显示空占位。此前只查“关联行程”“每日安排”标题，无法证明能力存在。
+- AI 刷新改为断言真实网络请求：监听 `/api/admin/settings` 响应，要求至少 1 次 200，并比页面状态与 `ai.configured`。
+- SSO 关键纠正：关闭账号密码必须精确 403 `login_method_disabled`（原先接受 400）；关闭 SSO 造成锁死必须精确 409 `lockout_risk`（原先根本没测这条，且顺序颠倒导致拿不到 409）。三项全关后 persistent/effective/`/api/auth/config` 都只剩 sso，四步清单 4/4；再测锁死 409 并确认 SSO 仍可用。前台 `/` 与 `/admin` 登录页都验证只剩 SSO。
+- 密钥断言改为三项：保存后 `#sso-client-secret` 的 `value` 为空且 placeholder 提示“已保存”；`GET /api/admin/settings` 返回 `sso.hasClientSecret === true`；该响应与页面文本都不含测试密钥明文。
+- 复验结果：主脚本 68/68、SSO 脚本 29/29，退出码均为 0，控制台零错误。
+- 未扩大验收范围；PR #7 保持 OPEN，未动 main / GHCR / 仓库设置。
