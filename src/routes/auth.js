@@ -229,7 +229,8 @@ function refresh(ctx) {
         if (!fresh) return invalidGrant('用户不存在');
         if (fresh.disabled) return accountDisabled(ctx);
         if ((fresh.tokensValidAfter || null) !== expectedVersion) return invalidGrant();
-        if (!auth.gatewayRefreshAllowed(refreshToken, fresh)) return invalidGrant();
+        // 删除后重建同账号：删除前的旧令牌（含未登记的 legacy refresh）不得复活。
+        if (!auth.gatewayRefreshAllowed(refreshToken, fresh, identity)) return invalidGrant();
         if (!tokens || !tokens.access_token) return invalidGrant();
 
         // 轮转：旧 refresh 登记失效，按当前版本登记新令牌。

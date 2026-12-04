@@ -71,8 +71,7 @@ async function authenticate(request) {
     // 仅保留真正未注册过的旧网关用户兼容（迁移前签发、本地从未映射）。
     if (!user && gatewayIdentityOrphaned(token, payload)) return null;
     // 网关侧 iat 不可靠（可能缺省或来自另一签发方）：登记会话的版本是权威，不再用 iat 二次判定。
-    if (user && !gatewayAccessAllowed(token, payload, user)) return null;
-    return {
+    if (user && !gatewayAccessAllowed(token, payload, user)) return null;    return {
       sub: payload.sub,
       account: user ? user.account : (payload.username || payload.sub),
       nickname: user ? user.nickname : (payload.nickname || payload.username || '用户'),
@@ -109,6 +108,22 @@ function gatewayIdentityOrphaned(token, payload) {
   return sub ? db.hasGatewaySessionsForSub(sub) : false;
 }
 
+/**
+ * 该账号/sub 在墓碑之后是否重建过（父 design §13 C2 复查）。
+ * 删除后管理员又重建同一 account 时，上游仍认删除前签发的令牌；这些令牌不得因为「又能映射到用户」而复活。
+ * 只有真正早于墓碑存在且从未被回收的映射不受影响。
+ */
+function gatewayIdentityRecreated(user, payload) {
+  if (!user) return false;
+  const tombstone = db.findGatewayTombstone(payload.username, typeof payload.sub === 'string' ? payload.sub : '', user.account);
+  if (!tombstone) return false;
+  if (tombstone.userId && tombstone.userId === user.id) return false;
+  const at = Date.parse(tombstone.at);
+  const createdAt = Date.parse(user.createdAt);
+  if (!Number.isFinite(at)) return false;
+  return !Number.isFinite(createdAt) || createdAt >= at;
+}
+
 function tokenIsCurrent(payload, user, local = true) {
   if (!user.tokensValidAfter) return true;
   const cutoff = Date.parse(user.tokensValidAfter);
@@ -138,7 +153,8 @@ function sessionExpired(entry) {
 /**
  * 网关 access 是否可用（父 design §13 C2）。
  * 先看登记：已登记的 access 必须为同用户、status=active、未过期且版本与用户当前 tokensValidAfter 匹配，且不得已被作为 refresh 使用。
- * 只有真正未登记的旧令牌（迁移前签发、用户尚无重置版本）才兼容放行；用户一旦有重置版本，未登记一律拒绝。
+ * 未登记只兼容两种真正旧的情况：用户尚无重置版本，且该身份未被删除重建过。
+ * 用户一旦有重置版本，或删除后已重建同一账号，未登记令牌一律拒绝。
  */
 function gatewayAccessAllowed(token, payload, user) {
   const entry = db.findGatewaySession(token);
@@ -150,14 +166,15 @@ function gatewayAccessAllowed(token, payload, user) {
     if (sessionExpired(entry)) return false;
     return entry.version === version;
   }
+  if (gatewayIdentityRecreated(user, payload)) return false;
   return !version;
 }
 
 /**
  * 网关 refresh 是否可用。已登记的 refresh 必须为同用户、active、未过期且版本匹配；登出/轮转后即拒。
- * 未登记的旧 refresh 只在用户尚无重置版本时兼容放行，随后由调用方登记。
+ * 未登记的旧 refresh 只在用户尚无重置版本且身份未被删除重建时兼容放行，随后由调用方登记。
  */
-function gatewayRefreshAllowed(token, user) {
+function gatewayRefreshAllowed(token, user, payload = {}) {
   const entry = db.findGatewaySession(token);
   const version = user.tokensValidAfter || null;
   if (entry) {
@@ -167,6 +184,7 @@ function gatewayRefreshAllowed(token, user) {
     if (sessionExpired(entry)) return false;
     return entry.version === version;
   }
+  if (gatewayIdentityRecreated(user, payload)) return false;
   return !version;
 }
 
@@ -220,5 +238,5 @@ module.exports = {
   issueLocalTokens, publicUser, authenticate, requireAuth, requireAdmin, isAdmin,
   tokenIsCurrent, invalidateSessions, recordLogin, gatewayUser,
   gatewayAccessAllowed, gatewayRefreshAllowed, registerGatewaySession, registeredSessionUser,
-  gatewayIdentityOrphaned,
+  gatewayIdentityOrphaned, gatewayIdentityRecreated,
 };
