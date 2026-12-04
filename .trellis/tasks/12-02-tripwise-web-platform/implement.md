@@ -71,7 +71,7 @@
 - [x] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
 - [x] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
 - [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
-- [ ] B5 C6 完成后派发 C5。
+- [x] B5 C6 代码完成后派发 C5（发布可见性仍待用户决策）。
   - C6 代码已合入；GHCR 可见性决策阻塞 main 发布门期间，允许 C3/C5 在各自 feature 分支显式合入已通过 CI 的依赖提交继续开发。C3 已合 C2 `359d1fb`；C5 以 main 建独立 worktree 后合入 C2 与 C4 `f7cdbfc`，只实现原 C5 范围。main 合并顺序与每次合并后的全绿门保持不变，C3 的最终端点由 C5 后续同步。
 - [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
   - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
@@ -134,7 +134,14 @@
 ### 2026-12-04 最新复查与接续
 
 - [x] C2 Linux 离线夹具顺序修复 `c3e758c`；删除网关用户后仍可写行程的独立复现已交 Pi1，修复 `2276a65`、记录 `359d1fb`。本地 45/45 + smoke 120/120，push `47248130661` / PR `47248138736` success。
-- [ ] C2 最终门：独立复查发现 delete→同账号重建→新登录后，旧未登记 legacy access 复活并能读新用户行程；旧已登记access正确拒绝。已派Pi1修复tombstone只在用户不存在时生效的缺口并补HTTP回归；尚未合main。
+- [x] C2 分支审查门：`3e44efe` 修复 delete→同账号重建后旧未登记令牌复活；独立 HTTP 验证删除/重启/重建后的旧 access/refresh 拒绝，新登录与刷新正常，真正未映射 legacy 保持兼容。最终 `9c7cd92`，主 agent 本地 46/46 + smoke 120/120；push `47276082274` / PR `47276088666` success。正式合并仍等待 C6 main 发布门。
 - [x] C4 最后共享 refresh 登录代数修复 `0aad42c`；最终 `f7cdbfc` 已推送，push `47254636607` / PR `47254646939` success。feature 历史已恢复主线原 DAG，未改写 main。
-- [ ] C3 已通过 feature 合入 C2，适配器 `c3f1d33`，路由/测试及文档已推进至 `4b11785`；断流后新会话复核最终验收与CI，随后同步C2同账号重建修复。
-- [ ] PR #6 `ea7df0f` 公开方案草稿：push `47229265340` / PR `47229273945` success，最终独立审查中；等待用户明确选择 GHCR 公开或新的私有包名。不得把普通 continue 当作选项答复。
+- [ ] C3 `063214b`：`0608828` 修复关闭 SSO 后在途 callback/exchange 仍发新凭据及畸形 cookie 500；`bdf18a2` 限定撤回不必要 singleton。push `47275680323` / PR `47275687261` success，独立限定复查进行中；Pi2 新会话同步 C2 `9c7cd92`。
+- [ ] C5 已在独立 `feat/tw-admin-panel` 合入 C2/C4 至 `3aba060`，PR #7 为 draft；Pi4 接续真实管理 API 与原管理页面功能。尚未完成，不以依赖合并的 CI 代替管理 UI 验收。
+- [ ] PR #6 `73c45f6` 公开方案草稿：push `47273857741` / PR `47273863889` success；功能审查通过并修正四处文档，未合入。等待用户明确选择 GHCR 公开或新的私有包名。不得把普通 continue 当作选项答复。
+
+### 2026-12-04 06:00 UTC 续接与轮换
+
+- 主面板 `w7N:p3` 再次核对为 `gpt-6-astra ultra`，配置为 astra/xhigh。
+- 四 Pi 旧会话存在 ECONNRESET/UND_ERR_SOCKET/连接超时；保留全部在制文件及快照后新会话，显式切 `newapi/deepseek-v4.1-flash` / `max` 并核实。会话后缀分别为 `01a23fa3-5a27-73b7-aa65-273de4ff2352`、`01a23fa3-5a92-76bc-a53b-47c0420f9c72`、`01a23fa3-5a34-71ae-b3a3-c590ec8c8fbf`、`01a23fa3-5a31-7002-a2a2-4956c459d277`。
+- C2/C4 已完成，Pi1/Pi3 核对后等待正式合并；Pi2 同步最终 C2，Pi4 继续 C5，不重做已验证实现。原生审查 agent 的 429 不记为通过，按限定范围重派。
