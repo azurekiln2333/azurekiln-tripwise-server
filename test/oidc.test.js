@@ -1,0 +1,364 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { startServer } = require('./helpers/server');
+const { startMockIdp } = require('./helpers/mock-idp');
+
+/**
+ * OIDC 全流程端到端（父 design §6）：真实服务进程 + mock IdP。
+ * 覆盖登录跳转、回调、一次性交换码，以及每个失败原因码。
+ */
+
+const CLIENT_ID = 'tripwise-test-client';
+const CLIENT_SECRET = 'mock-provider-secret';
+
+function cookieFrom(response) {
+  const raw = response.headers.getSetCookie ? response.headers.getSetCookie() : [];
+  const cookie = raw.map((item) => item.split(';')[0]).join('; ');
+  return cookie;
+}
+
+/** 走一遍 login → 授权 → callback，返回回调响应。 */
+async function beginLogin(base, { next = '/admin', cookie = '' } = {}) {
+  const login = await fetch(`${base}/api/auth/oidc/login?next=${encodeURIComponent(next)}`, {
+    redirect: 'manual',
+    headers: cookie ? { cookie } : {},
+  });
+  if (login.status !== 302) return { login, authorize: null, callback: null };
+  const location = login.headers.get('location');
+  const jar = cookieFrom(login);
+  // 手动跟随到 IdP 授权端点：mock IdP 自动同意并 302 回 redirect_uri。
+  const authorize = await fetch(location, { redirect: 'manual' });
+  const callbackUrl = authorize.headers.get('location');
+  const callback = await fetch(callbackUrl, { redirect: 'manual', headers: jar ? { cookie: jar } : {} });
+  return { login, authorize, callback };
+}
+
+async function firstServer(extraEnv) {
+  const server = await startServer(extraEnv);
+  return server;
+}
+
+test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '1',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+    OIDC_ADMIN_SUBJECTS: 'mock-subject',
+  });
+  try {
+    const { login, callback } = await beginLogin(server.base);
+    assert.equal(login.status, 302);
+    const authorizeUrl = login.headers.get('location');
+    assert.match(authorizeUrl, /code_challenge_method=S256/);
+    assert.match(authorizeUrl, /state=/);
+    assert.match(authorizeUrl, /nonce=/);
+
+    assert.equal(callback.status, 302, 'callback should redirect back to the app');
+    const target = callback.headers.get('location');
+    const match = /^\/admin#sso_code=([A-Za-z0-9_-]+)$/.exec(target);
+    assert.ok(match, `unexpected callback target: ${target}`);
+
+    const exchanged = await fetch(`${server.base}/api/auth/sso/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: match[1] }),
+    });
+    assert.equal(exchanged.status, 200);
+    const body = await exchanged.json();
+    assert.equal(typeof body.access_token, 'string');
+    assert.equal(typeof body.refresh_token, 'string');
+    assert.equal(body.token_type, 'Bearer');
+    assert.equal(typeof body.expires_in, 'number');
+    assert.equal(body.user.source, 'sso');
+    assert.equal(body.user.account, 'sso:user');
+
+    // 一次性：再用同一个 code 必须失败。
+    const reused = await fetch(`${server.base}/api/auth/sso/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: match[1] }),
+    });
+    assert.equal(reused.status, 400);
+    assert.equal((await reused.json()).error, 'invalid_grant');
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('失败原因码：state 不匹配、事务缺失、IdP 报错', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '1',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  });
+  try {
+    // 没有事务 cookie 直接打回调 → transaction_expired
+    const noCookie = await fetch(`${server.base}/api/auth/oidc/callback?code=x&state=y`, { redirect: 'manual' });
+    assert.equal(noCookie.status, 302);
+    assert.match(noCookie.headers.get('location'), /auth_error=transaction_expired/);
+
+    // 事务存在但 state 不匹配 → state_mismatch
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/`, { redirect: 'manual' });
+    const jar = cookieFrom(login);
+    const mismatched = await fetch(`${server.base}/api/auth/oidc/callback?code=x&state=wrong`, {
+      redirect: 'manual',
+      headers: { cookie: jar },
+    });
+    assert.match(mismatched.headers.get('location'), /auth_error=state_mismatch/);
+
+    // IdP 返回 error → provider_error
+    idp.setTamper('providerError');
+    const providerLogin = await fetch(`${server.base}/api/auth/oidc/login?next=/`, { redirect: 'manual' });
+    const providerJar = cookieFrom(providerLogin);
+    const authorize = await fetch(providerLogin.headers.get('location'), { redirect: 'manual' });
+    const providerCallback = await fetch(authorize.headers.get('location'), {
+      redirect: 'manual',
+      headers: { cookie: providerJar },
+    });
+    assert.match(providerCallback.headers.get('location'), /auth_error=provider_error/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('失败原因码：ID Token 被篡改时 invalid_id_token', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, tamper: 'badSignature' });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '1',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  });
+  try {
+    const { callback } = await beginLogin(server.base, { next: '/' });
+    assert.equal(callback.status, 302);
+    assert.match(callback.headers.get('location'), /auth_error=invalid_id_token/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('SSO 未启用时 login 返回 sso_disabled', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '0',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  });
+  try {
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
+    assert.equal(login.status, 302);
+    assert.match(login.headers.get('location'), /^\/admin\?auth_error=sso_disabled$/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('next 不在白名单时回落到 /', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '1',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  });
+  try {
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=${encodeURIComponent('https://evil.test')}`, {
+      redirect: 'manual',
+    });
+    assert.equal(login.status, 302);
+    const jar = cookieFrom(login);
+    const authorize = await fetch(login.headers.get('location'), { redirect: 'manual' });
+    const callback = await fetch(authorize.headers.get('location'), { redirect: 'manual', headers: { cookie: jar } });
+    assert.match(callback.headers.get('location'), /^\/#sso_code=/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+
+// ---------- 管理端 + 端到端锁定 ----------
+
+async function adminToken(base, account = 'root@corp.test') {
+  const registered = await fetch(`${base}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ account, nickname: 'Root', password: 'root-pass-1' }),
+  });
+  assert.equal(registered.status, 201);
+  // ADMIN_ACCOUNTS 在启动时提权，注册后直接登录拿令牌。
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ account, password: 'root-pass-1' }),
+  });
+  assert.equal(login.status, 200);
+  return (await login.json()).access_token;
+}
+
+function ssoPayload(idp, overrides = {}) {
+  return {
+    enabled: true,
+    providerName: 'Mock IdP',
+    issuer: idp.issuer,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    scope: 'openid profile email',
+    autoCreateUsers: true,
+    allowedEmailDomains: [],
+    adminSubjects: ['mock-subject'],
+    adminEmails: [],
+    ...overrides,
+  };
+}
+
+async function putSettings(base, token, payload) {
+  return fetch(`${base}/api/admin/settings/sso`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
+test('管理端保存 SSO 设置、测试连接，并隐藏 secret', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    ADMIN_ACCOUNTS: 'root@corp.test',
+  });
+  try {
+    const token = await adminToken(server.base);
+
+    const rejected = await putSettings(server.base, token, ssoPayload(idp, { scope: 'profile email' }));
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error_description, /openid/);
+
+    const saved = await putSettings(server.base, token, ssoPayload(idp));
+    assert.equal(saved.status, 200);
+    const body = await saved.json();
+    assert.equal(body.sso.enabled, true);
+    assert.equal(body.sso.hasClientSecret, true);
+    assert.equal(body.sso.configured, true);
+    assert.ok(!JSON.stringify(body).includes(CLIENT_SECRET), 'response must not leak the client secret');
+
+    const tested = await fetch(`${server.base}/api/admin/settings/sso/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ issuer: idp.issuer, clientId: CLIENT_ID }),
+    });
+    assert.equal(tested.status, 200);
+    const probe = await tested.json();
+    assert.equal(probe.ok, true);
+    assert.equal(probe.issuer, idp.issuer);
+
+    // 未认证 / 非管理员不得改设置。
+    const anonymous = await fetch(`${server.base}/api/admin/settings/sso`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ssoPayload(idp)),
+    });
+    assert.equal(anonymous.status, 401);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('域名白名单拒绝时回调返回 not_allowed', async () => {
+  const idp = await startMockIdp({
+    clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
+    claims: { sub: 'outside-sub', email: 'user@blocked.test', email_verified: true },
+  });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    const saved = await putSettings(server.base, token, ssoPayload(idp, { allowedEmailDomains: ['corp.test'] }));
+    assert.equal(saved.status, 200);
+
+    const { callback } = await beginLogin(server.base, { next: '/' });
+    assert.equal(callback.status, 302);
+    assert.match(callback.headers.get('location'), /auth_error=not_allowed/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('只会 SSO 登录的端到端：adminSubjects 提权后关闭密码登录', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    await putSettings(server.base, token, ssoPayload(idp, { adminSubjects: [] }));
+
+    // 普通用户先登录一次，确认 SSO 账号落地。
+    const first = await beginLogin(server.base, { next: '/' });
+    const firstCode = /#sso_code=([A-Za-z0-9_-]+)/.exec(first.callback.headers.get('location'))[1];
+    const firstExchange = await fetch(`${server.base}/api/auth/sso/exchange`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: firstCode }),
+    });
+    assert.equal(firstExchange.status, 200);
+    const firstUser = (await firstExchange.json()).user;
+    assert.equal(firstUser.source, 'sso');
+
+    // 没有 SSO 管理员时关闭密码登录必须 409。
+    const denied = await fetch(`${server.base}/api/admin/settings/login-methods`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ password: false, register: false, huawei: false }),
+    });
+    assert.equal(denied.status, 409);
+    assert.equal((await denied.json()).error, 'lockout_risk');
+
+    // 把该 SSO 用户提升为管理员（adminSubjects 命中），重新登录后成为 admin。
+    await putSettings(server.base, token, ssoPayload(idp, { adminSubjects: ['mock-subject'] }));
+    const second = await beginLogin(server.base, { next: '/' });
+    const secondCode = /#sso_code=([A-Za-z0-9_-]+)/.exec(second.callback.headers.get('location'))[1];
+    const adminExchange = await fetch(`${server.base}/api/auth/sso/exchange`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: secondCode }),
+    });
+    assert.equal(adminExchange.status, 200);
+    assert.equal((await adminExchange.json()).user.id, firstUser.id);
+
+    // 现在有 SSO 管理员，关闭密码登录成功。
+    const closed = await fetch(`${server.base}/api/admin/settings/login-methods`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ password: false, register: false, huawei: false }),
+    });
+    assert.equal(closed.status, 200);
+
+    // /api/auth/config 只剩 sso。
+    const authConfig = await (await fetch(`${server.base}/api/auth/config`)).json();
+    assert.deepEqual(authConfig.methods, { password: false, register: false, huawei: false, sso: true });
+    assert.equal(authConfig.sso.loginUrl, '/api/auth/oidc/login');
+
+    // 密码登录被拒。
+    const passwordLogin = await fetch(`${server.base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: 'root@corp.test', password: 'root-pass-1' }),
+    });
+    assert.equal(passwordLogin.status, 403);
+    assert.equal((await passwordLogin.json()).error, 'login_method_disabled');
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
