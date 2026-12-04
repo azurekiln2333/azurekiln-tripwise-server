@@ -45,7 +45,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 ## 模型与会话
 
 - 主 agent（codex）必须运行在 `gpt-6-astra`，推理强度 `ultra` 或 `xhigh`；开工前自检，不满足则停下告知用户。
-- 同工作区（herdr `w7N`）的 pi 子 agent 必须使用 `newapi/gpt-6.1-sol`；由主 agent 负责切换与核对。
+- 按用户 2026-12-04 本任务专项指令，同工作区四个 pi 子 agent 全部使用 `newapi/deepseek-v4.1-flash`、thinking `max`；主 agent 负责切换与核对。
 - 出现断流 / 流中断、429 或限流、连接断开、或单个会话达到 100 轮时，开新会话并重新派发任务（先保存进度到 `implement.md` 复选框与 journal；429 先指数退避）。步骤见父任务 `implement.md` §3。
 
 ## 派发
@@ -55,5 +55,5 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 
 ## 可见性与外部操作
 
-- GitHub 仓库与 GHCR 镜像包保持**私有**；未经用户明确同意，不得改为公开、不得新增协作者或 Deploy Key。
+- GitHub 仓库已按用户 2026-12-04 指令改为**公开**；GHCR 镜像包独立保持私有，公开镜像须经用户明确授权。不得新增协作者或 Deploy Key。
 - 远端删除只限：已合并的 `feat/*`、`fix/*` 分支，以及发布验证用的 rc 标签与对应 Release；其它远端删除、仓库设置修改须先征得用户同意。

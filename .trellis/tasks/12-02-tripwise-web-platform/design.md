@@ -84,7 +84,7 @@
   1. `users[].role === 'admin'`；
   2. env `ADMIN_ACCOUNTS`（逗号分隔账号）——用户注册/登录时自动提升为 admin，启动时对已存在账号也提升；
   3. SSO 设置 `adminSubjects` / `adminEmails`（C3，SSO 登录时提升）。
-- 运维脚本 `scripts/grant-admin.js <account>`：直接改 db.json 授予 admin（容器内 `docker compose exec tripwise node scripts/grant-admin.js <account>`），并写审计事件。
+- 运维脚本 `scripts/grant-admin.js <account>`：离线直接改 db.json 授予 admin 并写审计事件。必须先停止服务，避免运行中内存快照在 SIGTERM/saveNow 时覆盖修改：`docker compose stop tripwise` → `docker compose run --rm --no-deps tripwise node scripts/grant-admin.js <account>` → `docker compose up -d tripwise`；Node 部署同样先停服务再运行脚本。
 - 中间件 `auth.requireAdmin(handler)`：先 requireAuth，再要求 `role === 'admin'`，否则 403 `{ error: "forbidden", error_description: "需要管理员权限" }`。
 - 安全护栏：不能停用/降级/删除自己；不能移除最后一个可用管理员。
 
@@ -129,11 +129,12 @@
 |---|---|---|
 | GET | `/api/admin/overview` | `{ counts: { users, activeUsers, disabledUsers, admins, trips, upcomingTrips, ongoingTrips, pastTrips, destinations, publishedDestinations, draftDestinations }, recentTrips: [AdminTrip ×5], destinationDistribution: [{ destination, count }], events: [Event ×8], attention: { ssoEnabled, ssoConfigured, passwordLogin } }` |
 | GET | `/api/admin/users` | `?q=&role=&status=active|disabled` → `{items: AdminUser[], total}`；`AdminUser = { id, account, nickname, source, role, disabled, email, createdAt, updatedAt, lastLoginAt, tripCount }`（绝不返回 passwordHash/华为 ID） |
-| POST | `/api/admin/users` | `{ account, nickname, password, role? }`（复用现有账号/昵称/密码校验） |
-| PUT | `/api/admin/users/:id` | `{ nickname?, role?, disabled?, password? }` |
+| POST | `/api/admin/users` | `{ account, nickname, password, role?, disabled? }`（复用现有账号/昵称/密码校验；disabled 默认 false） |
+| PUT | `/api/admin/users/:id` | `{ account?, nickname?, role?, disabled?, password? }`；account 仅本地账号允许修改，保持用户 id 与关联数据 |
 | DELETE | `/api/admin/users/:id` | 级联删除其行程与收藏 |
 | GET | `/api/admin/trips` | `?q=&userId=&status=upcoming|ongoing|past` → `{items: AdminTrip[], total}`；`AdminTrip = { id, title, destination, startDate, endDate, budget, owner: { id, account, nickname }, counts: { activities, todos, packing, expenses, bookings, journal, members }, updatedAt }` |
 | GET | `/api/admin/trips/:id` | 完整行程（与 `/api/trips/:id` 同形状）+ `owner` |
+| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, notes? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
 | PUT | `/api/admin/trips/:id` | 可改基础字段（复用 trips 校验）及 `userId`（转移归属） |
 | DELETE | `/api/admin/trips/:id` | |
 | GET | `/api/admin/destinations` | 全部（含草稿） |
@@ -215,3 +216,30 @@
 - 每个代码/工作流分支必须创建 PR；当前提交的 push 与 PR 检查通过后，主 agent 按 §11 本地 no-ff 合并并推送 main。
 - settings.assertNotLockout 统一使用对象签名 `({ password, ssoEnabled })`。
 - C1 Windows 测试目录使用 E:/MyNewProjects/Temp/azurekiln-tripwise-server-validation-YYYYMMDD 并回收到 ARecyclerBin；测试 helper 为后续任务共享。
+
+### 2026-12-04 C4 审查补充：跨源 API 与会话竞态
+
+- `?api=` 跨源连接由部署者通过 `WEB_API_ORIGINS` 环境变量显式授权，逗号分隔 HTTP(S) origin；默认空，仅 `connect-src 'self'`。静态 HTML CSP 加入这些 origin，不读取 query 生成 CSP，不允许通配符。
+- `src/config.js` 唯一解析入口，导出 `webApiOrigins: string[]`。每项 trim 后必须是无凭据、无路径（可选尾斜杠）、无 query/hash 的 HTTP(S) origin；规范化去重。非法值启动时报错 `WEB_API_ORIGINS must contain only HTTP(S) origins`，不输出原值。远端 API 的 CORS 仍须允许前端来源。
+- C4 额外拥有该修复所需的 `src/config.js`、`src/static.js`、`.env.example`、静态/配置测试；与 C2/C3 的 env 变更只合并各自字段，不覆盖。
+- 前端保存令牌前校验请求发起时的会话/连接代数。退出、切换服务或新登录使旧 refresh 失效；延迟响应不得恢复旧登录或覆盖新登录。
+- 验收：缺省 CSP 拒绝跨源；配置可信本地测试 API 后真实浏览器连接成功；非法 origin 启动失败；延迟 refresh 在退出/重登录/换服务后均不写回令牌。
+
+### 2026-12-04 C2 审查补充：网关会话与 SSO 管理员
+
+- 用户已确认跨层验收修复。网关凭据/API返回格式保持不变；`db.json` 新增可选 `gatewaySessions` 集合，迁移缺省为空。仅记录网关令牌的 SHA-256 哈希、用户 id、当前 `tokensValidAfter` 版本、类型/状态与到期信息；绝不保存明文令牌。
+- 密码登录成功时登记该次网关 access/refresh 的用户及会话版本，refresh 前验证原令牌的登记版本与停用状态；轮转后使旧 refresh 登记失效并登记新令牌。请求等待上游期间若用户被停用/重置/删除，返回前再次核验，拒绝发回已过期版本的令牌。
+- 兼容已有网关会话：尚无 `tokensValidAfter` 的用户可继续使用旧令牌，并在验证身份后的刷新中登记。已有重置/停用版本的用户，未登记的旧 refresh 必须拒绝；不得拿新 access 的 iat 代替原 refresh 的会话版本。
+- 对已有重置版本的用户，网关 access 必须匹配当前版本登记；防止旧上游 refresh 在服务外换出新 iat 的 access 绕过本地吊销。正常重新密码登录会登记当前版本，不受旧会话影响。`authenticate` 与 `/api/introspect` 使用一致判断；登出也使对应登记失效。
+- 持久 password=false 时，停用/降级/删除管理员还须保证至少保留一个未停用且有 `ssoSubject` 的管理员。`FORCE_PASSWORD_LOGIN` 应急覆盖不得绕过此持久护栏。与现有自我保护、最后管理员保护共同生效。
+- 验收：旧网关 refresh 在密码重置或停用再启用后返回401，已停用用户返回403；新密码登录后可正常刷新；首次迁移旧用户无重置版本时仍可用；并发重置/删除不得发新会话；数据库/审计无明文token。SSO-only三条管理员破坏性操作返回409，设置和用户数据保持原样。
+
+### 2026-12-04 C2/C5 补充：保留原管理面板功能
+
+- 用户在说明后端遗漏的四项能力及跨模块影响后回复 `continue`，批准补齐。C2 实现后端，C5 接入原入口，保持既有布局与交互。
+- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `parseTripBody` 与 `db.createTrip`，包括备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
+- `PUT /api/admin/users/:id` 的 `account` 用现有邮箱/手机号校验与 trim/lowercase 规范化；重复返回 409 `account_exists`。只有 `source=local` 可改账号；其他来源改账号返回 409 `conflict`。同值为无操作；真正变更时保持 id、行程与收藏，吊销旧会话并写不含凭据的审计。密码重置与管理员保护继续生效。
+- `POST /api/admin/users` 的 `disabled` 仅接受布尔值，缺省 false；创建为停用的账号登录返回 403。角色/账号/密码规则沿用 C2。
+- `/api/admin/trips?q=` 继续匹配标题、目的地和归属用户昵称；`/api/admin/destinations?q=` 继续匹配名称、地区和标签。匹配不区分大小写，过滤在分页前执行。目的地列表 `published=true|false` 筛选发布/草稿，缺省全部，其他值返回 400。
+- C5 保留新建指定归属行程、用户账号编辑与创建停用、备注编辑、详情完整每日安排、用户关联行程详情、目的地详情、AI 状态刷新、清除筛选、指标跳转、三态主题、hash 直达、弹窗键盘与焦点行为。目的地新增默认草稿，标签支持顿号及中英文逗号；桌面表格/移动卡片与原件一致。
+- 验收以 HTTP 与浏览器真实操作为准：指定归属创建→目标用户可读；账号修改→原账号不能登录、新账号可登录且关联数据不变；创建停用→403；昵称/标签搜索跨页总数正确；草稿/发布筛选正确。错误示例：只隐藏缺失能力入口或在浏览器假保存；正确做法：保留原入口并调用管理 API。

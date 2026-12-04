@@ -1,0 +1,43 @@
+services:
+  tripwise:
+    image: "${TRIPWISE_IMAGE:-ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest}"
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8787"
+      DATA_DIR: /app/data
+    ports:
+      - "${TRIPWISE_BIND_HOST:-127.0.0.1}:${TRIPWISE_PORT:-8787}:8787"
+    volumes:
+      - ./data:/app/data
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  watchtower:
+    image: nickfedor/watchtower:1.23.2
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_SCOPE: "${COMPOSE_PROJECT_NAME:-tripwise}"
+      WATCHTOWER_POLL_INTERVAL: "${WATCHTOWER_POLL_INTERVAL:-600}"
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${DOCKER_CONFIG_DIR:-~/.docker}/config.json:/config.json:ro"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

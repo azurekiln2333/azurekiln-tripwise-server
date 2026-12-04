@@ -3,7 +3,7 @@
   "name": "tw-deploy-cicd",
   "title": "C6 容器化部署与 CI/CD（对齐 cnb2api-panel）",
   "description": "Dockerfile（入口脚本降权）、拉取版/构建版两份 compose、watchtower 自动更新、nginx 示例、GitHub Actions 测试 + 容器冒烟 + GHCR 多架构镜像 + 标签发布",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
