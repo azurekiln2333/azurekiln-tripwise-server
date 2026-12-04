@@ -97,3 +97,7 @@ pm test 卡住即此因）。
 ode --check 通过，
 pm test 44/44 + smoke 120/120 全绿；反向验证：临时移除该比较项时用例挂起（回归确实守住）。
 - 保留的 5 项在制文档/验收脚本更新：implement.md 勾选（44/44、baf4249 三次回归修复、清理、merge 标题修正、docs 轮换说明）、docs/web.md 重登不复用旧 refresh、c4-token-rotation-browser.js 改用 TW.session() 并新增 relogin 用例、两份 c4-*-result.json 证据刷新。
+- 收尾会话（接续 UND_ERR_SOCKET 后第 N 次轮换）：复核发现 af4249 只写了 uthGeneration 字段未比较，导致 relogin 回归挂起；补比较（ aad42c），并整合 5 项在制文档/验收（885595c）。
+pm test 44/44 + smoke 120/120、
+ode --check 通过。
+- 推送受阻：远端 PR #3 分支停在重写前旧链 5732650，本地为合法重写链（merge 标题修正）。只读核对：旧头与本地 HEAD 相较仅 8 个文件差异、无远端独有文件与内容（新增均为本轮修复/证据），合并会把 30 个旧提交重复引入，故不走 merge。
