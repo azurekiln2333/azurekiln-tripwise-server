@@ -197,3 +197,6 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 修复 42b1d12 fix(sso): recheck sso switch after upstream awaits：在 identityFromClaims 之后、upsertSsoUser 与发码之前重新读实时 settings.getSsoStatus()，disabled/unconfigured 直接 failure(sso_disabled)。用户同步映射与发码之间无 await，故未过度抽象。
 - 回归测试先红后绿：mock-idp 新增 blockTokenEndpoint()（挂起 /token 响应 + tokenPending 标记），测试 beginLogin→block→waitFor(tokenPending)→PUT enabled=false→release→断言 302 /admin?auth_error=sso_disabled、无 sso_code、上游 token 确实被调用、db.json 内无任何带 ssoIssuer/ssoSubject 的用户。移除修复后该例 1/1 红，恢复后绿。
 - 验证：npm test 114/114 node tests + smoke 120/120（原 113 + 本回归）。仅改 routes/oidc.js、test/helpers/mock-idp.js、test/oidc.test.js，未重构其它模块；bad-cookie 与 singleton 撤回未重做，C2 未重合。
+- 推送与 CI：TLS 间歇故障，重试后 git push 成功 94379d1..4dccae9；PR #5 headRefOid=4dccae9，OPEN、draft=true、MERGEABLE。
+- 读 CI 时 GitHub API 连续 EOF（gh auth status 也 X Failed to log in，属本机到 api.github.com 的网络故障，非 token 失效）。未提前宣布 C3 完成；待 API 恢复后需复核 4dccae9 的 push/pull_request 两个 run。
+- 本地最终确认：HEAD=4dccae9，工作树干净，main..HEAD 无任何署名尾部，npm test 114/114 + smoke 120/120。
