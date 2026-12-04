@@ -62,7 +62,7 @@ exec "$@"
       DATA_DIR: /app/data
 ```
 
-watchtower 增加私有镜像凭据挂载：
+默认 `docker-compose.yaml` 中的 watchtower 只挂载 Docker socket，不引用 `config.json`；公开镜像无需登录或创建凭据文件。仅在使用私有镜像时，叠加 `docker-compose.private.yaml` 提供凭据挂载：
 
 ```yaml
     volumes:
@@ -70,7 +70,12 @@ watchtower 增加私有镜像凭据挂载：
       - ${DOCKER_CONFIG_DIR:-~/.docker}/config.json:/config.json:ro
 ```
 
-注意：`config.json` 不存在时 Docker 会把它创建成目录并导致 watchtower 读取失败 → `docs/deploy.md` 要求先 `docker login ghcr.io`（私有包必须）或 `mkdir -p ~/.docker && [ -f ~/.docker/config.json ] || echo '{}' > ~/.docker/config.json`。
+私有镜像先按 `docs/deploy.md` 执行 `docker login ghcr.io -u <github-user>`，确认 `config.json` 存在，并将 `.env` 中的 `DOCKER_CONFIG_DIR` 设为该文件所在的绝对目录。缺失文件会被 Docker 创建成目录，导致 watchtower 读取失败。拉取和启动时显式叠加覆盖文件：
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml pull
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml up -d
+```
 
 ## 4. CI 作业图
 

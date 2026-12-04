@@ -42,4 +42,3 @@
 
 - [ ] GHCR 包实测为 public（`main` run `47216660376`：`Expected GHCR package visibility=private, got: public`）。`fix/tw-ghcr-visibility` 已准备好「接受公开镜像」的代码/文档/spec 修复（发布体检接受 public 并验证匿名拉取、默认 compose 不再强挂 `config.json`、私有镜像改为可选 override、部署文档与 spec 同步）。
 - [ ] **待用户明确同意镜像保持公开后才能合入**；本分支不改任何可见性设置、不发布镜像、不合 `main`。若用户选择私有，主 agent 重新定向（新私有包名或恢复 private + 登录流程）。
-

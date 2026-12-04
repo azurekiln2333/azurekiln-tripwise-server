@@ -68,5 +68,3 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 - [x] 每步 `npm test`（9/9 + smoke 120/120）、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验通过。
 - [ ] **合入前置条件（未满足）**：用户尚未明确同意 GHCR 镜像包保持公开（PR #6 标注 Pending explicit GHCR public approval）。本 fix 分支的 push / PR CI 只跑 `test` 与 `docker-smoke`（不发布镜像），`image` 作业仅在 `main`/`v*` 触发；**只有用户明确同意公开镜像后，主 agent 才能合并本分支**；若用户选择其他方案，由主 agent 按回收规则重新定向。
 - [ ] 合并后 `main` 的 `image` 作业必须在公开包前提下通过匿名拉取断言；该验收由主 agent 在合并后完成。
-- [ ] 合并后 `main` 的 `image` 作业必须在公开包前提下通过匿名拉取断言；该验收由主 agent 在合并后完成。
-
