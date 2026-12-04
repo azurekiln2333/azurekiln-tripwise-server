@@ -62,7 +62,7 @@ exec "$@"
       DATA_DIR: /app/data
 ```
 
-默认 `docker-compose.yaml` 中的 watchtower 只挂载 Docker socket，不引用 `config.json`；公开镜像无需登录或创建凭据文件。仅在使用私有镜像时，叠加 `docker-compose.private.yaml` 提供凭据挂载：
+GitHub 仓库与默认 GHCR 镜像包均公开，使用现有镜像地址。默认 `docker-compose.yaml` 中的 watchtower 只挂载 Docker socket，不引用 `config.json`；拉取与自动更新均无需登录或创建凭据文件。仅在使用自选私有镜像时，叠加可选 `docker-compose.private.yaml` 提供凭据挂载：
 
 ```yaml
     volumes:
@@ -85,6 +85,7 @@ test ──► docker-smoke ──► image (push main | v*) ──► release (
 
 - 全局 `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} }`（main 上不取消，保证每个 main 提交都出镜像）。
 - `image` 条件：`github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))`。
+- 发布后只读验证仓库与 GHCR 包均为 public，并用空 `DOCKER_CONFIG` 匿名拉取本次 digest。原私有约束是规划者假设，已按用户 2026-12-04 更正作废；改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
 - metadata-action：
 
 ```yaml

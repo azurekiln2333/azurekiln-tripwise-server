@@ -7,8 +7,8 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 ## 2. Signatures
 
 - Runtime command: `docker-entrypoint.sh <command...>`; root invocation prepares `DATA_DIR`, best-effort assigns it to `node:node`, then uses `setpriv` to execute as `node`. Non-root invocation executes the command directly.
-- Pull deployment: `docker compose -f docker-compose.yaml up -d`. Works anonymously when the package is public.
-- Private package only: add `-f docker-compose.private.yaml` so Watchtower can read `config.json`.
+- Pull deployment: `docker compose -f docker-compose.yaml up -d`. The default GHCR package is public and pulls anonymously without Docker login.
+- Optional custom private image: add `-f docker-compose.private.yaml` so Watchtower can read `config.json`.
 - Source build: `docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build`.
 - Admin recovery: stop `tripwise`, run `docker compose -f docker-compose.yaml run --rm --no-deps tripwise node scripts/grant-admin.js <account>`, then start it again. Never access the JSON store concurrently from this one-off writer.
 
@@ -23,7 +23,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - `.env.example` leaves `APP_VERSION` commented out. Compose `env_file: .env` injects empty values too, so an uncommented empty `APP_VERSION` would override the version baked into the image. Override only with an explicit value; the template path is asserted in the smoke test and the published image.
 - `.dockerignore` is allowlist-based. The image includes only app files and the explicitly approved scripts; runtime `data/`, `.env`, `.trellis/`, reference material, and test-only scripts must not enter the image.
 - On `main` pushes, explicitly publish `latest`, `main`, and `sha-<7>` tags. `docker/metadata-action` automatic latest generation stays disabled so version tags do not acquire an unintended latest alias. The `sha-<7>` tag is restricted to the default branch (`enable={{is_default_branch}}`) so no version release can rewrite a tag used for rollback. Version tags publish semver tags only and do not publish latest or sha tags.
-- The source repository is public and this scheme assumes a public GHCR package. The package visibility is controlled by the maintainer separately and is never changed by code, docs or CI. Publication verification is read-only: use the workflow token to verify the repository is public, that package visibility is exactly `public` (any other value, including `private` or empty, fails the job without being "fixed"), tags attached to the just-built digest, amd64+arm64 manifests, the image file allowlist and an exact `APP_VERSION`; emit only non-sensitive conclusions to the Actions summary. The job also proves anonymous access with an empty `DOCKER_CONFIG`. Release CLI calls must pass the repository explicitly because that job does not check out the repository.
+- The source repository and GHCR package are public. The earlier private constraint was a planner assumption and was revoked by the user's December 4, 2026 correction. Obtain user consent before changing visibility, adding collaborators or adding a Deploy Key. Publication verification is read-only: use the workflow token to verify the repository is public, that package visibility is exactly `public` (any other value, including `private` or empty, fails the job without being "fixed"), tags attached to the just-built digest, amd64+arm64 manifests, the image file allowlist and an exact `APP_VERSION`; emit only non-sensitive conclusions to the Actions summary. The job also proves anonymous access with an empty `DOCKER_CONFIG`. Release CLI calls must pass the repository explicitly because that job does not check out the repository.
 
 ## 4. Validation & error matrix
 

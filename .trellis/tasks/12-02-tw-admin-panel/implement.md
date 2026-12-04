@@ -2,7 +2,7 @@
 
 工作目录：`../tripwise-wt/tw-admin-panel`（分支 `feat/tw-admin-panel`，基于含 C2 的 `main`）。每步提交（Conventional Commits，无署名）并 `git push`。
 
-> 2026-12-04 调度补充：主线发布门等待用户决定 GHCR 可见性时，由主 agent 在 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-admin-panel-20261204` 建 worktree，基于 main 合入已通过 CI 的 C2 `359d1fb` 与 C4 `f7cdbfc` 供开发。步骤 0 的 C2-main 检查延至正式合并门，先完成现有管理功能；步骤 9 同步 C3 最终端点。主线合并仍依次 C2、C3、C4、C5，未完成依赖不勾选最终验收。
+> 2026-12-04 调度补充：此前主线发布门等待 GHCR 决策期间，由主 agent 在 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-admin-panel-20261204` 建 worktree，基于 main 合入已通过 CI 的 C2 `359d1fb` 与 C4 `f7cdbfc` 供开发。该决策现已答复：保留现有 public 包，原私有假设作废；`05441d7` / `47355249144` 已恢复发布门。步骤 0 的 C2-main 检查延至正式合并门，先完成现有管理功能；步骤 9 同步 C3 最终端点。主线合并仍依次 C2、C3、C4、C5，未完成依赖不勾选最终验收。
 
 - [ ] 0. 确认 C2 已合并（`git log main --oneline | grep -i "merge feat/tw-backend-platform"`）；`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-admin-panel`；读 AGENTS.md 项目规则、父 prd/design §5 §6 §8、本任务 prd/design、前端 spec、C2 的 `docs/admin.md`
 - [ ] 1. `feat(admin-web): add admin api client with demo adapter`：`web/assets/admin-api.js`、`admin.html` 脚本顺序；`test/web-admin-api.test.js`（沙箱 helper 若不存在则同时新增）

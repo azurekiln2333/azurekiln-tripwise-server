@@ -13,12 +13,16 @@ mkdir -p data
 
 `.env.example` 中的 `APP_VERSION` 保持注释状态。容器镜像已内置构建版本（`main-<sha>` 或 `X.Y.Z`），而 compose 的 `env_file` 会把 `.env` 里的空值同样注入容器，从而覆盖镜像版本。只有确实要把运行版本号改成其他标识时才取消注释并显式写值。
 
-源码仓库是公开的。GHCR 镜像包的可见性由维护者单独控制，本指南和 CI 都不修改它：
+GitHub 源码仓库与默认 GHCR 镜像包均为公开，可匿名拉取。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意；CI 只读核对现有可见性：
 
 - 公开镜像（默认）：无需 `docker login`，直接 `pull` / `up -d` 即可，watchtower 也能匿名检查更新。
-- 私有镜像：拉取前先认证，并在每条命令上叠加 `docker-compose.private.yaml`，让 watchtower 复用同一凭据。
+- 自选私有镜像（可选）：拉取前先认证，并在每条命令上叠加 `docker-compose.private.yaml`，让 watchtower 复用同一凭据。
 
-公开镜像无需任何预处理；按下一节直接启动即可。若镜像包为私有，请先按本节完成登录。
+默认公开镜像无需 Docker 登录或凭据配置；按「拉取预构建镜像」一节直接启动即可。
+
+### 可选：自选私有镜像的凭据
+
+仅在 `TRIPWISE_IMAGE` 指向自选私有镜像时执行本节。默认公开镜像跳过本节。
 
 创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录（`$HOME/.docker/config.json`），叠加的私有镜像覆盖文件只读挂载该文件。
 
@@ -93,7 +97,7 @@ docker compose -f docker-compose.yaml pull tripwise
 docker compose -f docker-compose.yaml up -d tripwise
 ```
 
-不要通过修改 GHCR 包的可见性来绕开运维流程；可见性更改须由维护者明确决定。只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
+只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
 
 ## 数据备份与恢复
 

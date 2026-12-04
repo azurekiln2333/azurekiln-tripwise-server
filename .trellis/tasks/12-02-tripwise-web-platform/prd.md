@@ -60,7 +60,7 @@
 
 ## 风险与需用户决策项
 
-- **可见性**：GitHub 仓库已按用户 2026-12-04 指令改为 public。GHCR 包独立保持 private，服务器用 `docker login ghcr.io` 后由 watchtower 拉取；公开镜像须经用户明确授权。
+- **可见性（已答复）**：GitHub 仓库与现有 GHCR 镜像包均为 public，保留原镜像地址，默认匿名拉取、免 `docker login`。此前私有约束是规划者加入并误写为用户要求的假设，已于 2026-12-04 作废；不创建新的私有包。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
 - **真实 IdP**：自动化测试用 mock IdP 覆盖；真实 IdP（如 azurekiln-oauth2 / Keycloak / Casdoor）需要用户在管理面板填 issuer/client，并在 IdP 注册回调 `https://<域名>/api/auth/oidc/callback`。
 - **移动端兼容**：关闭账号密码/华为登录后，现有 Flutter/HarmonyOS App 若未实现 SSO 将无法登录——这是用户明确想要的行为，但需在 README 标注；App 可读 `/api/auth/config` 决定显示哪些按钮。
 - **gateway 模式**：配置了 `OAUTH2_TOKEN_URL` 时账号密码登录走网关；登录方式开关在 gateway 模式下同样生效。

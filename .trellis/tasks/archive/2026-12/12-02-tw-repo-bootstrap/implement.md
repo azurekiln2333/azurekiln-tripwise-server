@@ -1,5 +1,7 @@
 # C1 执行清单（codex）
 
+> 2026-12-04 更正：下文 private/私有创建步骤是已执行的历史事实，来源为规划者假设而非用户要求；该假设已作废。仓库与现有 GHCR 包均为 public，不需重新创建仓库或包。
+
 - [x] 0. `python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-repo-bootstrap`
 - [x] 1. `node scripts/smoke.js` 通过 → `git add .env.example README.md scripts/smoke.js src/config.js src/server.js src/routes/ai.js` → `git commit -m "feat(ai): add llm-backed chat and itinerary endpoints"`
 - [x] 2. 追加 `.gitignore` / `.gitattributes`（design §1#2、§2）→ `git status` 确认 `history.json`、`.qfli/`、`demo/`、`588c64fc-*/` 不再出现 → 提交

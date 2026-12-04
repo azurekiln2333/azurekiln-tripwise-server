@@ -46,5 +46,5 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 ## 2026-12-04 主线集成状态
 
 - [x] 主 agent no-ff 合入 `main@69dc169`，合后 `npm test` 46/46 + smoke 120/120，已推送；PR #2 MERGED。
-- [ ] main 发布门：`47307162808` 的 test/docker-smoke success，image 返回 `Expected GHCR package visibility=private, got: public`。待用户明确选择新私有包或授权现有公开镜像后修复；不以本地/PR 绿替代主线发布门。
-- [ ] main 全绿后回收 worktree 并清理本地/远端分支。
+- [x] main 发布门：历史 run `47307162808` 的 test/docker-smoke success，image 因旧规划的 private 断言失败。用户已答复保持现有 public 包，PR #6 合入 `05441d7` 后 run `47355249144` completed success，含匿名拉取验证。
+- [x] main 全绿后，worktree 已移至 `E:/MyNewProjects/Temp/ARecyclerBin/tripwise-tw-backend-platform-9c7cd92-20261204`，文件保留；本地/远端分支已清理。

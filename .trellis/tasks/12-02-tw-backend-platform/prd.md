@@ -35,4 +35,4 @@
 
 - 最终分支 `9c7cd92`，push `47276082274` / PR `47276088666` success；独立审查检查 26 个分支提交，Conventional 格式、72 字符限制与无署名通过。
 - 合入 `main@69dc169` 后重新执行 `npm test`：46/46 单元/HTTP 集成、120/120 smoke。迁移见 `test/migration.test.js`，权限/管理/安全形状见 `test/admin.test.js`，登录方式与应急见 `test/login-methods.test.js`，会话失效见 `test/auth-platform.test.js` 和 `test/auth-gateway-sessions.test.js`，目录/收藏见 `test/catalog.test.js`。
-- PR #2 已为 MERGED。main CI `47307162808` 的 test/docker-smoke success，image 因既有 GHCR 包 public 与 private 断言冲突而 failure；发布门未通过，分支/worktree 保留待后续全绿再回收，任务尚未归档。
+- PR #2 已为 MERGED。历史 main CI `47307162808` 的 image 因旧规划的 private 断言 failure；用户已答复保留现有 public 包，PR #6 合入 `05441d7` 后 run `47355249144` completed success，发布门恢复，分支/worktree 按回收规则处理，任务尚未归档。

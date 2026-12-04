@@ -1,6 +1,6 @@
 # C6 容器化部署与 CI/CD（对齐 cnb2api-panel）
 
-> 父任务：`../12-02-tripwise-web-platform/`。契约以父 `design.md` §9（部署）、§10（CI/CD）为准。执行者：pi-4（`tw-pi-4`，`w7N:p6`），worktree `../tripwise-wt/tw-deploy-cicd`，分支 `feat/tw-deploy-cicd`。依赖：C1 已合并（`web/`、`src/static.js`、`HOST`、`npm test`、最小 `ci.yml`、`scripts/ci-backend.sh`、GitHub 仓库；仓库于 2026-12-04 由用户决定改为 public，GHCR 包仍私有）。完成后 pi-4 转做 C5。
+> 父任务：`../12-02-tripwise-web-platform/`。契约以父 `design.md` §9（部署）、§10（CI/CD）为准。执行者：pi-4（`tw-pi-4`，`w7N:p6`），worktree `../tripwise-wt/tw-deploy-cicd`，分支 `feat/tw-deploy-cicd`。依赖：C1 已合并（`web/`、`src/static.js`、`HOST`、`npm test`、最小 `ci.yml`、`scripts/ci-backend.sh`、GitHub 仓库）。GitHub 仓库与 GHCR 镜像包均公开，镜像可匿名拉取；2026-12-04 用户更正：原私有约束是规划者假设，已作废。完成后 pi-4 转做 C5。
 
 ## Goal
 
@@ -24,21 +24,21 @@
    - `release`（needs image；仅 `v*` 标签）：`permissions: contents: write`；该作业不 checkout，因此 `gh release view/create` 必须显式 `GH_REPO: ${{ github.repository }}` 或 `--repo`；`gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes`（含 `-` 加 `--prerelease`；已存在则跳过）。
    - 动作版本与 cnb2api-panel 工作流一致（`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/login-action@v4`、`docker/build-push-action@v7`）；`docker/metadata-action`、`docker/setup-qemu-action` 用 `gh api repos/docker/<name>/releases/latest --jq .tag_name` 查询的当前主版本。
 8. **`.env.example` 段落**：`TRIPWISE_IMAGE`、`TRIPWISE_BIND_HOST`、`TRIPWISE_PORT`、`COMPOSE_PROJECT_NAME`、`WATCHTOWER_POLL_INTERVAL`、`DOCKER_CONFIG_DIR`，并强调容器部署必须设置 `JWT_SECRET`、建议设置 `SETTINGS_ENCRYPTION_KEY`、反代时设置 `PUBLIC_URL`/`TRUST_PROXY=1`。
-9. **`docs/deploy.md`**：拉取版部署（公开镜像免登录默认路径；私有镜像先 `docker login ghcr.io -u <user>` 用 `read:packages` PAT 并叠加 `docker-compose.private.yaml`；不得自行把包设为公开）、构建版部署、自动更新原理与关闭方法、固定版本/回滚（`TRIPWISE_IMAGE=...:sha-<old>`）、数据备份（`./data` 含 `db.json`、`.dev-jwt-secret`、`master.key`）、应急（stop → `docker compose run --rm --no-deps tripwise node scripts/grant-admin.js <账号>` → up -d、`FORCE_PASSWORD_LOGIN=1`）、nginx 与单端口说明、首次管理员（`ADMIN_ACCOUNTS`）。
+9. **`docs/deploy.md`**：拉取版部署（默认公开镜像免登录；使用自选私有镜像时才执行 `docker login ghcr.io -u <user>`，使用 `read:packages` PAT 并叠加可选 `docker-compose.private.yaml`）、构建版部署、自动更新原理与关闭方法、固定版本/回滚（`TRIPWISE_IMAGE=...:sha-<old>`）、数据备份（`./data` 含 `db.json`、`.dev-jwt-secret`、`master.key`）、应急（stop → `docker compose run --rm --no-deps tripwise node scripts/grant-admin.js <账号>` → up -d、`FORCE_PASSWORD_LOGIN=1`）、nginx 与单端口说明、首次管理员（`ADMIN_ACCOUNTS`）。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
 
 ## Acceptance Criteria
 
 - [x] 分支 CI（run `46819845506`，`811ed8b`）：`docker build .` 成功；容器内 `GET /api/health` 返回 `version`；`/`、`/admin`、`/share`、`/assets/*` 同端口可访问；`/app/data` 归属 `node`，PID 1 以 uid 1000 运行。
 - [x] `docker compose -f docker-compose.yaml config -q` 与 `-f docker-compose.yaml -f docker-compose.build.yaml config -q` 通过（分支 CI）。
 - [x] 分支推送时 `test`、`docker-smoke` 成功，`image`/`release` 被跳过（不是失败）。最终分支提交 `bd82e60`：push run `47206945832`、PR run `47206955542` 的 `test` 与 `docker-smoke` 均 success，`image`/`release` 按事件 skipped。
-- [ ] 合并到 `main` 后（发布后只读验收，交由主 agent）：`image` 作业成功，`ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`、`:main`、`:sha-<7位>` 存在（`gh api /user/packages/container/azurekiln-tripwise-server/versions` 可查），镜像为 amd64+arm64。
+- [x] 合并到 `main` 后发布验收：`05441d7` 的 CI `47355249144` completed success，`image` 成功；发布检查确认 `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`、`:main`、`:sha-05441d7` 指向本次 digest，镜像含 amd64+arm64，空 `DOCKER_CONFIG` 下匿名拉取通过。
 - [x] 镜像中不含 `.env`、`data/`、`.trellis/`、`588c64fc-*`（分支 CI 断言 `/app` 只见 `docker-entrypoint.sh package.json scripts src web`）。
-- [x] 源码仓库为 public（`gh repo view --json visibility` = PUBLIC）；包可见性由维护者单独决定，代码/文档/CI 均不修改它（后续 fix 分支的发布体检严格要求 public，private 或未知值均失败）。
+- [x] 源码仓库与 GHCR 镜像包均为 public；`05441d7` 的发布体检通过仓库 public、包 public 与匿名拉取断言。CI 只读核对可见性；改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
 - [x] `.env.example` 的 `APP_VERSION` 保持注释，模板路径不会覆盖镜像内置版本；冒烟与发布后体检分别断言。
-- [x] 发布后体检的版本断言严格等于构建版本（经 `EXPECTED_APP_VERSION` 传入，不覆盖镜像内 `APP_VERSION`），兼容 `main-<sha7>`、正式版与 `1.0.0-rc.1` 等预发布；`type=sha` 标签仅 main 生成。分支 CI 部分已验证，发布后只读体检待 main/tag。
+- [x] 发布后体检的版本断言严格等于构建版本（经 `EXPECTED_APP_VERSION` 传入，不覆盖镜像内 `APP_VERSION`），兼容 `main-<sha7>`、正式版与 `1.0.0-rc.1` 等预发布；`type=sha` 标签仅 main 生成。`05441d7` 的 main 发布体检已通过；预发布标签链路由 C7 验证。
 - [x] `docs/deploy.md` 中的命令可直接复制执行；提交规范、无署名。
 
 ## 后续修复分支 `fix/tw-ghcr-visibility`（2026-12-04）
 
-- [ ] GHCR 包实测为 public（`main` run `47216660376`：`Expected GHCR package visibility=private, got: public`）。`fix/tw-ghcr-visibility` 已准备好「接受公开镜像」的代码/文档/spec 修复（发布体检接受 public 并验证匿名拉取、默认 compose 不再强挂 `config.json`、私有镜像改为可选 override、部署文档与 spec 同步）。
-- [ ] **待用户明确同意镜像保持公开后才能合入**；本分支不改任何可见性设置、不发布镜像、不合 `main`。若用户选择私有，主 agent 重新定向（新私有包名或恢复 private + 登录流程）。
+- [x] 历史失败保留：`main` run `47216660376` 返回 `Expected GHCR package visibility=private, got: public`。该断言来自规划者的私有假设，已按用户 2026-12-04 更正撤销。PR #6 的公开镜像修复已 no-ff 合入 `05441d7`，不改变现有包名或可见性。
+- [x] 原「等待用户选择 GHCR」条目已答复：保留当前 public 镜像，不建新私有包。`05441d7` 的 CI `47355249144` success，含公开可见性与匿名拉取验证。
