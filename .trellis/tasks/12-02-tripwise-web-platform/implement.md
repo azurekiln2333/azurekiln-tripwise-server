@@ -77,6 +77,8 @@
   - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
   - [ ] C6 main 首次镜像发布 success、GHCR 私有/标签/双架构验证与工作树回收。
     - `38d81b0` run `47215879871` 与 `6473b09` run `47216660376` 的 test/docker-smoke 均通过，image 构建推送成功，但发布后 API 返回包 `public` 与约定 `private` 冲突，导致 image job failure。镜像清单已独立验证 amd64/arm64；等待用户明确选择公开镜像或新的私有包名。Pi 4 在 `fix/tw-ghcr-visibility` 准备公开方案草稿，未授权合并。
+  - [x] C2 `9c7cd92` 分支审查与 CI 通过；主 agent 已 no-ff 合入 `69dc169`，合后 46/46 + smoke 120/120，PR #2 MERGED。
+  - [ ] C2 main 发布门与回收：run `47307162808` test/docker-smoke success，image 因既有包 public/private 断言 failure；尚未回收分支/worktree。后续 C3/C4/C5 主线合并等待发布门恢复。
 - [ ] C2' 执行 C7。
 
 ## 5. 审查门（每个分支合并前）
@@ -145,3 +147,11 @@
 - 主面板 `w7N:p3` 再次核对为 `gpt-6-astra ultra`，配置为 astra/xhigh。
 - 四 Pi 旧会话存在 ECONNRESET/UND_ERR_SOCKET/连接超时；保留全部在制文件及快照后新会话，显式切 `newapi/deepseek-v4.1-flash` / `max` 并核实。会话后缀分别为 `01a23fa3-5a27-73b7-aa65-273de4ff2352`、`01a23fa3-5a92-76bc-a53b-47c0420f9c72`、`01a23fa3-5a34-71ae-b3a3-c590ec8c8fbf`、`01a23fa3-5a31-7002-a2a2-4956c459d277`。
 - C2/C4 已完成，Pi1/Pi3 核对后等待正式合并；Pi2 同步最终 C2，Pi4 继续 C5，不重做已验证实现。原生审查 agent 的 429 不记为通过，按限定范围重派。
+
+### 2026-12-04 09:35 UTC 恢复后集成
+
+- [x] 主面板核实 `gpt-6-astra ultra`，配置 astra/xhigh；四 Pi 会话最新 model_change/thinking_level_change 均为 DeepSeek/max，派发前用户消息数分别 1/2/1/7。
+- [x] C3 最终代码 `0a28fbb` 包含 C2 `9c7cd92`；`42b1d12` 修复上游 token 等待期间关闭 SSO 的 callback 竞态，114/114 + smoke120，push `47282430709` / PR `47282438735` success。Pi2 补 PRD/DONE 验收记录。
+- [ ] C5 `cc65e1e` 已完成 API/UI 并有 97/97 + smoke120、push `47296365516` / PR `47296373642` success，但尚未包含 C3。32/32 浏览器记录未验证真实 SSO 流程，行程转移断言仅检查匿名401。已派 Pi4 合入 C3并保留 C4 CSP 解析，再补真实归属、SSO及原功能操作证据；主线合并门不变。
+- [ ] GHCR 决策仍待答复。官方文档 `https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility` 明确公开包不能转回私有；2026-12-04 经读取原文确认。因此补 PAT scope 不能解决已有包可见性。已提出具体二选一：新私有包 `azurekiln-tripwise-server-private` 并同步默认镜像地址，或明确授权现有公开包并采用 PR #6。普通 continue 不选择方案，不修改权限/地址/断言。
+- C2 已在 C6 发布门尚未恢复时合入；这一操作未遵守逐次主线全绿顺序。保留 `69dc169` 与 run `47307162808` 事实记录，不改写 main；后续主线合并必须等发布门通过。

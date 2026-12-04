@@ -15,7 +15,7 @@
 - [x] 10. `docs(admin): document admin roles and login method switches`：`docs/admin.md`、`.env.example` 段落
 - [x] 11. 自检：`npm test`；`git grep -n passwordHash -- src/routes/admin.js src/admin-shape.js` 只出现在剔除逻辑中；`gh run list --branch feat/tw-backend-platform --limit 1` success
 - [x] 12. 若 main 已前进：`git merge main`（或 `git rebase main` 后 `git push --force-with-lease`，仅限本 feature 分支），解决冲突，`npm test`（接续核验：main@0cca096 尚未包含，需同步）
-- [ ] 13. 回报：`DONE tw-backend-platform: <commits> | tests: pass | ci: <url> | notes: ...`
+- [x] 13. 回报：最终 `9c7cd92`；tests 46/46 + smoke 120/120；push `47276082274` / PR `47276088666` success，主 agent 独立验收通过。
 
 ## 2026-12-04 审查补充（父 design §13 C2）
 
@@ -42,3 +42,9 @@ git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generate
 ## 回滚点
 
 - 每个编号一个提交；合并前可丢弃整个分支。数据迁移只新增字段，旧代码可忽略。
+
+## 2026-12-04 主线集成状态
+
+- [x] 主 agent no-ff 合入 `main@69dc169`，合后 `npm test` 46/46 + smoke 120/120，已推送；PR #2 MERGED。
+- [ ] main 发布门：`47307162808` 的 test/docker-smoke success，image 返回 `Expected GHCR package visibility=private, got: public`。待用户明确选择新私有包或授权现有公开镜像后修复；不以本地/PR 绿替代主线发布门。
+- [ ] main 全绿后回收 worktree 并清理本地/远端分支。

@@ -46,3 +46,11 @@
 - C5 已创建 PR #7，`3aba060` 合入 C2/C4，管理 API 适配器与测试在制；保留原面板全部入口、默认值、交互与功能。C4 `f7cdbfc` 最终远端/CI 已确认，Pi3 旧远端阻塞报告已由新证据替代。
 - PR #6 `73c45f6` push `47273857741` / PR `47273863889` success，公开方案已完成供用户选择；没有更改 GHCR 可见性。main `31ca6f4` 发布仍因 public/private 断言失败，普通 continue 不代替明确选项。
 - 四 Pi 按旧会话新连接错误轮换到 05:59:59 UTC 新会话，全部 DeepSeek/max；快照与完整派发保存在 Temp 调度目录。Pi1/Pi3 完成后待合并，Pi2/Pi4 继续依赖同步与管理 UI。原生 reviewer 429 后未记通过，必要限定复查退避重派。
+
+## 2026-12-04 09:35 UTC — C2 合并与 C5 联调接续
+
+- 恢复核对主面板 Astra ultra、四 Pi DeepSeek/max、主树干净。只读审查确认 C2/C3/C4/C5 26/61/27/68 个分支提交均为 Conventional、<=72字符、无署名。
+- C2 `9c7cd92` 已合入并推送 `main@69dc169`，46/46 + smoke120/120；PR #2 MERGED。`gh run watch 47307162808 --exit-status` failure，test/docker-smoke success，image 返回 `Expected GHCR package visibility=private, got: public`。C6 发布门未恢复时合入 C2 不符合逐次全绿顺序，保留事实、不改写 main；C3/C4/C5 及分支回收继续受发布门约束。
+- 官方包可见性文档证实 public 不能转回 private。交接摘要建议 gh auth refresh 后恢复私有不可行，不执行无效授权流程。已向用户提出新私有包名 `azurekiln-tripwise-server-private` 或明确授权现有公开镜像的选择；普通 continue 未选方案，PR #6继续draft。
+- C3 最终代码 `0a28fbb`、114/114 + smoke120、push47282430709/PR47282438735 success；Pi2只补子任务验收记录。
+- C5 `cc65e1e`、97/97+smoke120、push47296365516/PR47296373642 success；其32/32浏览器证据未验证真实SSO，转移仅断言匿名401。Pi4合入C3后补SSO设置/测试/登录/SSO-only和新旧拥有者访问断言、原需求功能操作证据；只解决config的splitList与parseWebApiOrigins并存冲突，不增加范围。
