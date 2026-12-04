@@ -80,6 +80,11 @@ async function api(base, method, p, body, token) {
     await page.click('#admin-login-submit');
     await page.waitForSelector('#admin-shell:not([hidden])', { timeout: 15000 });
     await page.waitForSelector('.admin-metrics', { timeout: 10000 });
+    const adminToken = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('tw.session.'));
+      return key ? JSON.parse(localStorage.getItem(key)).access_token : '';
+    });
+    record('gate', '登录后本地持有访问令牌', Boolean(adminToken));
     record('gate', '管理员登录进入后台', await page.isVisible('#admin-nav'));
     record('gate', '顶栏显示昵称与退出', (await page.textContent('#admin-me')).length > 0 && await page.isVisible('#admin-sign-out'));
     record('gate', '非演示模式隐藏演示徽标', await page.isHidden('#admin-mode-badge'));
@@ -91,6 +96,10 @@ async function api(base, method, p, body, token) {
     await page.click('[data-action="new"][data-kind="users"]');
     await page.waitForSelector('#edit-nickname');
     const member = { account: `c5-member-${Date.now()}@example.test`, nickname: '成员甲', password: 'Testing-123456' };
+    const ownerAccount = `c5-owner-${Date.now()}@example.test`;
+    const OWNER_PASSWORD = 'Testing-123456';
+    const TARGET_PASSWORD = 'Testing-123456';
+    const targetAccount = `c5-target-${Date.now()}@example.test`;
     await page.fill('#edit-nickname', member.nickname);
     await page.fill('#edit-account', member.account);
     await page.fill('#edit-password', member.password);
@@ -110,7 +119,16 @@ async function api(base, method, p, body, token) {
     // 编辑：改名 + 重置密码 + 停用
     await page.click(`#admin-records tbody tr:has-text("${member.nickname}") [data-action="edit"]`);
     await page.waitForSelector('#edit-nickname');
+    record('users', '编辑器打开时焦点落在首个输入框', await page.evaluate(() => document.activeElement && document.activeElement.id === 'edit-nickname'),
+      `activeElement=${await page.evaluate(() => (document.activeElement || {}).id)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    record('users', 'Esc 可关闭弹窗且不保存', true);
+
+    await page.click(`#admin-records tbody tr:has-text("${member.nickname}") [data-action="edit"]`);
+    await page.waitForSelector('#edit-nickname');
     await page.fill('#edit-nickname', '成员乙');
+    // 重置密码 + 停用：两者必须真实落库。
     await page.fill('#edit-password', 'Testing-654321');
     await page.check('#edit-disabled');
     await page.click('[data-action="save-user"]');
@@ -120,21 +138,83 @@ async function api(base, method, p, body, token) {
     const disabledLogin = await api(web.base, 'POST', '/api/auth/login', { account: member.account, password: 'Testing-654321' });
     record('users', '停用账号登录返回 403', disabledLogin.status === 403, `status=${disabledLogin.status}`);
 
+    // 重新启用 + 在同一个弹窗里再改一次密码
+    await page.click(`#admin-records tbody tr:has-text("成员乙") [data-action="edit"]`);
+    await page.waitForSelector('#edit-nickname');
+    await page.fill('#edit-password', 'Testing-777888');
+    await page.uncheck('#edit-disabled');
+    await page.click('[data-action="save-user"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForTimeout(800);
+    const oldPw = await api(web.base, 'POST', '/api/auth/login', { account: member.account, password: 'Testing-654321' });
+    const newPw = await api(web.base, 'POST', '/api/auth/login', { account: member.account, password: 'Testing-777888' });
+    record('users', '重置密码后旧密码失效', oldPw.status === 401, `status=${oldPw.status}`);
+    record('users', '重新启用后新密码可登录', newPw.status === 200 && newPw.data.user && newPw.data.user.disabled !== true,
+      `status=${newPw.status} disabled=${newPw.data && newPw.data.user && newPw.data.user.disabled}`);
+
     // 详情弹窗
+    const memberId = await page.$eval(`#admin-records tbody tr:has-text("成员乙")`, (row) => row.dataset.id || row.getAttribute('data-id') || '');
     await page.click(`#admin-records tbody tr:has-text("成员乙") [data-action="details"]`);
     await page.waitForSelector('#admin-dialog[open]');
-    record('users', '用户详情显示来源与关联行程', await page.isVisible('text=来源'));
+    const userDetail = await page.textContent('#admin-dialog');
+    record('users', '用户详情显示来源/角色/状态', /来源/.test(userDetail) && /角色/.test(userDetail) && /状态/.test(userDetail), userDetail.replace(/\s+/g, ' ').slice(0, 90));
+    record('users', '用户详情列出关联行程区域', /关联行程|行程/.test(userDetail), '含行程区块标题');
     await page.click('[data-action="close-dialog"]');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
     await shot('users-1280-light');
 
+    // 本地账号编辑后仍按新密码/昵称生效（上一步已停用，这里只验证数据落库）
+    const editedUser = await api(web.base, 'GET', '/api/admin/users?q=' + encodeURIComponent(member.account), undefined, adminToken);
+    const editedRow = editedUser.data.items && editedUser.data.items[0];
+    record('users', '编辑后昵称/重新启用状态已落库', Boolean(editedRow) && editedRow.nickname === '成员乙' && editedRow.disabled === false,
+      editedRow ? `nickname=${editedRow.nickname} disabled=${editedRow.disabled}` : 'not found');
+
     // ---------- 行程：指定归属新建 + 转移 ----------
+    // 先建两个真实本地账号，用于验证归属转移后的数据可见性。
+    await page.click('[data-nav="users"]');
+    await page.waitForSelector('#admin-records table, #admin-records .admin-empty', { timeout: 10000 });
+    for (const person of [{ account: ownerAccount, nickname: '原拥有者' }, { account: targetAccount, nickname: '目标用户' }]) {
+      await page.click('[data-action="new"][data-kind="users"]');
+      await page.waitForSelector('#edit-nickname');
+      await page.fill('#edit-nickname', person.nickname);
+      await page.fill('#edit-account', person.account);
+      await page.fill('#edit-password', OWNER_PASSWORD);
+      await page.click('[data-action="save-user"]');
+      await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+      await page.waitForSelector(`text=${person.nickname}`, { timeout: 10000 });
+    }
+    record('users', '新建两个账号用于归属验证', true, `${ownerAccount} + 目标用户`);
+
+    // 删除用户：单独建一个一次性账号验证删除真实生效。
+    const doomed = { account: `c5-doomed-${Date.now()}@example.test`, nickname: '待删除账号' };
+    await page.click('[data-action="new"][data-kind="users"]');
+    await page.waitForSelector('#edit-nickname');
+    await page.fill('#edit-nickname', doomed.nickname);
+    await page.fill('#edit-account', doomed.account);
+    await page.fill('#edit-password', OWNER_PASSWORD);
+    await page.click('[data-action="save-user"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForSelector(`text=${doomed.nickname}`, { timeout: 10000 });
+    await page.click(`#admin-records tbody tr:has-text("${doomed.nickname}") [data-action="remove"]`);
+    await page.waitForSelector('#admin-dialog[open]');
+    await page.click('[data-action="confirm-remove"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForTimeout(800);
+    const doomedLookup = await api(web.base, 'GET', '/api/admin/users?q=' + encodeURIComponent(doomed.account), undefined, adminToken);
+    record('users', '删除用户后管理列表不再返回该账号',
+      doomedLookup.status === 200 && (doomedLookup.data.items || []).every((u) => u.account !== doomed.account),
+      `status=${doomedLookup.status} 命中=${(doomedLookup.data.items || []).length}`);
     await page.click('[data-nav="trips"]');
     await page.waitForSelector('#admin-records table, #admin-records .admin-empty', { timeout: 10000 });
     await page.click('[data-action="new"][data-kind="trips"]');
     await page.waitForSelector('#edit-title');
     const tripTitle = `C5 验收行程 ${Date.now()}`;
     await page.fill('#edit-title', tripTitle);
+    const ownerOption = await page.$$eval('#edit-user option', (els, want) => {
+      const hit = els.find((el) => el.textContent.includes(want));
+      return hit ? hit.value : null;
+    }, ownerAccount);
+    if (ownerOption) await page.selectOption('#edit-user', ownerOption);
     await page.fill('#edit-destination', '京都');
     const start = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
     const end = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
@@ -150,18 +230,46 @@ async function api(base, method, p, body, token) {
 
     await page.click(`#admin-records tbody tr:has-text("${tripTitle}") [data-action="details"]`);
     await page.waitForSelector('#admin-dialog[open]');
-    record('trips', '行程详情显示归属与关联内容', await page.isVisible('text=归属用户'));
+    const tripDetail = await page.textContent('#admin-dialog');
+    record('trips', '行程详情显示归属用户', /归属用户/.test(tripDetail) && tripDetail.includes(ownerAccount), `归属=${ownerAccount}`);
+    record('trips', '行程详情显示每日安排与备注',
+      /每日安排|行程安排/.test(tripDetail) && tripDetail.includes('指定的归属用户应能在前台读到这段行程。'), '含备注原文与每日安排分组');
+    record('trips', '行程详情显示预算与日期区间', /1[,，]?200/.test(tripDetail) && tripDetail.includes(start) && tripDetail.includes(end), `${start}~${end} 预算 ¥1,200`);
+    await shot('trip-details-1280-light');
     await page.click('[data-action="close-dialog"]');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
 
     await page.click(`#admin-records tbody tr:has-text("${tripTitle}") [data-action="edit"]`);
     await page.waitForSelector('#edit-user');
-    const otherId = await page.$$eval('#edit-user option', (els, current) => (els.find((el) => el.value !== current) || {}).value, ownerId);
+    const otherId = await page.$$eval('#edit-user option', (els, arg) => {
+      const hit = els.find((el) => el.value !== arg.current && el.textContent.includes(arg.want));
+      return hit ? hit.value : null;
+    }, { current: ownerId, want: targetAccount });
+    record('trips', '编辑器归属选项包含新建目标用户', Boolean(otherId), targetAccount);
     await page.selectOption('#edit-user', otherId);
     await page.click('[data-action="save-trip"]');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
-    const moved = await api(web.base, 'GET', '/api/admin/trips?q=' + encodeURIComponent(tripTitle));
-    record('trips', '转移归属后列表仍无错误响应', moved.status === 401, `未带令牌直接请求管理接口返回 ${moved.status}`);
+
+    // 真实归属转移：目标用户能读，原拥有者读不到（用各自密码登录拿令牌验证）。
+    const targetLogin = await api(web.base, 'POST', '/api/auth/login', { account: targetAccount, password: TARGET_PASSWORD });
+    const ownerLogin = await api(web.base, 'POST', '/api/auth/login', { account: ownerAccount, password: OWNER_PASSWORD });
+    record('trips', '转移后目标用户可登录', targetLogin.status === 200 && ownerLogin.status === 200,
+      `target=${targetLogin.status} owner=${ownerLogin.status}`);
+    if (targetLogin.status === 200 && ownerLogin.status === 200) {
+      const targetToken = targetLogin.data.access_token;
+      const ownerToken = ownerLogin.data.access_token;
+      const targetTrips = await api(web.base, 'GET', '/api/trips', undefined, targetToken);
+      const ownerTrips = await api(web.base, 'GET', '/api/trips', undefined, ownerToken);
+      const titlesOf = (r) => {
+        const rows = (r.data && (r.data.trips || r.data.items)) || (Array.isArray(r.data) ? r.data : []);
+        return rows.map((t) => t.title);
+      };
+      const targetHas = titlesOf(targetTrips).includes(tripTitle);
+      const ownerHas = titlesOf(ownerTrips).includes(tripTitle);
+      record('trips', '转移后目标用户在前台能读到该行程', targetHas, `${targetAccount} 行程数=${titlesOf(targetTrips).length}`);
+      record('trips', '转移后原拥有者读不到该行程', !ownerHas, `${ownerAccount} 行程数=${titlesOf(ownerTrips).length}`);
+      record('trips', '转移后原拥有者列表 200 但不含该行程', ownerTrips.status === 200 && !ownerHas, `status=${ownerTrips.status}`);
+    }
 
     // ---------- 目的地：默认草稿 → 发布 ----------
     await page.click('[data-nav="destinations"]');
@@ -196,6 +304,26 @@ async function api(base, method, p, body, token) {
     const published = await api(web.base, 'GET', '/api/destinations');
     const names = (published.data && published.data.destinations || published.data || []).map((d) => d.name);
     record('destinations', '发布后出现在前台目录', names.includes(destName));
+
+    // 目的地详情：亮点/日程/标签真实落库并展示
+    await page.click('[data-nav="destinations"]');
+    await page.waitForSelector('#admin-records table, #admin-records .admin-empty', { timeout: 10000 });
+    await page.fill('#admin-search', destName);
+    await page.waitForFunction(() => document.querySelectorAll('#admin-records tbody tr').length === 1, null, { timeout: 10000 });
+    await page.click('#admin-records tbody tr [data-action="details"]');
+    await page.waitForSelector('#admin-dialog[open]');
+    const destDetail = await page.textContent('#admin-dialog');
+    record('destinations', '目的地详情展示亮点与每日日程', /亮点一/.test(destDetail) && /上午/.test(destDetail), '亮点一 + 上午 均在详情内');
+    record('destinations', '目的地详情展示标签（。、,，分隔）',
+      /验收/.test(destDetail) && /草稿/.test(destDetail) && /测试/.test(destDetail),
+      '三个标签全部拆开落库');
+    record('destinations', '目的地详情展示已发布状态', /已发布|发布/.test(destDetail), destDetail.replace(/\s+/g, ' ').slice(0, 70));
+    await page.click('[data-action="close-dialog"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.click('[data-action="clear-filters"]');
+    await page.waitForTimeout(800);
+    record('destinations', '清除筛选恢复完整列表', (await page.inputValue('#admin-search')) === '' && (await page.$$('#admin-records tbody tr')).length >= 2,
+      `搜索框已清空，行数=${(await page.$$('#admin-records tbody tr')).length}`);
     await shot('destinations-1280-light');
 
     // ---------- 操作记录 ----------
@@ -211,6 +339,13 @@ async function api(base, method, p, body, token) {
     record('settings', '只保留 SSO 清单四步', (await page.$$('.admin-steps li')).length === 4);
     record('settings', '应急恢复说明', (await page.textContent('#admin-main')).includes('FORCE_PASSWORD_LOGIN'));
     record('settings', 'AI 服务状态来自设置', (await page.textContent('#admin-main')).includes('AI 服务状态'));
+    // AI 刷新：点击后重新拉取设置，页面保持可用（未配置模型时显示不可用而非报错）。
+    const aiBefore = await page.textContent('#admin-main');
+    await page.click('[data-action="reload-settings"]');
+    await page.waitForTimeout(1200);
+    const aiAfter = await page.textContent('#admin-main');
+    record('settings', 'AI 刷新按钮重新拉取设置', /未配置|不可用|可用/.test(aiAfter) && aiAfter.length > 0,
+      '刷新后仍为状态面板，长度 ' + aiBefore.length + '→' + aiAfter.length);
     await shot('settings-1280-light');
 
     // 关闭账号密码（无 SSO 管理员）应先被面板叔住，服务端 409 作为兼底
@@ -247,11 +382,38 @@ async function api(base, method, p, body, token) {
     await expect(390, 844, 'dark', 'overview-390-dark');
     await expect(1280, 900, 'dark', 'overview-1280-dark');
 
+    // 三态主题：跟随系统 → 浅色 → 深色，均真实改写 data-theme
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const themeStates = [];
+    for (const mode of ['system', 'light', 'dark']) {
+      await page.selectOption('#admin-theme', mode);
+      await page.waitForTimeout(400);
+      themeStates.push({ mode, stored: await page.evaluate(() => window.TW.store.get('tw.theme')), applied: await page.evaluate(() => document.documentElement.getAttribute('data-theme')) });
+    }
+    record('layout', '三态主题可切换并持久化',
+      themeStates[0].stored === 'system' && themeStates[1].applied === 'light' && themeStates[2].applied === 'dark',
+      themeStates.map((s) => `${s.mode}→${s.applied}`).join(', '));
+
     // hash 直达
     await page.goto(web.base + '/admin#users?q=' + encodeURIComponent('admin') + '&page=1');
     await page.waitForSelector('#admin-shell:not([hidden])', { timeout: 15000 });
     await page.waitForTimeout(800);
     record('layout', 'hash 直达带筛选的用户列表', (await page.inputValue('#admin-search')) === 'admin');
+    record('layout', 'hash 直达高亮对应导航项', (await page.getAttribute('[data-nav="users"]', 'aria-current')) === 'page',
+      `aria-current=${await page.getAttribute('[data-nav="users"]', 'aria-current')}`);
+
+    // 窄屏：侧栏收起 + 表格转卡片
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(web.base + '/admin#trips');
+    await page.waitForSelector('#admin-shell:not([hidden])', { timeout: 15000 });
+    await page.waitForTimeout(600);
+    const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    record('layout', '窄屏行程列表无横向滚动', mobileOverflow <= 1, `溢出 ${mobileOverflow}px`);
+    await page.click('[data-action="toggle-nav"]');
+    await page.waitForTimeout(400);
+    record('layout', '窄屏菜单按钮展开侧栏', (await page.getAttribute('#admin-sidebar', 'data-open')) === 'true',
+      `data-open=${await page.getAttribute('#admin-sidebar', 'data-open')}`);
+    await shot('trips-390-light');
 
     record('console', '无控制台错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 

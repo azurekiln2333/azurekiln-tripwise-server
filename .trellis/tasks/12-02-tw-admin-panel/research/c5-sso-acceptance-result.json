@@ -1,0 +1,135 @@
+{
+  "at": "2026-12-04T09:47:06.633Z",
+  "issuer": "http://127.0.0.1:35453/mock",
+  "callback": "http://127.0.0.1:35455/api/auth/oidc/callback",
+  "total": 21,
+  "passed": 21,
+  "results": [
+    {
+      "view": "setup",
+      "label": "注册管理员账号（ADMIN_ACCOUNTS 提权）",
+      "ok": true,
+      "detail": "status=201 role=admin"
+    },
+    {
+      "view": "sso",
+      "label": "管理员密码登录进入后台",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "sso",
+      "label": "设置页回调地址与部署地址一致",
+      "ok": true,
+      "detail": "http://127.0.0.1:35455/api/auth/oidc/callback"
+    },
+    {
+      "view": "sso",
+      "label": "复制按钮写入剪贴板的正是回调地址",
+      "ok": true,
+      "detail": "clipboard=http://127.0.0.1:35455/api/auth/oidc/callback"
+    },
+    {
+      "view": "sso",
+      "label": "保存 SSO 设置成功",
+      "ok": true,
+      "detail": "configured=true provider=统一身份认证"
+    },
+    {
+      "view": "sso",
+      "label": "密钥不回显到页面",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "sso",
+      "label": "测试连接命中 IdP 发现文档",
+      "ok": true,
+      "detail": "连接成功：http://127.0.0.1:35453/mock（授权端点 http://127.0.0.1:35453/mock/authorize）测试连接保存 SSO 设置撤销修改登录方式本地认证账号密码登录关闭后只能用 SSO 登录，请先确"
+    },
+    {
+      "view": "sso",
+      "label": "开启后登录页暴露 SSO 方式",
+      "ok": true,
+      "detail": "{\"password\":true,\"register\":true,\"huawei\":false,\"sso\":true}"
+    },
+    {
+      "view": "sso",
+      "label": "未登录页出现 SSO 登录入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "sso",
+      "label": "SSO 管理员登录后可读管理概览",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "view": "sso",
+      "label": "SSO 账号来源标记为 sso 且角色为 admin",
+      "ok": true,
+      "detail": "source=sso role=admin account=sso:user"
+    },
+    {
+      "view": "sso",
+      "label": "回调地址作为 redirect_uri 传给了 IdP",
+      "ok": true,
+      "detail": "redirect_uri=http://127.0.0.1:35455/api/auth/oidc/callback"
+    },
+    {
+      "view": "sso",
+      "label": "授权请求使用 PKCE 与 state",
+      "ok": true,
+      "detail": "method=S256 nonce=true state=true"
+    },
+    {
+      "view": "sso",
+      "label": "已有 SSO 管理员后可关闭账号密码登录",
+      "ok": true,
+      "detail": "{\"password\":false,\"register\":false,\"huawei\":false,\"sso\":true}"
+    },
+    {
+      "view": "sso",
+      "label": "关闭后账号密码登录被拒绝",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "view": "sso",
+      "label": "设置页四步清单随状态推进",
+      "ok": true,
+      "detail": "done=3/4（第 4 步需重新加载后重新计算）"
+    },
+    {
+      "view": "sso",
+      "label": "设置页提示仅保留 SSO 登录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "sso",
+      "label": "仅 SSO 模式登录页隐藏账号密码表单",
+      "ok": true,
+      "detail": "passwordField=false ssoButton=true"
+    },
+    {
+      "view": "sso",
+      "label": "仅 SSO 模式登录页说明文字",
+      "ok": true,
+      "detail": "管理后台登录使用管理员账号登录后管理用户、行程与目的地。已退出登录。使用 统一身份认证 登录返回旅行前台"
+    },
+    {
+      "view": "layout",
+      "label": "SSO 登录页 390 宽无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px"
+    },
+    {
+      "view": "console",
+      "label": "无控制台错误",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
