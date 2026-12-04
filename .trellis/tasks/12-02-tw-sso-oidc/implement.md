@@ -165,6 +165,18 @@
 - **反证**：preload 强制 `recycleTempDir` 抛错 → 该次运行报 `fail 1` / exit 1 并输出 `INJECTED_CLEANUP_FAILURE`（先前会被吞成绿）。
 - 证据原文保留在 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204/`（含 `EVIDENCE-ci-pr-stall-8481e8a.txt`、取消日志 `ci-run-47312027517-cancelled-full.log`）。
 
+## 最后一个验收缺口：过期边界（2026-12-04）
+
+prd 验收框此前唯一未勾项为「交换码 60 秒 / 事务 10 分钟过期无行为测试」。本轮**只新增测试**，不改生产代码、不加时钟 env。
+
+- `b8c461d test(sso): cover sso code and transaction expiry`（`test/oidc-ttl.test.js`）：进程内用 `registerRoutes` 捕获真实 handler，配合 mock IdP 跑真实 login→authorize→callback 流程，仅替换全局 `Date.now` 推进时间（不真的等 60s/10min）。
+- 覆盖：
+  - 交换码：未过期可兑换；`CODE_TTL_MS-1` 仍 200；越过 `CODE_TTL_MS` 后未消费过的码也必须 400 `invalid_grant` 且无 `access_token`。
+  - 授权事务：TTL 内正常签发 `sso_code`；越过 `TRANSACTION_TTL_MS` 后回调 302 `transaction_expired` 且重定向不含 `sso_code`。
+- **反证（证明测试有效）**：临时去掉 `grant.expiresAt <= Date.now()` 判定 → 交换码用例红；临时去掉 `transaction.expiresAt <= Date.now()` 判定 → 事务用例红；两次均已还原（`git diff --stat src/routes/oidc.js` 为空）。
+- 验证：`npm test` → 116/116 node tests + smoke 120/120，exit 0；运行后 0 孤儿进程。
+- 注：测试内 `emptyStored()` 不含 secret，需用 `secretbox.encrypt` 写入 `clientSecretEnc`，否则 `exchangeCode` 会走公共客户端分支被 mock 拒绝（`token_exchange_failed`）——这是测试建场的必要步骤，非生产改动。
+
 ## 验证命令
 
 ```bash

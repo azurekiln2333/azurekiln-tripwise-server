@@ -26,10 +26,10 @@
 
 - [x] mock IdP 全流程（`test/oidc.test.js:47`）：`/api/auth/oidc/login?next=/admin` 302 到 IdP（含 `code_challenge_method=S256`、`state`、`nonce`）→ 回调 302 到 `/admin#sso_code=...` → `POST /api/auth/sso/exchange` 返回 `{ access_token, refresh_token, token_type, expires_in, user }`，`user.source === 'sso'`（`:75-81`）。
 - [x] 交换码只能使用一次（`test/oidc.test.js:91` 重复交换 400 `invalid_grant`）；缺 cookie / 重放回调为 `transaction_expired`（`:111`、`:277`、`:305`）；`next` 非白名单回落到 `/`（`:176`）。
-- [ ] 交换码 60 秒过期、事务 10 分钟过期：**仅实现未测**。`src/routes/oidc.js:24-25` 有 `TRANSACTION_TTL_MS = 10*60*1000`、`CODE_TTL_MS = 60*1000`，且 `:88` 下发 `Max-Age`，但 `test/oidc.test.js` 无任何时间推进/过期用例（全文无 `expiresAt`/时钟伪造断言，仅 helper 的 `Date.now` 轮询）。保留未勾选，需另行派发补测（本会话不改代码）。
+- [x] 交换码 60 秒过期、事务 10 分钟过期：由 `test/oidc-ttl.test.js` 进程内真实 handler + mock IdP 覆盖，仅替换全局 `Date.now` 推进时间（不等待、不改生产代码）：交换码「TTL-1ms 仍 200 / 越过 TTL 后 400 `invalid_grant` 且无 access_token」；事务「TTL 内正常签发 sso_code / 越过 10 分钟后 302 `transaction_expired` 且不含 sso_code」。反证：去掉 `grant.expiresAt` 判定→交换码用例红；去掉 `transaction.expiresAt` 判定→事务用例红，确认两例真实卡住边界。
 - [x] 失败场景各返回对应 `auth_error`：state 不匹配与 IdP 返回 `error`（`:98`）、`missing_code`（`:233`）、`transaction_expired`（`:111`/`:277`/`:305`）、nonce/aud/iss/签名/过期（`:203` 五类一律 `invalid_id_token`）、域名不在白名单 `not_allowed`（`:370`/`:622`）、停用用户 `account_disabled`（`:436`）、SSO 未启用 `sso_disabled`（`:157`）；`discovery_failed`（`:516`）。
 - [x] 同一 email 的本地账号不会被 SSO 登录接管（`test/oidc.test.js:390`）：新建独立 SSO 用户（`ssoUser.id !== localUser.id`、`source === 'sso'`、`role === 'user'`），本地账号仍可用密码登录且 id 不变。
 - [x] db.json 中只有 `clientSecretEnc`（`test/oidc.test.js:507-508`，`v1:` 前缀）；任何 API 响应、审计、日志都不含 secret 明文（`:470` 全例）；`GET /api/admin/settings` 返回 `hasClientSecret: true` 且不含 `clientSecretEnc`（`:487-488`、`:597`）。
 - [x] 删除 `master.key` 且未设置 `SETTINGS_ENCRYPTION_KEY` 时，解密失败返回 `discovery_failed` 而不是崩溃，且 `/api/health` 仍 200（`test/oidc.test.js:516`）。注：日志提示恢复密钥未单独断言。
 - [x] 阶段二端到端用例通过（`test/oidc.test.js:642`）：`adminSubjects` 命中提权为 admin（同一 `user.id`）→ 防锁死 `lockout_risk` 拒绝 → 关闭 `password`/`register`/`huawei` 成功 → `/api/auth/config` 的 `methods` 只剩 `sso: true`（`:688`）→ `POST /api/auth/login` 403 `login_method_disabled`（`:698`）。
-- [x] `npm test` 全绿（114/114 node tests + smoke 120/120，2026-12-04 本轮复跑）；分支 CI success（push run `47282430709`、PR run `47282438735`，HEAD `0a28fbb`）；提交规范、无署名（`main..HEAD` 扫描无 co-authored-by/signed-off-by/generated with）。
+- [x] `npm test` 全绿（116/116 node tests + smoke 120/120，2026-12-04 本轮复跑，含新增 2 例过期边界）；分支 CI 见下；提交规范、无署名（`main..HEAD` 扫描无 co-authored-by/signed-off-by/generated with）。

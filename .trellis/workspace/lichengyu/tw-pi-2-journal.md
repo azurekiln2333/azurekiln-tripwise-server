@@ -38,3 +38,13 @@
 - 验证：该文件 12/12；npm test 114/114 + smoke 120/120，exit 0；运行后 0 孤儿。反证：注入 recycleTempDir 抛错 → fail 1 / exit 1 / INJECTED_CLEANUP_FAILURE，证明不再吞。
 - 过程自纠：曾把日志写到 %TEMP% 的 gc*/o.txt/e.txt（违反临时文件规则），已移动到 Temp 规定目录 stray-temp-moved/，未删除；并纠正“NODE_TEST_CONCURRENCY=1 等于串行证据”的错误说法（它不是 --test-concurrency）。
 - 证据原文：E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204/（EVIDENCE-ci-pr-stall-8481e8a.txt、ci-run-47312027517-cancelled-full.log、fix-verify*/verify-aggregate/diag-injected-cleanup-fail/npm-test-aggregate 等）。
+
+## 2026-12-04 — 补齐最后一个验收缺口：过期边界（tw-pi-2）
+
+- prd 验收框唯一未勾项：交换码 60s / 事务 10min 过期无行为测试。本轮只加测试，不改生产代码、不加时钟 env。
+- 方案：test/oidc-ttl.test.js 进程内用 registerRoutes 捕获真实 handler + mock IdP 跑真实 login→authorize→callback，仅替换全局 Date.now 推进时间，实际不等待 60s/10min。
+- 覆盖：交换码 TTL-1ms 仍 200、越过 TTL 后未消费码 400 invalid_grant 且无 access_token；事务 TTL 内正常签发 sso_code、越过 10min 后 302 transaction_expired 且不含 sso_code。
+- 反证（证明测试有效）：去掉 grant.expiresAt 判定 → 交换码用例红；去掉 transaction.expiresAt 判定 → 事务用例红；均已还原，src/routes/oidc.js diff 为空。
+- 踩坑记录：emptyStored() 无 secret 时 exchangeCode 走公共客户端分支，被 mock 以 invalid_client 拒绝、表现为 token_exchange_failed；需用 secretbox.encrypt 写入 clientSecretEnc。这是测试建场必需，不是生产改动。
+- 特意避免的假覆盖：已消费码重放 != 未消费码过期；用未被消费的码推进到过期点才算真过期覆盖。
+- 验证：npm test 116/116 + smoke 120/120 exit 0；运行后 0 孤儿进程。探针按规则只在给定 Temp 目录，不 fs.rmSync 删除。
