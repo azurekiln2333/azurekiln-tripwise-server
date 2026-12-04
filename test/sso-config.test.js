@@ -65,7 +65,16 @@ function baseInput(overrides = {}) {
   };
 }
 
-test.after(() => recycleTempDir(tempDir));
+// 先冲掉真实 db 的 50ms 防抖保存定时器，再回收目录；
+// 否则目录被回收后仍可能有定时器回写盘，产生 ENOENT 噪声。
+// 用 finally 保证即使 saveNow 抛错也会回收目录。
+test.after(() => {
+  try {
+    realDb.saveNow();
+  } finally {
+    recycleTempDir(tempDir);
+  }
+});
 
 test('sanitize 从不返回 clientSecret 明文', () => {
   const saved = ssoConfig.validate(baseInput(), stored());

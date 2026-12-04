@@ -18,7 +18,7 @@
 - [x] 10. `test(sso): cover sso-only login lockdown end to end`（`test/oidc.test.js` 末例，靠 `allowedEmailDomains`/`adminSubjects` 真实触发）
 - [x] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`（`4b11785`、`2886228`）
 - [x] 12. 自检：`npm test` 110/110 + smoke 120/120；`git grep` 复核无 secret 外泄路径；分支 CI 见下
-- [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`（本会话末已就 `fc4e5a7` 汇报）
+- [x] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`（`0a28fbb`：npm 114/114 + smoke 120/120；push run `47282430709`、PR run `47282438735` success）
 
 ## 会话接续（2026-12-02）
 
@@ -127,6 +127,66 @@
 - **回归**：`test/helpers/mock-idp.js` 新增 `blockTokenEndpoint()`（挂起 `/token` 响应 + `tokenPending` 标记）；`test/oidc.test.js` 新例：login → block → `waitFor(tokenPending)` → `PUT enabled=false` → release → 断言 302 `/admin?auth_error=sso_disabled`、无 `sso_code`、上游 token 确实被调、`db.json` 无任何带 `ssoIssuer/ssoSubject` 的用户。
 - **反证**：先红（实际 `'/admin#sso_code=HlF8...'`），修复后绿；再临时移除修复 → 该例 1/1 红，恢复后绿，确认修复真正生效。
 - 验证：`npm test` → 114/114 node tests + smoke 120/120（113 + 本回归）；仅改 `src/routes/oidc.js`、`test/helpers/mock-idp.js`、`test/oidc.test.js`；bad-cookie 与 singleton 撤回未重做，C2 未重合。
+
+## 验收框收口（2026-12-04，read-only 审查后逐项核对）
+
+主 agent 只读审查指出：`prd.md` 验收框全部空、implement DONE 项未更新。本轮**只改记录、不改代码**，逐项按已有具体测试断言/真实 HTTP 回调/CI 证据核对：
+
+| 验收项 | 结果 | 证据 |
+| --- | --- | --- |
+| mock IdP 全流程 + `user.source==='sso'` | 勾选 | `test/oidc.test.js:47`，断言 `:75-81` |
+| 交换码只能一次 / 事务重放 / `next` 回落 | 勾选 | `:91`、`:111`、`:277`、`:305`、`:176` |
+| 交换码 60s、事务 10min 过期 | **保留未勾** | 仅实现（`src/routes/oidc.js:24-25`、`:88`），**无任何时间推进用例** |
+| 各 `auth_error` 映射 | 勾选 | `:98`、`:111`、`:157`、`:203`、`:233`、`:277`、`:305`、`:370`、`:436`、`:516`、`:622` |
+| 同 email 本地账号不被接管 | 勾选 | `:390`，`ssoUser.id !== localUser.id` + 本地密码登录仍 200 |
+| 仅 `clientSecretEnc`，无明文外泄 | 勾选 | `:470` 全例、`:487-488`、`:507-508`、`:597` |
+| 丢 `master.key` 不崩溃 | 勾选 | `:516`（`discovery_failed` + `/api/health` 200）；日志提示未单独断言，已在 prd 注明 |
+| 阶段二 SSO-only 端到端 | 勾选 | `:642`，`:688` `methods` 只剩 `sso`、`:698` `login_method_disabled` |
+| `npm test` 全绿 / CI success / 无署名 | 勾选 | 114/114 + 120/120；`47282430709`/`47282438735`@`0a28fbb`；尾部扫描无命中 |
+
+- **未勾选项唯一 Gap**：交换码/事务 TTL 到期的行为无测试覆盖。属测试缺口而非已知缺陷（常量与 `Max-Age` 均已实现）。本轮按“不改代码、不自行派发”要求保留并回报，需主 agent 决定是否另派补测。
+- 所有引用行号已逐条回读核对，非标题推测。
+
+## CI 停滞诊断与夹具修复（2026-12-04）
+
+- **现象**：PR run `47312027517`（HEAD `8481e8a`，仅 docs 改动）的 `test` job 自 10:02:01.6 后无任何输出，直至主 agent 在 10:28:07 取消（26 分钟）。同 SHA 的 push run `47312018869` 的 `test` **21 秒 success**，可证代码本身无问题。
+- **已证实的观察**：
+  1. 取消后完整日志显示最后一个测试输出后无 `ℹ tests` 汇总行——node 从未退出。
+  2. 日志中 `auth-gateway-sessions.test.js` 有一例 `✖`（`gateway refresh never returns tokens for a deleted or unregistered local user`，仅 190ms，**不是它挂住**）。
+  3. 本地复现：全套用例打印完逐例结果后进程不退出；active-handle 转储可见存活 `ChildProcess` `{exitCode:null, killed:false}`，即某个已启动的服务从未被 stop。
+  4. `t.after` 钩子 fail-fast：测试失败后，先执行的回收 hook 一旦抛错，后面注册的 `stop()` hook 被跳过，子进程泄漏并阻断进程退出。
+- **未证实项**：触发那个 hook 的 **fs 异常码从未捕获**（preload 包裹 gateway-* 路径的 `renameSync`/`rmSync` 在所有观测到的运行中都是 0 次失败）。泄漏是间歇且与机器负载相关的。**因此不宣称完整异常根因已定位。**
+- **修复 `2897184 test(gateway): stop servers before recycling temp dirs`**（仅 `test/auth-gateway-sessions.test.js`，不碰共享 helper/生产代码/断言）：
+  - 用单一 owner `trackGateway(t, ...directories)` 取代每个用例各自混杂的 3 类 `t.after`。
+  - 顺序改为：先逐个 stop 并 await 退出 → 关 mock（callback 形式 await，再 `closeAllConnections`）→ **最后**回收数据目录。
+  - 重启类用例把每个已启动服务收集进同一个 `started` 列表，不靠被重新赋值的闭包变量。
+  - 清理错误**不再吞掉**：收集后重新抛出（单个原样抛、多个 `AggregateError`），避免假绿。
+- **验证**：该文件 12/12 通过；`npm test` 114/114 + smoke 120/120，exit 0；每次运行后 0 孤儿进程。
+- **反证**：preload 强制 `recycleTempDir` 抛错 → 该次运行报 `fail 1` / exit 1 并输出 `INJECTED_CLEANUP_FAILURE`（先前会被吞成绿）。
+- 证据原文保留在 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204/`（含 `EVIDENCE-ci-pr-stall-8481e8a.txt`、取消日志 `ci-run-47312027517-cancelled-full.log`）。
+
+## 最后一个验收缺口：过期边界（2026-12-04）
+
+prd 验收框此前唯一未勾项为「交换码 60 秒 / 事务 10 分钟过期无行为测试」。本轮**只新增测试**，不改生产代码、不加时钟 env。
+
+- `b8c461d test(sso): cover sso code and transaction expiry`（`test/oidc-ttl.test.js`）：进程内用 `registerRoutes` 捕获真实 handler，配合 mock IdP 跑真实 login→authorize→callback 流程，仅替换全局 `Date.now` 推进时间（不真的等 60s/10min）。
+- `6eef986 test(sso): advance clock before expiry and flush db`（限定 review 后修正）：事务 near-expiry 前真实执行 `clock += TRANSACTION_TTL_MS - 1` 再断言 302 且带 `sso_code`；交换码拒绝同时断言 `refresh_token` 也 `undefined`；teardown 先 `db.saveNow()` 清掉 50ms 防抖定时器，再用 `finally` 恢复 `Date.now` 并回收目录，消除回收后回写盘的 `ENOENT`。
+- 覆盖：
+  - 交换码：未过期可兑换；`CODE_TTL_MS-1` 仍 200；越过 `CODE_TTL_MS` 后未消费过的码也必须 400 `invalid_grant` 且 `access_token`/`refresh_token` 均为 `undefined`。
+  - 授权事务：`TRANSACTION_TTL_MS-1` 时回调 302 且带 `sso_code`；另建事务越过 `TRANSACTION_TTL_MS` 后回调 302 `transaction_expired` 且重定向不含 `sso_code`。
+  - teardown：`db.saveNow()` 清定时器 → `finally` 恢复 `Date.now` 并 `recycleTempDir`。
+- **反证（证明测试有效）**：临时去掉 `grant.expiresAt <= Date.now()` 判定 → 交换码用例红；临时去掉 `transaction.expiresAt <= Date.now()` 判定 → 事务用例红；两次均已还原（`git diff --stat src/routes/oidc.js` 为空）。
+- 验证：`npm test` → 116/116 node tests + smoke 120/120，exit 0；运行后 0 孤儿进程。
+- 注：测试内 `emptyStored()` 不含 secret，需用 `secretbox.encrypt` 写入 `clientSecretEnc`，否则 `exchangeCode` 会走公共客户端分支被 mock 拒绝（`token_exchange_failed`）——这是测试建场的必要步骤，非生产改动。
+
+## C5 集成日志暴露的夹具清理缺陷（2026-12-04）
+
+- **证据**：`c5-merge-897a12a-npm-test-full.log:105` 出现 `[db] save failed: ENOENT ... sso-config-SrA7SO/db.json.tmp`；该次 167/167 + smoke 120 exit 0。
+- **缺陷**：`test/sso-config.test.js` 的 `test.after` 直接 `recycleTempDir(tempDir)`，未先清真实 `db` 的 50ms 防抖 `scheduleSave` 定时器，目录被回收后定时器仍回写盘。
+- **修复 `9996854 test(sso): flush db before recycling config temp dir`**（仅该文件）：`try { realDb.saveNow(); } finally { recycleTempDir(tempDir); }`，沿用已有失败保留 / finally 模式。未改生产代码、未改共享 helper。
+- **反证**：回退到原写法 → 该文件运行会输出 1 条 `save failed`；应用修复后 → 0 条。
+- **验证**：该文件单独运行 17/17，exit 0，stdout/stderr 均无 `save failed`；`npm test` 116/116 + smoke 120/120，exit 0，0 条 `save failed`；运行后 0 孤儿进程。
+- **注意**：原 C5 首次 `fail 1` 的失败输出已丢失，**不能**据此说 ENOENT 解释了那次失败；本条只就“夹具清理顺序 + ENOENT 噪声”本身取证。
 
 ## 验证命令
 
