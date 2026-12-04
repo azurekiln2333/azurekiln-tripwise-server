@@ -43,7 +43,8 @@
     view: meta[location.hash.slice(1)] ? location.hash.slice(1) : 'overview',
     seq: 0,
     list: { q: '', filter: 'all', page: 1, size: 20, data: null, loading: false, error: null },
-    overview: null, settings: null, events: { items: [], done: false, loading: false, error: null },
+    overview: null, settings: null, settingsBody: '', loginDraft: null, ssoDraft: null, ssoTest: null, ssoError: null,
+    loginError: null, ssoAdmins: null, events: { items: [], done: false, loading: false, error: null },
     dialog: null, returnTo: null, saving: false,
   };
 
@@ -154,6 +155,8 @@
     $('#admin-me').innerHTML = esc(S.me.nickname || S.me.account || '') + (S.me.role === 'admin' ? '<span class="badge admin-state-ok">管理员</span>' : '');
     navigation();
     await loadView();
+    const start = readHash();
+    if (start && start.params.toString()) { applyHash(start.view, start.params); await loadView(); }
   }
 
   function navigation() {
@@ -164,11 +167,9 @@
   function navigate(view) {
     if (!meta[view]) return;
     S.view = view;
-    S.list = { q: '', filter: 'all', page: 1, size: 20, data: null, loading: false, error: null };
+    S.list = { q: '', filter: 'all', role: 'all', page: 1, size: 20, data: null, loading: false, error: null };
     S.events = { items: [], done: false, loading: false, error: null };
-    if (!/^#(users|trips)/.test(location.hash)) S.list.q = S.list.q || '';
-    navigation();
-    try { history.replaceState(null, '', '#' + view); } catch (e) { /* 老浏览器忽略 */ }
+    location.hash = '#' + view;
     if (matchMedia('(max-width:767px)').matches) {
       $('#admin-sidebar').dataset.open = 'false';
       $('#admin-menu-toggle').setAttribute('aria-expanded', 'false');
@@ -202,7 +203,6 @@
 
   function renderMain() {
     const el = $('#admin-main');
-    if (S.view === 'settings') { el.innerHTML = heading() + notice() + (S.settingsBody || loadingBox()); return; }
     el.innerHTML = heading() + notice() + (S.body || loadingBox());
   }
 
@@ -341,13 +341,51 @@
   async function loadList(seq) {
     const taken = seq || ++S.seq;
     S.list.loading = true;
-    const data = await TW.admin[S.view === 'users' ? 'users' : S.view === 'trips' ? 'trips' : 'destinations'].list(query());
+    S.list.error = null;
+    let data;
+    try {
+      data = await TW.admin[S.view === 'users' ? 'users' : S.view === 'trips' ? 'trips' : 'destinations'].list(query());
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.list.loading = false;
+      S.list.error = e.message || '加载失败';
+      S.body = errorBox(S.list.error, true);
+      renderMain();
+      return;
+    }
     if (taken !== S.seq) return;
     S.list.data = data;
     S.list.loading = false;
-    S.list.error = null;
     S.body = listHTML();
     renderMain();
+    writeHash(S.view, S.list.page);
+  }
+
+  /** 列表状态写进 hash，刷新或把链接发给同伴可以回到同一筛选与页码。 */
+  function writeHash(view, page) {
+    const params = new URLSearchParams();
+    if (S.list.q.trim()) params.set('q', S.list.q.trim());
+    if (S.list.filter && S.list.filter !== 'all') params.set('filter', S.list.filter);
+    if (view === 'users' && S.list.role && S.list.role !== 'all') params.set('role', S.list.role);
+    if (page > 1) params.set('page', String(page));
+    const text = params.toString();
+    const hash = '#' + view + (text ? '?' + text : '');
+    if (location.hash === hash) return;
+    try { history.replaceState(null, '', location.pathname + location.search + hash); } catch (e) { /* 旧浏览器忽略 */ }
+  }
+
+  function readHash() {
+    const [view, search] = location.hash.slice(1).split('?');
+    if (!meta[view]) return null;
+    return { view, params: new URLSearchParams(search || '') };
+  }
+
+  function applyHash(view, params) {
+    S.view = view;
+    S.list = {
+      q: params.get('q') || '', filter: params.get('filter') || 'all', role: params.get('role') || 'all',
+      page: Math.max(1, Number(params.get('page')) || 1), size: 20, data: null, loading: false, error: null,
+    };
   }
 
   function listHTML() {
@@ -573,7 +611,7 @@
   }
 
   const REMOVE_COPY = {
-    users: (item) => '该用户的全部行程、收藏与登录会话会一并删除。',
+    users: () => '该用户的全部行程、收藏与登录会话会一并删除。',
     trips: () => '行程中的安排、待办、预订、花费与日记会一并删除。',
     destinations: () => '目的地会从目录和用户收藏中移除，已创建的行程保留。',
   };
@@ -796,20 +834,317 @@
 
   async function loadSettings(seq) {
     const taken = seq || ++S.seq;
-    S.settingsBody = loadingBox();
+    S.body = loadingBox('正在读取接入设置…');
     renderMain();
-    const data = await TW.admin.settings.get();
+    let data;
+    try {
+      data = await TW.admin.settings.get();
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.body = e.code === 'demo_unsupported' ? demoUnsupported() : errorBox(e.message, true);
+      renderMain();
+      return;
+    }
     if (taken !== S.seq) return;
     S.settings = data;
-    S.settingsBody = '<section class="admin-panel"><div class="admin-panel-body"><p class="admin-settings-note">登录方式与 SSO 表单正在接入。</p></div></section>';
+    S.loginDraft = {
+      password: data.loginMethods.password === true,
+      register: data.loginMethods.register === true,
+      huawei: data.loginMethods.huawei === true,
+    };
+    S.ssoDraft = ssoDraftFrom(data.sso || {});
+    S.ssoTest = null;
+    S.ssoError = null;
+    S.loginError = null;
+    S.body = settingsHTML();
     renderMain();
+    readSsoAdmins();
+  }
+
+  const demoUnsupported = () => '<section class="admin-panel"><div class="admin-empty">' + ic('info')
+    + '<h3>离线演示不支持登录方式与 SSO 设置</h3><p>这些设置会直接改变谁能登录系统，演示模式只读取本地数据。请连接真实服务后在设置中修改。</p>'
+    + '<a class="btn btn-quiet" href="index.html">返回前台</a></div></section>';
+
+  function ssoDraftFrom(sso) {
+    return {
+      enabled: sso.enabled === true, providerName: sso.providerName || '', issuer: sso.issuer || '', clientId: sso.clientId || '',
+      clientSecret: '', clearSecret: false, secretSaved: sso.hasClientSecret === true,
+      scope: sso.scope || 'openid profile email', autoCreateUsers: sso.autoCreateUsers === true,
+      allowedEmailDomains: (sso.allowedEmailDomains || []).join('\n'),
+      adminSubjects: (sso.adminSubjects || []).join('\n'), adminEmails: (sso.adminEmails || []).join('\n'),
+      callbackUrl: sso.callbackUrl || '', customCallback: Boolean(sso.callbackUrl),
+    };
+  }
+
+  const blank = (v) => String(v == null ? '' : v).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+  function effectReason(key) {
+    const s = S.settings || {};
+    if (key === 'huawei' && S.loginDraft.huawei && !s.huaweiConfigured) return '服务端未配置华为凭据';
+    if (key === 'register' && S.loginDraft.register && s.authMode === 'gateway' && !(s.effectiveMethods && s.effectiveMethods.register)) return '网关模式需配置注册地址';
+    if (key === 'register' && !S.loginDraft.password) return '关闭账号密码登录后注册自动失效';
+    const on = (s.effectiveMethods || {})[key] === true;
+    return on ? '实际生效' : '当前不生效';
+  }
+
+  function settingsHTML() {
+    const s = S.settings || {};
+    const eff = s.effectiveMethods || {};
+    const ai = s.ai || {};
+    const loginRows = [
+      ['password', '账号密码登录', '关闭后只能用 SSO 登录，请先确认已有一个可用的 SSO 管理员。'],
+      ['register', '开放注册', '关闭后前台不再显示注册入口。'],
+      ['huawei', '华为账号登录', '仅鸿蒙 App 内可用，网页端不支持。'],
+    ];
+    const loginPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>登录方式</h2><span class="small muted">' + esc(s.authMode === 'gateway' ? '网关认证' : '本地认证') + '</span></header><div class="admin-panel-body">'
+      + loginRows.map(([key, label, help]) => '<div class="admin-toggle-row">'
+        + check('login-' + key, label, help, S.loginDraft[key])
+        + '<span class="badge ' + ((eff[key] === true) ? 'admin-state-ok' : 'admin-state-muted') + '">' + esc(effectReason(key)) + '</span></div>').join('')
+      + '<p class="err" id="login-method-error" role="alert"' + (S.loginError ? '' : ' hidden') + '>' + esc(S.loginError || '') + '</p>'
+      + '<div class="admin-settings-actions"><button type="button" class="btn btn-primary" data-action="save-login-methods">保存登录方式</button>'
+      + '<button type="button" class="btn btn-quiet" data-action="undo-settings">撤销修改</button></div></div></section>';
+
+    const ssoPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>SSO 提供方</h2><span class="badge ' + (s.sso && s.sso.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (s.sso && s.sso.configured ? '配置完成' : '尚未配置完成') + '</span></header><div class="admin-panel-body">'
+      + check('sso-enabled', '开启 SSO 登录', '开启后登录页会显示“使用 {提供方} 登录”按钮。', S.ssoDraft.enabled)
+      + '<div class="form-grid">' + field('sso-name', '显示名称', S.ssoDraft.providerName, { attrs: 'maxlength="40" placeholder="例如 公司统一认证"' }) + field('sso-issuer', 'Issuer', S.ssoDraft.issuer, { type: 'url', attrs: 'placeholder="https://login.example.com"' }) + '</div>'
+      + '<div class="form-grid">' + field('sso-client-id', 'Client ID', S.ssoDraft.clientId, { attrs: 'autocomplete="off"' })
+      + '<div class="field"><label for="sso-client-secret">Client Secret</label><input class="input" type="password" id="sso-client-secret" autocomplete="new-password" value="" placeholder="' + (S.ssoDraft.secretSaved ? '已保存，留空不修改' : '未设置（公共客户端可留空）') + '" aria-describedby="sso-client-secret-hint sso-client-secret-error">'
+      + '<p class="hint" id="sso-client-secret-hint">密钥只在保存时提交一次，页面与服务端响应都不会回显明文。</p><p class="err" id="sso-client-secret-error" hidden></p>'
+      + (S.ssoDraft.secretSaved ? '<label class="admin-check"><input type="checkbox" id="sso-clear-secret"' + (S.ssoDraft.clearSecret ? ' checked' : '') + '><span class="od-field"><strong>清除已保存的密钥</strong><small>切换为公共客户端或重新配置时使用。</small></span></label>' : '')
+      + '</div></div>'
+      + '<div class="form-grid">' + field('sso-scope', 'Scope', S.ssoDraft.scope, { attrs: 'placeholder="openid profile email"' }) + '</div>'
+      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '" readonly><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
+      + '<p class="hint">把这个地址填到 IdP 的回调白名单。' + (S.ssoDraft.customCallback ? '' : '默认按部署地址自动生成。') + '</p>'
+      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
+      + check('sso-auto-create', '自动创建用户', '首次 SSO 登录时自动建号（不会按邮箱关联已有本地账号）。', S.ssoDraft.autoCreateUsers)
+      + '<div class="form-grid">' + field('sso-domains', '允许的邮箱域名', S.ssoDraft.allowedEmailDomains, { optional: true, textarea: true, rows: 3, hint: '每行一条；留空表示不限制域名。' })
+      + field('sso-admin-subjects', '管理员 Subject', S.ssoDraft.adminSubjects, { optional: true, textarea: true, rows: 3, hint: '每行一条，命中即授予管理员。' }) + '</div>'
+      + field('sso-admin-emails', '管理员邮箱', S.ssoDraft.adminEmails, { optional: true, textarea: true, rows: 3, hint: '每行一条，需邮箱已验证。' })
+      + (S.ssoTest ? '<div class="alert ' + (S.ssoTest.ok ? 'alert-ok' : 'alert-bad') + '" role="status">' + ic('info') + '<span>' + (S.ssoTest.ok
+        ? '连接成功：' + esc(S.ssoTest.issuer || S.ssoDraft.issuer) + '（授权端点 ' + esc(S.ssoTest.authorizationEndpoint || '未知') + '）'
+        : '连接失败：' + esc(ssoTestError(S.ssoTest))) + '</span></div>' : '')
+      + '<p class="err" id="sso-error" role="alert"' + (S.ssoError ? '' : ' hidden') + '>' + esc(S.ssoError || '') + '</p>'
+      + '<div class="admin-settings-actions"><button type="button" class="btn btn-quiet" data-action="test-sso">测试连接</button><button type="button" class="btn btn-primary" data-action="save-sso">保存 SSO 设置</button><button type="button" class="btn btn-quiet" data-action="undo-settings">撤销修改</button></div></div></section>';
+
+    const admins = S.ssoAdmins || { loading: true };
+    const step1Done = Boolean(s.sso && s.sso.configured);
+    const step2Done = S.ssoDraft.enabled && step1Done;
+    const step3Done = admins.count > 0;
+    const step4Done = !S.loginDraft.password && !S.loginDraft.huawei;
+    const steps = [
+      ['配置并测试 SSO 提供方', step1Done],
+      ['开启 SSO 登录', step2Done],
+      ['用 SSO 登录一个管理员账号', step3Done],
+      ['关闭账号密码登录与华为登录', step4Done],
+    ];
+    const stepHint = admins.loading ? '正在检查已通过 SSO 登录的管理员…'
+      : step3Done ? '已有 ' + admins.count + ' 个未停用的 SSO 管理员。'
+        : '还没有管理员通过 SSO 登录过，关闭账号密码会被服务端拒绝。';
+    const guide = '<section class="admin-panel"><header class="admin-panel-head"><h2>只保留 SSO 登录</h2></header><div class="admin-panel-body">'
+      + '<ol class="admin-steps">' + steps.map(([text, done], i) => '<li class="' + (done ? 'is-done' : '') + '">' + ic('check') + '<span><strong>第 ' + (i + 1) + ' 步</strong>' + esc(text) + (done ? '<span class="badge admin-state-ok">已完成</span>' : '') + '</span></li>').join('') + '</ol>'
+      + '<p class="small muted">' + esc(stepHint) + '</p>'
+      + '<p class="admin-settings-note">应急恢复：启动服务时设置环境变量 <span class="mono">FORCE_PASSWORD_LOGIN=1</span>，或在服务器执行 <span class="mono">node scripts/grant-admin.js &lt;账号&gt;</span> 指定一个管理员账号。关闭账号密码前请先确认 SSO 能成功登录。</p>'
+      + '</div></section>';
+
+    const aiPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>AI 服务状态</h2><button type="button" class="link-btn" data-action="reload-settings">刷新</button></header><div class="admin-panel-body admin-status-list">'
+      + '<div class="admin-status-row"><span class="od-field"><strong>' + (ai.configured ? '服务端已配置' : '服务端未配置') + '</strong><small>' + esc(ai.model || '未选择模型') + '</small></span>'
+      + '<span class="badge ' + (ai.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (ai.configured ? '可用' : '不可用') + '</span></div>'
+      + '<div class="admin-status-row"><span class="od-field"><strong>接口主机</strong><small>' + esc(ai.baseUrlHost || '未设置') + '</small></span></div>'
+      + '</div></section>';
+
+    return '<div class="admin-settings"><div class="admin-column">' + ssoPanel + loginPanel + '</div><div class="admin-column">' + guide + aiPanel + '</div></div>';
+  }
+
+  function ssoTestError(result) {
+    if (!result) return '未知错误';
+    return result.error_description || result.errorDescription || result.error || '未知错误';
+  }
+
+  async function readSsoAdmins() {
+    let count = 0;
+    let failed = false;
+    try {
+      const data = await TW.admin.users.list({ role: 'admin', status: 'active', page: 1, pageSize: 100 });
+      count = (data.items || []).filter((user) => user.source === 'sso' && !user.disabled).length;
+    } catch (e) { failed = true; }
+    S.ssoAdmins = { loading: false, count, failed };
+    if (S.view === 'settings' && S.settings) { S.body = settingsHTML(); renderMain(); }
+  }
+
+  function collectSso() {
+    const d = S.ssoDraft;
+    d.providerName = inputValue('sso-name');
+    d.issuer = inputValue('sso-issuer');
+    d.clientId = inputValue('sso-client-id');
+    d.clientSecret = inputValue('sso-client-secret');
+    d.scope = inputValue('sso-scope');
+    d.allowedEmailDomains = inputValue('sso-domains');
+    d.adminSubjects = inputValue('sso-admin-subjects');
+    d.adminEmails = inputValue('sso-admin-emails');
+    if ($('#sso-custom-callback')) d.customCallback = $('#sso-custom-callback').checked;
+    if (d.customCallback && $('#sso-callback')) d.callbackUrl = $('#sso-callback').value.trim();
+    const errors = {};
+    if (d.enabled || d.issuer || d.clientId) {
+      if (!d.providerName) errors['sso-name'] = '请填写显示名称';
+      if (!d.issuer) errors['sso-issuer'] = '请填写 Issuer';
+      else if (!/^https?:\/\//.test(d.issuer)) errors['sso-issuer'] = 'Issuer 需为完整 URL';
+      if (!d.clientId) errors['sso-client-id'] = '请填写 Client ID';
+    }
+    if (d.customCallback && !/^https?:\/\//.test(d.callbackUrl || '')) errors['sso-callback'] = '回调地址需为完整 URL';
+    return { value: d, errors };
+  }
+
+  function ssoPayload(d) {
+    const body = {
+      enabled: d.enabled, providerName: d.providerName, issuer: d.issuer, clientId: d.clientId, scope: d.scope,
+      autoCreateUsers: d.autoCreateUsers,
+      allowedEmailDomains: blank(d.allowedEmailDomains), adminSubjects: blank(d.adminSubjects), adminEmails: blank(d.adminEmails),
+    };
+    if (d.clientSecret) body.clientSecret = d.clientSecret;
+    else if (d.clearSecret) body.clientSecret = null;
+    if (d.customCallback && d.callbackUrl) body.callbackUrl = d.callbackUrl;
+    return body;
+  }
+
+  function setSsoError(message) {
+    S.ssoError = message || null;
+    const el = $('#sso-error');
+    if (el) { el.textContent = message || ''; el.hidden = !message; }
+  }
+
+  async function testSso() {
+    const form = collectSso();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    const button = $('[data-action="test-sso"]');
+    if (button) { button.disabled = true; button.textContent = '正在测试…'; }
+    try {
+      const result = await TW.admin.settings.testSso(ssoPayload(form.value));
+      S.ssoTest = result && result.ok ? result : { ok: false, ...(result || {}) };
+    } catch (e) {
+      if (e.status === 404 || e.code === 'not_found') S.ssoError = '服务端尚未支持 SSO 设置（需要 SSO 任务合并后可用）';
+      else S.ssoTest = { ok: false, error_description: e.message };
+    } finally {
+      S.body = settingsHTML();
+      renderMain();
+    }
+  }
+
+  async function saveSso() {
+    if (S.saving) return;
+    const form = collectSso();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-sso"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      await TW.admin.settings.updateSso(ssoPayload(form.value));
+      toast('SSO 设置已保存');
+      await loadSettings();
+    } catch (e) {
+      if (e.status === 404 || e.code === 'not_found') setSsoError('服务端尚未支持 SSO 设置（需要 SSO 任务合并后可用）');
+      else if (e.code === 'lockout_risk') setSsoError(e.message);
+      else setSsoError(e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-sso"]');
+      if (again) { again.disabled = false; again.textContent = '保存 SSO 设置'; }
+    }
+  }
+
+  async function saveLoginMethods() {
+    if (S.saving) return;
+    const next = { password: S.loginDraft.password, register: S.loginDraft.register, huawei: S.loginDraft.huawei };
+    const admins = S.ssoAdmins || { count: 0 };
+    S.loginError = null;
+    if (!next.password && !(S.ssoDraft && S.ssoDraft.enabled)) {
+      S.loginError = '关闭账号密码登录前请先开启 SSO 登录，否则将无法登录。';
+      S.body = settingsHTML(); renderMain(); return;
+    }
+    if (!next.password && !admins.count) {
+      S.loginError = '还没有管理员通过 SSO 登录过，关闭账号密码登录会被服务端拒绝。请先用 SSO 登录一个管理员账号。';
+      S.body = settingsHTML(); renderMain(); return;
+    }
+    S.saving = true;
+    const button = $('[data-action="save-login-methods"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      await TW.admin.settings.updateLoginMethods(next);
+      toast('登录方式已保存');
+      await loadSettings();
+    } catch (e) {
+      S.loginError = e.message || '保存失败，请重试';
+      S.body = settingsHTML();
+      renderMain();
+    } finally {
+      S.saving = false;
+    }
+  }
+
+  async function copyCallback() {
+    const value = ($('#sso-callback') || {}).value || '';
+    if (!value) return toast('还没有回调地址', true);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(value);
+      else throw new Error('clipboard');
+      toast('回调地址已复制');
+    } catch (e) {
+      const el = $('#sso-callback');
+      if (el) { el.removeAttribute('readonly'); el.select(); toast('请手动复制已选中的地址'); el.setAttribute('readonly', 'readonly'); }
+      else toast('请手动复制回地址', true);
+    }
   }
 
   async function loadEvents(seq) {
     const taken = seq || ++S.seq;
-    S.body = errorBox('操作记录尚未接入', false);
+    S.events = { items: [], done: false, loading: true, error: null };
+    try {
+      const data = await TW.admin.events.list({ limit: 30 });
+      if (taken !== S.seq) return;
+      S.events = { items: data.items || [], done: (data.items || []).length < 30, loading: false, error: null };
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.events = { items: [], done: true, loading: false, error: e.code === 'demo_unsupported' ? '离线演示不记录管理操作' : (e.message || '读取失败') };
+    }
+    S.body = eventsHTML();
     renderMain();
-    if (taken !== S.seq) return;
+  }
+
+  async function loadMoreEvents() {
+    if (S.events.loading || S.events.done) return;
+    const last = S.events.items[S.events.items.length - 1];
+    S.events.loading = true;
+    S.body = eventsHTML();
+    renderMain();
+    try {
+      const data = await TW.admin.events.list({ limit: 30, before: last && last.at });
+      const added = (data.items || []).filter((event) => !S.events.items.some((item) => item.id === event.id));
+      S.events.items = S.events.items.concat(added);
+      S.events.done = added.length < 30;
+    } catch (e) { S.events.done = true; toast(e.message || '读取失败', true); }
+    S.events.loading = false;
+    S.body = eventsHTML();
+    renderMain();
+  }
+
+  function eventsHTML() {
+    if (S.events.error) return errorBox(S.events.error, true);
+    if (!S.events.items.length) {
+      return '<section class="admin-panel"><div class="admin-empty">' + ic('history') + '<h3>还没有操作记录</h3><p>管理员修改用户、行程、目的地或登录方式后会记录在这里。</p></div></section>';
+    }
+    const rows = S.events.items.map((event) => {
+      const actor = event.actor || {};
+      const target = event.target || {};
+      return '<tr><td data-label="时间"><span class="admin-nowrap">' + esc(dt(event.at)) + '</span></td>'
+        + '<td data-label="操作者">' + esc(actor.nickname || actor.account || '未知') + '</td>'
+        + '<td data-label="动作">' + esc(actionName(event.action)) + '</td>'
+        + '<td data-label="对象">' + esc(target.label || target.id || '—') + '<span class="admin-record-sub">' + esc(target.type || '') + '</span></td>'
+        + '<td data-label="描述">' + esc(event.detail || '—') + '</td></tr>';
+    }).join('');
+    return '<section class="admin-panel"><table class="admin-table admin-table-events"><caption class="sr-only">操作记录</caption><colgroup><col style="width:18%"><col style="width:16%"><col style="width:14%"><col style="width:22%"><col style="width:30%"></colgroup>'
+      + '<thead><tr><th scope="col">时间</th><th scope="col">操作者</th><th scope="col">动作</th><th scope="col">对象</th><th scope="col">描述</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="admin-list-footer"><span>共 ' + S.events.items.length + ' 条' + (S.events.done ? '' : '，还有更早的记录') + '</span>'
+      + (S.events.done ? '' : '<button type="button" class="btn btn-ghost" data-action="more-events"' + (S.events.loading ? ' disabled' : '') + '>' + (S.events.loading ? '正在加载…' : '加载更多') + '</button>')
+      + '</div></section>';
   }
 
   function openDetails(kind, id) {
@@ -825,9 +1160,9 @@
   }
 
   function askRemove(kind, id) {
-    const item = ((S.list.data && S.list.data.items) || []).find((entry) => entry.id === id);
-    if (!item) return toast('记录已不存在，请刷新列表', true);
-    confirmRemove(kind, id, item.nickname || item.title || item.name);
+    const known = ((S.list.data && S.list.data.items) || []).find((entry) => entry.id === id);
+    if (!known) return toast('记录已不存在，请刷新列表', true);
+    confirmRemove(kind, id, known.nickname || known.title || known.name);
   }
 
   // ---------- 交互 ----------
@@ -905,6 +1240,18 @@
     else if (action === 'save-user') saveUser();
     else if (action === 'save-trip') saveTrip();
     else if (action === 'save-destination') saveDestination();
+    else if (action === 'save-login-methods') saveLoginMethods();
+    else if (action === 'save-sso') saveSso();
+    else if (action === 'test-sso') testSso();
+    else if (action === 'copy-callback') copyCallback();
+    else if (action === 'more-events') loadMoreEvents();
+    else if (action === 'reload-settings') loadSettings();
+    else if (action === 'undo-settings') {
+      S.loginDraft = { password: S.settings.loginMethods.password === true, register: S.settings.loginMethods.register === true, huawei: S.settings.loginMethods.huawei === true };
+      S.ssoDraft = ssoDraftFrom(S.settings.sso || {});
+      S.ssoTest = null; S.ssoError = null; S.loginError = null;
+      S.body = settingsHTML(); renderMain();
+    }
     else if (action === 'confirm-remove') removeRecord();
     else if (action === 'close-dialog') closeDialog();
     else if (action === 'focus-field') { const el = $('#' + button.dataset.target); if (el) el.focus(); }
@@ -926,6 +1273,15 @@
     if (el.id === 'admin-theme') { TW.store.set('tw.theme', el.value); applyTheme(el.value); }
     else if (el.id === 'admin-filter') { S.list.filter = el.value; S.list.page = 1; loadList(); }
     else if (el.id === 'admin-role') { S.list.role = el.value; S.list.page = 1; loadList(); }
+    else if (/^login-(password|register|huawei)$/.test(el.id)) { S.loginDraft[el.id.replace('login-', '')] = el.checked; }
+    else if (el.id === 'sso-enabled') { S.ssoDraft.enabled = el.checked; }
+    else if (el.id === 'sso-auto-create') { S.ssoDraft.autoCreateUsers = el.checked; }
+    else if (el.id === 'sso-clear-secret') { S.ssoDraft.clearSecret = el.checked; }
+    else if (el.id === 'sso-custom-callback') {
+      S.ssoDraft.customCallback = el.checked;
+      if (!el.checked) S.ssoDraft.callbackUrl = S.settings.sso && S.settings.sso.callbackUrl || '';
+      S.body = settingsHTML(); renderMain();
+    }
   });
 
   let searchTimer = null;
@@ -968,8 +1324,11 @@
   });
 
   window.addEventListener('hashchange', () => {
-    const view = location.hash.slice(1);
-    if (S.phase === 'ready' && meta[view] && view !== S.view) navigate(view);
+    const target = readHash();
+    if (!target || S.phase !== 'ready') return;
+    applyHash(target.view, target.params);
+    navigation();
+    loadView().then(() => $('#admin-main').focus({ preventScroll: true }));
   });
 
   TW.onAuthLost(() => {
