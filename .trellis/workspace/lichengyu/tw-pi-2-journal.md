@@ -27,3 +27,14 @@
 - 26 处引用行号已逐条回读验证，非按测试标题推测。
 - 验证：`npm test` 114/114 node tests + smoke 120/120；最终代码 CI push run 47282430709 / PR run 47282438735 均 success @ `0a28fbb`。
 - 门禁维持：C2 已 merge 到 main `69dc169`，但 main image 因既有 GHCR 可见性断言失败；按原门等待，不合 main、不改设置。
+
+## 2026-12-04 — PR CI 停滞取证与 gateway 夹具清理修复（tw-pi-2）
+
+- PR run 47312027517（HEAD 8481e8a，仅 docs 改动）test job 于 10:02:01.6 后完全静默，10:28:07 被主 agent 取消；同 SHA 的 push run 47312018869 test 21s success，说明代码本身没问题。
+- 取消后拿到的完整日志：最后一个测试输出后**没有** `ℹ tests` 汇总 → node 从未退出。日志里有一例 ✖（auth-gateway-sessions.test.js「gateway refresh never returns tokens for a deleted or unregistered local user」，190ms，不是它挂住）。
+- 本地复现出同一症状：逐例输出打印完后进程不退出；句柄转储显示存活 ChildProcess {exitCode:null, killed:false}，即某服务未被 stop。机制：测试失败后 t.after fail-fast，先执行的回收 hook 抛错会跳过后面注册的 stop()，子进程泄漏阻止退出。
+- 未证实：触发该 hook 的 fs 异常码始终没抓到（preload 包裹 gateway-* 的 renameSync/rmSync 在观测运行里 0 失败），泄漏与机器负载相关。不宣称根因已完整验证。
+- 修复 2897184（仅 test/auth-gateway-sessions.test.js）：单一 owner trackGateway(t, ...directories)，顺序改为先 stop 并 await 退出 → 关 mock（callback await + closeAllConnections）→ 最后回收目录；重启用例收集所有已启动服务而非闭包变量；清理错误收集后重抛（单个原样、多个 AggregateError），不吞异常。
+- 验证：该文件 12/12；npm test 114/114 + smoke 120/120，exit 0；运行后 0 孤儿。反证：注入 recycleTempDir 抛错 → fail 1 / exit 1 / INJECTED_CLEANUP_FAILURE，证明不再吞。
+- 过程自纠：曾把日志写到 %TEMP% 的 gc*/o.txt/e.txt（违反临时文件规则），已移动到 Temp 规定目录 stray-temp-moved/，未删除；并纠正“NODE_TEST_CONCURRENCY=1 等于串行证据”的错误说法（它不是 --test-concurrency）。
+- 证据原文：E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204/（EVIDENCE-ci-pr-stall-8481e8a.txt、ci-run-47312027517-cancelled-full.log、fix-verify*/verify-aggregate/diag-injected-cleanup-fail/npm-test-aggregate 等）。

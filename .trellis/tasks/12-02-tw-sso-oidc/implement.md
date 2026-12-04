@@ -147,6 +147,24 @@
 - **未勾选项唯一 Gap**：交换码/事务 TTL 到期的行为无测试覆盖。属测试缺口而非已知缺陷（常量与 `Max-Age` 均已实现）。本轮按“不改代码、不自行派发”要求保留并回报，需主 agent 决定是否另派补测。
 - 所有引用行号已逐条回读核对，非标题推测。
 
+## CI 停滞诊断与夹具修复（2026-12-04）
+
+- **现象**：PR run `47312027517`（HEAD `8481e8a`，仅 docs 改动）的 `test` job 自 10:02:01.6 后无任何输出，直至主 agent 在 10:28:07 取消（26 分钟）。同 SHA 的 push run `47312018869` 的 `test` **21 秒 success**，可证代码本身无问题。
+- **已证实的观察**：
+  1. 取消后完整日志显示最后一个测试输出后无 `ℹ tests` 汇总行——node 从未退出。
+  2. 日志中 `auth-gateway-sessions.test.js` 有一例 `✖`（`gateway refresh never returns tokens for a deleted or unregistered local user`，仅 190ms，**不是它挂住**）。
+  3. 本地复现：全套用例打印完逐例结果后进程不退出；active-handle 转储可见存活 `ChildProcess` `{exitCode:null, killed:false}`，即某个已启动的服务从未被 stop。
+  4. `t.after` 钩子 fail-fast：测试失败后，先执行的回收 hook 一旦抛错，后面注册的 `stop()` hook 被跳过，子进程泄漏并阻断进程退出。
+- **未证实项**：触发那个 hook 的 **fs 异常码从未捕获**（preload 包裹 gateway-* 路径的 `renameSync`/`rmSync` 在所有观测到的运行中都是 0 次失败）。泄漏是间歇且与机器负载相关的。**因此不宣称完整异常根因已定位。**
+- **修复 `2897184 test(gateway): stop servers before recycling temp dirs`**（仅 `test/auth-gateway-sessions.test.js`，不碰共享 helper/生产代码/断言）：
+  - 用单一 owner `trackGateway(t, ...directories)` 取代每个用例各自混杂的 3 类 `t.after`。
+  - 顺序改为：先逐个 stop 并 await 退出 → 关 mock（callback 形式 await，再 `closeAllConnections`）→ **最后**回收数据目录。
+  - 重启类用例把每个已启动服务收集进同一个 `started` 列表，不靠被重新赋值的闭包变量。
+  - 清理错误**不再吞掉**：收集后重新抛出（单个原样抛、多个 `AggregateError`），避免假绿。
+- **验证**：该文件 12/12 通过；`npm test` 114/114 + smoke 120/120，exit 0；每次运行后 0 孤儿进程。
+- **反证**：preload 强制 `recycleTempDir` 抛错 → 该次运行报 `fail 1` / exit 1 并输出 `INJECTED_CLEANUP_FAILURE`（先前会被吞成绿）。
+- 证据原文保留在 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204/`（含 `EVIDENCE-ci-pr-stall-8481e8a.txt`、取消日志 `ci-run-47312027517-cancelled-full.log`）。
+
 ## 验证命令
 
 ```bash
