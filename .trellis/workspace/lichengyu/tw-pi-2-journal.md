@@ -51,3 +51,8 @@
 - 限定 review 后修正 6eef986：①事务 near-expiry 之前真实 clock += TRANSACTION_TTL_MS - 1 再断言 302 且带 sso_code（原先没有推进就不算边界）；②交换码拒绝时同时断言 refresh_token 为 undefined；③teardown 先 db.saveNow() 清掉 50ms 防抖定时器，再用 finally 恢复 Date.now 并 recycleTempDir，消除“回收后仍写盘”的 ENOENT 报错。
 - 修正后重跑两项反证仍然成立：去掉 grant.expiresAt → 交换码用例红；去掉 transaction.expiresAt → 事务用例红；两次均还原，src/routes/oidc.js diff 为空。
 - 验证：npm test 116/116 + smoke 120/120，exit 0，无 ENOENT；运行后 0 孤儿进程。
+- C5 集成日志 c5-merge-897a12a-npm-test-full.log:105 暴露 test/sso-config.test.js 夹具缺陷：[db] save failed ENOENT ...sso-config-*/db.json.tmp；该次 167/167+smoke120 exit0。
+- 修复 9996854（仅该文件）：test.after 改为 try { realDb.saveNow(); } finally { recycleTempDir(tempDir); }，先清 50ms 防抖 scheduleSave 定时器再回收目录。未改生产代码/共享 helper。
+- 反证：回退原写法 → 该文件输出 1 条 save failed；修复后 → 0 条。
+- 验证：该文件单独 17/17 exit0 无 save failed；npm test 116/116 + smoke 120/120 exit0，0 条 save failed；0 孤儿进程。
+- 边界：原 C5 首次 fail 1 的输出已丢失，不能说 ENOENT 解释了那次失败；本次只就夹具清理顺序与 ENOENT 噪声取证。

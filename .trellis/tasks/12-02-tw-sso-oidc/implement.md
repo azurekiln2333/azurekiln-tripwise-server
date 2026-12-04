@@ -179,6 +179,15 @@ prd 验收框此前唯一未勾项为「交换码 60 秒 / 事务 10 分钟过�
 - 验证：`npm test` → 116/116 node tests + smoke 120/120，exit 0；运行后 0 孤儿进程。
 - 注：测试内 `emptyStored()` 不含 secret，需用 `secretbox.encrypt` 写入 `clientSecretEnc`，否则 `exchangeCode` 会走公共客户端分支被 mock 拒绝（`token_exchange_failed`）——这是测试建场的必要步骤，非生产改动。
 
+## C5 集成日志暴露的夹具清理缺陷（2026-12-04）
+
+- **证据**：`c5-merge-897a12a-npm-test-full.log:105` 出现 `[db] save failed: ENOENT ... sso-config-SrA7SO/db.json.tmp`；该次 167/167 + smoke 120 exit 0。
+- **缺陷**：`test/sso-config.test.js` 的 `test.after` 直接 `recycleTempDir(tempDir)`，未先清真实 `db` 的 50ms 防抖 `scheduleSave` 定时器，目录被回收后定时器仍回写盘。
+- **修复 `9996854 test(sso): flush db before recycling config temp dir`**（仅该文件）：`try { realDb.saveNow(); } finally { recycleTempDir(tempDir); }`，沿用已有失败保留 / finally 模式。未改生产代码、未改共享 helper。
+- **反证**：回退到原写法 → 该文件运行会输出 1 条 `save failed`；应用修复后 → 0 条。
+- **验证**：该文件单独运行 17/17，exit 0，stdout/stderr 均无 `save failed`；`npm test` 116/116 + smoke 120/120，exit 0，0 条 `save failed`；运行后 0 孤儿进程。
+- **注意**：原 C5 首次 `fail 1` 的失败输出已丢失，**不能**据此说 ENOENT 解释了那次失败；本条只就“夹具清理顺序 + ENOENT 噪声”本身取证。
+
 ## 验证命令
 
 ```bash
