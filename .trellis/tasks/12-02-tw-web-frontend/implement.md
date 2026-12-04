@@ -23,8 +23,12 @@
 - [x] P1 复审回归修复（64e8a1f）：refresh 成功不再递增身份代数，新增 `sameIdentity`（存储键 scope + 用户 id）与登录代数 `authGeneration`；同身份并发共享一次 refresh，迟到 401 用当前令牌重试一次，迟到正常响应正常返回；退出/换用户/换服务仍隔离。新增 2 条并发回归（旧代码复现为 `session_changed`）。
 - [x] P2：严格解析 `WEB_API_ORIGINS` 并安全生成 CSP `connect-src`；默认 self，不从 query 构造 CSP；`test/static.test.js` + `test/web-api-origins.test.js` 覆盖（提交 1bd16cf）。
 - [x] P1 复审二次回归修复（943edb5）：`64e8a1f` 的 `refreshOnce` 用 `isCurrentSession`（会话对象同一性）判定，同身份已轮换令牌时拒绝刷新 → 迟到 401 落到 `lostAuth`，报 `session_expired`、清空会话与存储。改为同身份复用当前令牌重试一次，`session_changed` 只在身份/连接/登录代数变化时出现；`sameIdentity` 增加登录代数校验（同一秒重登会得到相同令牌）；删除只增不读的 `tokenGeneration`，新增只读快照 `TW.sessionToken()`。回归：迟到 401 → B 成功 + 重试 1 次 + 会话与存储保留 + `onAuthLost` 0 次；重新登录他人账号 → 仍 `session_changed` 且不重放；旧代码 18/19、新代码 19/19。
-- [x] 修复后复验：`npm test` 43/43；`c4-acceptance-20261204.js` 88/88；新增 `c4-token-rotation-browser.js`（真实 Edge + 真实服务端）17/17。
-- [ ] 更新 `docs/web.md` 的轮换语义说明；`c4-browser-check.js` 为旧脚本（目标端点已被 `c4-acceptance-20261204.js` 取代，`/api/stats`、`/api/ai/chat` 等路径过期），不纳入验收证据，不入提交。
+- [x] 修复后复验：`npm test` 44/44；`c4-acceptance-20261204.js` 88/88；新增 `c4-token-rotation-browser.js`（真实 Edge + 真实服务端）17/17。
+- [x] P1 复审三次回归修复（baf4249）：旧 refresh 仍在飞时同账号交互式重登，后续 401 会复用该 entry 并挂在已作废的刷新令牌上。`refreshing` entry 现记录发起时的登录代数，复用比较要求登录代数仍相等；两项缺一不可。回归：重登后用 new-rt 刷新 1 次并保留新会话、旧 refresh 迟到 200 被丢弃（`session_changed`）、`onAuthLost` 0 次；去掉比较项该用例挂起/失败。
+- [x] 清理：删除只在调试用的 `TW.sessionToken` 导出（用 `TW.session` 即可）与无调用的 `isCurrentSession`（74177ce）。
+- [x] 历史 merge 标题真实修正：以 `git commit-tree` 按 `mapping.get(parent, parent)` 重建 `main..74177ce` 的 21 个提交（tree 保持原值），仅 `e57ef58` 消息改为 `chore(merge): merge origin/main into feat/tw-web-frontend`；核验 21/21 提交的 tree 与消息逐字节一致、最终 tree 等于改动前、`origin/main` 仍是祖先。未使用普通 rebase 展平合并。
+- [x] 更新 `docs/web.md` 的轮换语义说明（含重新登录不复用旧 refresh）。
+- [ ] `c4-browser-check.js` 为旧脚本（目标端点已被 `c4-acceptance-20261204.js` 取代，`/api/stats`、`/api/ai/chat` 等路径过期），不纳入验收证据，不入提交。
 - [x] 真实浏览器验收（Edge/Playwright）：默认 CSP 阻断未信任跨源，显式 `WEB_API_ORIGINS` 跨源登录成功，`?demo=1` 显式演示；390/1280 浅深色 88/88 通过，证据在 `research/c4-*`。
 - [ ] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
 

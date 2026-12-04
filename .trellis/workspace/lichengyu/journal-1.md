@@ -85,3 +85,15 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
 - PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
 - `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。
+
+## 2026-12-04 — C4 接续（tw-pi-3，deepseek-v4.1-flash / max）
+
+- 上一会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换；核实模型 
+ewapi/deepseek-v4.1-flash、thinking max，cwd 为本 worktree、分支 eat/tw-web-frontend，不切回 sol。
+- 接续核对：本地 HEAD 已到 af4249，远端分支仍停在旧头 5732650（未推）；main..HEAD DAG 正确，未做任何历史改写、未 rebase。
+- **发现主 agent 复核时未落盘的缺陷**：af4249 已给 efreshing entry 写入 uthGeneration 字段，但复用比较只比了 session/connection 代数与 sameIdentity，漏比 efreshing.authGeneration === expectedAuthGeneration。后果：旧 refresh 在飞时同账号重登，重登后的 401 仍会复用挂起 entry，	est/web-api.test.js 新增用例  refresh started before a re-login is not shared with the new session 直接挂死（此前 
+pm test 卡住即此因）。
+- 修复只补一行比较；
+ode --check 通过，
+pm test 44/44 + smoke 120/120 全绿；反向验证：临时移除该比较项时用例挂起（回归确实守住）。
+- 保留的 5 项在制文档/验收脚本更新：implement.md 勾选（44/44、baf4249 三次回归修复、清理、merge 标题修正、docs 轮换说明）、docs/web.md 重登不复用旧 refresh、c4-token-rotation-browser.js 改用 TW.session() 并新增 relogin 用例、两份 c4-*-result.json 证据刷新。

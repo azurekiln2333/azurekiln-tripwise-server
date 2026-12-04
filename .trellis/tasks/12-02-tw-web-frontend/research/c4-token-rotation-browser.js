@@ -74,7 +74,7 @@ async function runCase(browser, base, name, { meDelay, refreshDelay }) {
     await TW.login(account, 'Testing-123456');
   }, email);
   record(`[${name}] login`, await page.evaluate(() => Boolean(TW.session())));
-  const before = await page.evaluate(() => TW.sessionToken().access_token);
+  const before = await page.evaluate(() => TW.session().access_token);
 
   await page.evaluate(instrument({ meDelay, refreshDelay }));
   const outcome = await page.evaluate(async () => {
@@ -84,7 +84,7 @@ async function runCase(browser, base, name, { meDelay, refreshDelay }) {
     const b = settle(TW.get('/api/trips'));
     const [ra, rb] = await Promise.all([a, b]);
     return { ra, rb, stats: window.__stats, lost: window.__lost,
-      token: TW.sessionToken(), user: TW.session() && TW.session().user.id,
+      token: TW.session(), user: TW.session() && TW.session().user.id,
       stored: localStorage.getItem('tw.session.remote@' + location.origin) };
   });
   log.push(`[${name}] ` + JSON.stringify(outcome));
@@ -99,6 +99,110 @@ async function runCase(browser, base, name, { meDelay, refreshDelay }) {
   return outcome;
 }
 
+// 旧 refresh 在飞时同账号重新登录：后续 401 必须用 new-rt，不得共享旧 entry，也不得清会话。
+async function runReloginCase(browser, base) {
+  // 用极短的访问令牌有效期，让 Access 自然过期，走真实 refresh 路径（不改会话内部状态）
+  const shortServer = await startServer({ ACCESS_TOKEN_TTL: '2' });
+  const shortBase = shortServer.base;
+  try {
+    return await runReloginFlow(browser, shortBase);
+  } finally {
+    await shortServer.stop();
+  }
+}
+
+async function runReloginFlow(browser, base) {
+  const email = `rot_relogin_${Date.now()}@example.com`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  await page.evaluate(async (account) => {
+    await TW.post('/api/auth/register', { account, nickname: '重登验收', password: 'Testing-123456' });
+    await TW.login(account, 'Testing-123456');
+  }, email);
+  // 等访问令牌自然过期（服务端 ACCESS_TOKEN_TTL=2s），保证后续请求真的走到 refresh 分支
+  await page.waitForTimeout(2500);
+  const keptBeforeRelogin = await page.evaluate(() => Boolean(TW.session() && TW.session().refresh_token));
+  record('[relogin] session present after access token expiry', keptBeforeRelogin === true);
+
+  const outcome = await page.evaluate(async () => {
+    const realFetch = window.fetch.bind(window);
+    const calls = { refresh: 0, refreshNew: 0, me: 0 };
+    const lost = [];
+    TW.onAuthLost((e) => lost.push(e.code));
+    const staleToken = TW.session().refresh_token;
+    let releaseOldRefresh = null;
+    const oldRefreshHeld = new Promise((resolve) => { releaseOldRefresh = resolve; });
+    let markStaleStarted = null;
+    const staleStarted = new Promise((resolve) => { markStaleStarted = resolve; });
+    window.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target.endsWith('/api/auth/refresh')) {
+        calls.refresh++;
+        const body = JSON.parse(options.body || '{}');
+        if (body.refresh_token === staleToken) {
+          // 重登前的旧 refresh：挂起，等测试放行后返回真实的失败响应
+          markStaleStarted();
+          await oldRefreshHeld;
+          return new Response(JSON.stringify({ error: 'invalid_grant' }), {
+            status: 401, headers: { 'Content-Type': 'application/json' } });
+        }
+        calls.refreshNew++;
+        return realFetch(url, options);
+      }
+      if (target.endsWith('/api/me')) calls.me++;
+      return realFetch(url, options);
+    };
+
+    const settle = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, code: e.code, status: e.status }));
+    // 过期令牌的请求 → 401 → 发起旧 refresh（被挂起）
+    const a = settle(TW.get('/api/me'));
+    const started = await Promise.race([
+      staleStarted.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 3000)),
+    ]);
+    // 同账号交互式重登，拿到新 refresh 令牌（此时旧 refresh 仍在飞）
+    const account = TW.session().user.account;
+    await TW.login(account, 'Testing-123456');
+    const afterRelogin = TW.session().access_token;
+    const reloginRefresh = TW.session().refresh_token;
+    // 重登后的请求必须用 new-rt，不能共享旧 entry
+    const rb = await settle(TW.get('/api/me'));
+    const callsAfterRelogin = { ...calls };
+    // 等重登后的访问令牌也过期，再用 new-rt 刷新一次，确认新会话真的可用
+    await new Promise((r) => setTimeout(r, 2500));
+    const rc = await settle(TW.get('/api/me'));
+    const accessAfterRefresh = TW.session() && TW.session().access_token;
+    // 放行旧 refresh（返回 401），其结果必须被丢弃
+    releaseOldRefresh();
+    const ra = await a;
+    return { started, staleToken, afterRelogin, reloginRefresh, ra, rb, rc, calls, callsAfterRelogin, accessAfterRefresh, lost,
+      token: TW.session(), stored: localStorage.getItem('tw.session.remote@' + location.origin) };
+  });
+  log.push('[relogin] ' + JSON.stringify(outcome));
+
+  record('[relogin] stale refresh reached the network', outcome.started === true);
+  record('[relogin] request after re-login succeeds', outcome.rb.ok === true, `code=${outcome.rb.code || 'ok'}`);
+  record('[relogin] re-login request served without sharing the stale entry', outcome.callsAfterRelogin.refresh === 1,
+    `refresh=${outcome.callsAfterRelogin.refresh}`);
+  record('[relogin] re-login session refreshes with its own token', outcome.rc.ok === true && outcome.calls.refreshNew === 1
+    && outcome.calls.refresh === 2, `new=${outcome.calls.refreshNew} total=${outcome.calls.refresh}`);
+  record('[relogin] session kept after re-login refresh',
+    Boolean(outcome.accessAfterRefresh && outcome.accessAfterRefresh !== outcome.afterRelogin));
+  record('[relogin] old refresh not reused', outcome.callsAfterRelogin.refresh === 1, `total=${outcome.callsAfterRelogin.refresh}`);
+  record('[relogin] stale request discarded', outcome.ra.ok === false && outcome.ra.code === 'session_changed',
+    `code=${outcome.ra.code}`);
+  record('[relogin] no auth loss', outcome.lost.length === 0, JSON.stringify(outcome.lost));
+  record('[relogin] previous refresh token discarded',
+    Boolean(outcome.reloginRefresh && outcome.reloginRefresh !== outcome.staleToken && outcome.accessAfterRefresh
+      && outcome.accessAfterRefresh !== outcome.reloginRefresh), 'rotated=true');
+  record('[relogin] storage kept', Boolean(outcome.stored));
+  record('[relogin] no script errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
+  return outcome;
+}
+
 (async () => {
   const server = await startServer();
   const base = server.base;
@@ -109,6 +213,7 @@ async function runCase(browser, base, name, { meDelay, refreshDelay }) {
     summary.late = await runCase(browser, base, 'late-401', { meDelay: 600, refreshDelay: 300 });
     // 对照：A 的 401 在共享 refresh 完成前落地，仍只共享一次 refresh
     summary.shared = await runCase(browser, base, 'shared-refresh', { meDelay: 0, refreshDelay: 300 });
+    summary.relogin = await runReloginCase(browser, base);
   } finally {
     await browser.close();
     await server.stop();

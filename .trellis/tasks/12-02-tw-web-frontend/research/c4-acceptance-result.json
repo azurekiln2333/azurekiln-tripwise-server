@@ -21,7 +21,7 @@
     "view": "api",
     "label": "trip create",
     "ok": true,
-    "detail": "status=201 id=9c65cc0e-ce86-4b1b-bff5-389a4fc7daa4"
+    "detail": "status=201 id=88fa8a80-fc48-42a0-ae08-e24e4174d990"
   },
   {
     "view": "api",
@@ -177,13 +177,13 @@
     "view": "browser",
     "label": "configured origin appears in connect-src",
     "ok": true,
-    "detail": "connect-src 'self' http://127.0.0.1:38392"
+    "detail": "connect-src 'self' http://127.0.0.1:38876"
   },
   {
     "view": "browser",
     "label": "trusted cross-origin api connects",
     "ok": true,
-    "detail": "mode=remote base=http://127.0.0.1:38392"
+    "detail": "mode=remote base=http://127.0.0.1:38876"
   },
   {
     "view": "browser",
