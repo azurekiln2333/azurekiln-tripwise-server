@@ -701,3 +701,55 @@ test('只会 SSO 登录的端到端：adminSubjects 提权后关闭密码登录'
     await idp.stop();
   }
 });
+
+test('上游 /token 等待期间管理员关闭 SSO：回调不得创建用户或签发 sso_code', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
+
+    // 发起登录并拿到 IdP 回调地址，先不回调。
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
+    assert.equal(login.status, 302);
+    const jar = cookieFrom(login);
+    const authorize = await fetch(login.headers.get('location'), { redirect: 'manual' });
+    const callbackUrl = authorize.headers.get('location');
+
+    // 挂起上游 /token 响应，让回调停在 await 上（入口检查此时仍是 enabled）。
+    const release = idp.blockTokenEndpoint();
+    const callbackPromise = fetch(callbackUrl, { redirect: 'manual', headers: { cookie: jar } });
+    callbackPromise.catch(() => {});
+
+    // 等回调真正进入上游 /token 等待之后，再关闭 SSO。
+    await waitFor(() => idp.tokenPending, 'callback should be parked on the upstream token exchange');
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp, { enabled: false }))).status, 200);
+
+    // 释放上游响应：回调必须在用户映射与发码之前复核实时开关。
+    release();
+    const callback = await callbackPromise;
+    assert.equal(callback.status, 302);
+    const location = callback.headers.get('location');
+    assert.match(location, /^\/admin\?auth_error=sso_disabled$/);
+    assert.ok(!location.includes('sso_code='), 'callback must not mint an sso_code after SSO was disabled');
+    assert.equal(idp.lastTokenRequest !== null, true, 'the upstream token endpoint must have been called');
+
+    // 不创建、不提升任何 SSO 用户。
+    const data = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
+    const ssoUsers = (data.users || []).filter((item) => item.ssoIssuer || item.ssoSubject);
+    assert.deepEqual(ssoUsers, [], 'disabled SSO must not create or promote SSO users');
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+/** 有界轮询直到 check() 为真，避免固定 sleep。 */
+async function waitFor(check, message, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`timed out waiting: ${message}`);
+}

@@ -66,6 +66,8 @@ async function startMockIdp(options = {}) {
     codes: new Map(),
     lastAuthorization: null,
     lastTokenRequest: null,
+    tokenGate: null,
+    tokenPending: false,
   };
 
   const server = http.createServer(async (req, res) => {
@@ -136,6 +138,12 @@ async function startMockIdp(options = {}) {
         const computedChallenge = crypto.createHash('sha256').update(form.get('code_verifier') || '').digest('base64url');
         if (computedChallenge !== grant.challenge) return json(res, 400, { error: 'invalid_grant' });
         state.codes.delete(code);
+        // 回归用：允许测试把 /token 响应挂起，验证回调在上游等待期间的实时开关复核。
+        if (state.tokenGate) {
+          state.tokenPending = true;
+          await state.tokenGate;
+          state.tokenPending = false;
+        }
         const now = Math.floor(Date.now() / 1000);
         const claims = {
           ...state.claims,
@@ -179,6 +187,17 @@ async function startMockIdp(options = {}) {
     issuer: state.issuer,
     get lastAuthorization() { return state.lastAuthorization; },
     get lastTokenRequest() { return state.lastTokenRequest; },
+    get tokenPending() { return state.tokenPending; },
+    /** 让下一次 /token 响应停在 gate 上，直到返回的 release() 被调用；release 前该请求挂起。 */
+    blockTokenEndpoint() {
+      let release;
+      state.tokenGate = new Promise((resolve) => { release = resolve; });
+      return () => {
+        const gate = state.tokenGate;
+        state.tokenGate = null;
+        if (gate) release();
+      };
+    },
     setClaims(nextClaims) { state.claims = { ...state.claims, ...nextClaims }; },
     setTamper(tamper) { state.tamper = tamper; },
     stop() {

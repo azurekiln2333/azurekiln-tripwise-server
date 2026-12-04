@@ -222,6 +222,11 @@ async function callback(ctx) {
     return failure(ctx, next, 'invalid_id_token', secure);
   }
 
+  // 上面的 discover/exchangeCode/verify/userinfo 都是异步等待：入口检查到此已可能过期。
+  // 在创建或提升用户、签发一次性码之前，必须再读一次实时开关。
+  const current = settings.getSsoStatus();
+  if (!current.enabled || !current.configured) return failure(ctx, next, 'sso_disabled', secure);
+
   let user;
   try {
     ({ user } = ssoUsers.upsertSsoUser(identity, stored, {
