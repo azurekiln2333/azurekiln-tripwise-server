@@ -31,8 +31,9 @@
 - [ ] `c4-browser-check.js` 为旧脚本（目标端点已被 `c4-acceptance-20261204.js` 取代，`/api/stats`、`/api/ai/chat` 等路径过期），不纳入验收证据，不入提交。
 - [x] 真实浏览器验收（Edge/Playwright）：默认 CSP 阻断未信任跨源，显式 `WEB_API_ORIGINS` 跨源登录成功，`?demo=1` 显式演示；390/1280 浅深色 88/88 通过，证据在 `research/c4-*`。
 - [x] 收尾复验（HEAD `a9f0a49`）：`node --check` 对 `web/assets/api.js`、`c4-token-rotation-browser.js`、`c4-acceptance-20261204.js` 均通过；`npm test` 44/44 + smoke 120/120。
-- [ ] 推送受阻（待主 agent 放行）：远端 PR #3 分支停在重写前旧链 `5732650`，本地为合法重写链，`git push` 返回 `non-fast-forward`（远端 33 个提交不在本地、本地 40 个不在远端）。非连接问题，不走重试轮换；未 force-push、未 merge、未合 main。只读审计：旧头与本地 HEAD 仅 8 个文件差异、无远端独有文件与内容，新增均为本轮修复与证据。
-- [ ] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
+- [x] 推送复位（用户授权，仅针对 `feat/tw-web-frontend`）：以显式 lease 锁定旧头 `5732650` 执行 `git push --force-with-lease`，远端由 `5732650` 快进式覆盖为 `e0a406b`。`origin/main` 仍为 `0233bab`，未触碰。
+- [x] PR #3 head 更新为 `e0a406b`，CI run `47251682636`（push run 为 `47251674105`）completed success：`test` 12s、`docker-smoke` 26s 均 success，`image`/`release` 按预期 skipped。
+- [x] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
 
 ## 验证命令
 

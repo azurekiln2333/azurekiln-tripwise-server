@@ -106,3 +106,6 @@ ode --check 三个脚本均通过；
 pm test 44/44 + smoke 120/120，此前挂起问题已随  aad42c 消失。
 - git push origin feat/tw-web-frontend 再次失败：
 on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属分支分叉而非连接中断，故不触发重试轮换；未 force-push、未 merge、未合 main。等主 agent 决定以 force-with-lease 或 merge 方式对齐远端 PR #3。
+- 用户授权后执行 git push --force-with-lease（显式 lease 锁定旧头 5732650）：5732650...e0a406b (forced update) 成功，仅在 eat/tw-web-frontend，origin/main 仍  233bab 未动。
+- 推送前遇一次 schannel SSL 握手失败，等 20s 后 ls-remote 恢复即继续，未无限重试。
+- PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/elease skipped（符合 PR 触发预期）。
