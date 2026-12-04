@@ -3,7 +3,7 @@
   "name": "tw-web-frontend",
   "title": "C4 用户前端接入（web/ 同源）",
   "description": "用户端接入真实后端：同源 API、offline 状态取代静默 demo 回退、登录页按 /api/auth/config 渲染（只留 SSO 时单按钮）、SSO 回跳交换、管理员入口、分享链接用部署域名",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

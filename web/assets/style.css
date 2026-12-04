@@ -318,7 +318,7 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .login-art {
   position: relative; overflow: hidden; color: #fff; padding: 48px;
   display: flex; flex-direction: column; justify-content: space-between;
-  background: var(--ph) url("assets/stock/login.jpg") center 40% / cover no-repeat;
+  background: var(--ph) url("stock/login.jpg") center 40% / cover no-repeat;
 }
 .login-art::before { content: ""; position: absolute; inset: 0; background: rgba(15, 20, 25, .6); }
 .login-art > * { position: relative; }

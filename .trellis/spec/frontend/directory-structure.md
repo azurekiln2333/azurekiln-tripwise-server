@@ -50,7 +50,7 @@ docs/
 - **New page-level feature:** add a view function and a route entry in the page's script; add styles to that page's stylesheet; promote a style to `style.css` only when both apps use it.
 - **New admin endpoint:** add the method to both the `remote` and `demo` objects in `admin-api.js`. If demo can't support it, reject with `demo_unsupported`. Then cover the request shape in `test/web-admin-api.test.js`.
 - **Exports:** only what other files use is attached to `window.TW` / `window.TW.admin`. Test-only internals go on a clearly named object (e.g. `window.TWAdminInternals`) and are never used by views.
-- **Assets:** images go in `assets/stock/` with an entry in `credits.json`. Don't hotlink remote images; the CSP allows `img-src 'self' data: blob:` only.
+- **Assets:** images go in `assets/stock/` with an entry in `credits.json`. Don't hotlink remote images; the CSP allows `img-src 'self' data: blob:` only. URL paths in CSS `url(...)` are resolved relative to the stylesheet (e.g. `url("stock/login.jpg")` in `assets/style.css`); avoid repeating the `assets/` prefix.
 
 ---
 
