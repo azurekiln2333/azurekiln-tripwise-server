@@ -17,7 +17,7 @@
 - [x] 10. C4 合并后：`refactor(web): drop browser-side sso entry storage` — `386e922`（删 api.js `SSO_KEY`/`sso` 块与导出）
 - [x] 11. `docs(admin-web): document admin panel and sso-only setup`：`docs/admin-panel.md` — `f3e26be`
 - [x] 12. 自检：`npm test`（165/165）+ smoke 120/120；`node --check` 三个脚本；`git grep -n "TW.sso\|SSO_KEY" web/` 为空；无头浏览器验收 390/1280 浅深色，截图与 JSON 存本任务 `research/`
-- [x] 13. 分支 CI success（push 与 pull_request 两个 run）→ 回报 `DONE tw-admin-panel: <commits> | tests: pass | ci: <url> | notes: ...`；主线合并门仍由主 agent 控制，本任务不自行改 `main`
+- [x] 13. 分支 CI success（push 与 pull_request 两个 run，指向合入 C3 `b124cdd` 的那次提交）→ 回报 `DONE tw-admin-panel: <commits> | tests: pass | ci: <url> | notes: ...`；主线合并门仍由主 agent 控制，本任务不自行改 `main`
 
 ## 2026-12-04 接续补充
 
@@ -29,6 +29,10 @@
 脚本：`research/c5-acceptance-20261204.js`（真实服务 + 真实管理 API）、`research/c5-sso-acceptance-20261204.js`（mock IdP + 真实服务）。两个脚本在任一用例失败时都会设置非零退出码，可用于 CI 拦截。
 
 > 2026-12-04 独立审查复验：基线已同步至 `origin/main` `6b9b1e4`（`b108fe0`）。复验后主脚本 68/68、SSO 脚本 29/29，均退出码 0。
+
+> 2026-12-04 13:15 UTC 最终合入：C3 定版 `b124cdd`（含 C2 `9c7cd92`）已 `merge --no-ff` 入本分支，零冲突；`src/config.js` 同时保留 C4 `parseWebApiOrigins`/`webApiOrigins` 与 C3 `splitList`。合入后本地 **167/167 + smoke 120/120**，`ENOENT`/`save failed` 命中 0（C3 `9996854` 的夹具修复已验证）。浏览器结果仍为下面已通过的 68/68 + 29/29，未重跑。
+
+> 早期一次 `npm test` 曾出现 `fail 1`（167/166），当时未保存完整 stdout/stderr，失败用例与原因**未确定**；后续完整日志运行均为 167/167。此条保留为未知项，不作推断。
 
 | 用例 | 操作 | 实际断言 | 结果 | 截图 |
 | --- | --- | --- | --- | --- |

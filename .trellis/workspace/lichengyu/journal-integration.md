@@ -54,3 +54,14 @@
 - 官方包可见性文档证实 public 不能转回 private。交接摘要建议 gh auth refresh 后恢复私有不可行，不执行无效授权流程。已向用户提出新私有包名 `azurekiln-tripwise-server-private` 或明确授权现有公开镜像的选择；普通 continue 未选方案，PR #6继续draft。
 - C3 最终代码 `0a28fbb`、114/114 + smoke120、push47282430709/PR47282438735 success；Pi2只补子任务验收记录。
 - C5 `cc65e1e`、97/97+smoke120、push47296365516/PR47296373642 success；其32/32浏览器证据未验证真实SSO，转移仅断言匿名401。Pi4合入C3后补SSO设置/测试/登录/SSO-only和新旧拥有者访问断言、原需求功能操作证据；只解决config的splitList与parseWebApiOrigins并存冲突，不增加范围。
+
+## 2026-12-04 13:15 UTC — C3 定版并入 C5（来源：主 agent 复核）
+
+- C3 最终 `b124cdd`：完整 116/116 + smoke 120/120，push `47337169612` / PR `47337181548` success，PR #5 ready。TTL 边界验证为事务 10 分钟（59999/60000ms）与交换码 60 秒（599999/600000ms）；`2897184` 修 gateway 夹具清理（先停服务再回收目录）；`9996854` 修 SSO 配置夹具延迟写盘（saveNow → 回收）。
+- C4 `f7cdbfc` 双绿，与既有记录一致。
+- C5 以 `git merge --no-ff b124cdd` 合入（零冲突）；`src/config.js` 并存 C4 `parseWebApiOrigins`/`webApiOrigins` 与 C3 `splitList`，未牺牲任一侧。合入后本地 167/167 + smoke 120/120，`ENOENT`/`save failed` 命中 0，说明 `9996854` 的修复确实生效。完整日志 `.../azurekiln-tripwise-server-integration-audit-20261204/c5-merge-b124cdd-npm-test-full.log`。
+- C5 浏览器验收沿用已通过的 68/68 + 29/29（`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json`），未重跑、未扩范围。
+- 早期一次 `npm test` 出现 `fail 1`（167/166），当时口径仅做统计未保存完整 stdout/stderr，**失败用例与原因均未确定**；此后完整日志运行均为 167/167。不以重跑成功代替对该次失败的说明，保留记录。
+- 已归档备份 tag `archive/backup/pre-merge-msg-rewrite`。
+- `main` `6b9b1e4`：run `47310166407` test 与 docker-smoke 成功，image 断言因包已 public 而失败（预期 private），属已知 GHCR 门问题。合并状态：C1/C6/C2 已合，C3/C4/C5 未合，C7 未启动。
+- 发布流程备注：现流程先 push image 再验可见性；等待 GHCR 明示决策期间，进度随本 C5 记录提交推 feature 分支，避免文档单独推 `main` 触发又一次公开镜像发布。后续只向已授权的 feature 分支推送，不新开分支。
