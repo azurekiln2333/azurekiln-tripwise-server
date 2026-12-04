@@ -184,7 +184,7 @@ test('demo mode filters destinations by a boolean or string published flag', asy
   const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
   await api.TW.login('13800138000', 'tripwise');
   const first = (await api.TW.admin.destinations.list({ pageSize: 100 })).items[0];
-  await api.TW.admin.destinations.update(first.id, { tags: first.tags.slice(0, 2) });
+  await api.TW.admin.destinations.update(first.id, { published: false });
   const total = (await api.TW.admin.destinations.list({ pageSize: 100 })).total;
   assert.equal(total, 6);
   for (const flag of [false, 'false']) {
@@ -237,6 +237,66 @@ test('demo partial updates keep untouched trip and user fields', async () => {
   assert.equal(updated.tripCount, owner.tripCount);
   await assert.rejects(async () => api.TW.admin.trips.update('missing-trip', { title: 'x' }), { status: 404, code: 'not_found' });
   await assert.rejects(async () => api.TW.admin.users.update('missing-user', { nickname: 'x' }), { status: 404, code: 'not_found' });
+});
+
+test('demo user writes keep roles and make password and account changes real', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const created = await api.TW.admin.users.create({ account: 'member@example.com', nickname: '成员', password: 'secret1', role: 'user' });
+  assert.equal(created.user.role, 'user', '创建时 role: user 不能被当成管理员');
+  const admin = await api.TW.admin.users.create({ account: 'admin2@example.com', nickname: '管理员二', password: 'secret1', role: 'admin' });
+  assert.equal(admin.user.role, 'admin');
+  const promoted = await api.TW.admin.users.update(created.user.id, { role: 'admin' });
+  assert.equal(promoted.user.role, 'admin');
+  assert.equal(promoted.user.nickname, '成员', '不传昵称时保持原值');
+  await api.TW.admin.users.update(created.user.id, { role: 'user', password: 'secret2' });
+  await assert.rejects(async () => api.TW.login('member@example.com', 'secret1'), { status: 401 }, '旧密码必须失效');
+  const me = await api.TW.login('member@example.com', 'secret2');
+  assert.equal(me.id, created.user.id, '新密码可以登录且是同一账号');
+  await api.TW.login('13800138000', 'tripwise');
+  await api.TW.admin.users.update(created.user.id, { account: 'renamed@example.com' });
+  await api.TW.logout();
+  await assert.rejects(async () => api.TW.login('member@example.com', 'secret2'), { status: 401 }, '改账号后旧账号不能登录');
+  const renamed = await api.TW.login('renamed@example.com', 'secret2');
+  assert.equal(renamed.id, created.user.id, '改账号保留同一用户');
+});
+
+test('demo destination writes keep drafts, custom ids and daily plan', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const created = await api.TW.admin.destinations.create({
+    id: 'custom-place', name: '自定义目的地', region: '中国 · 测试', summary: '测试介绍', suggestedDays: 2,
+    tags: ['测试', '草稿'], highlights: ['亮点一', '亮点二'], dailyPlan: [['上午', '下午'], ['返程']],
+  });
+  assert.equal(created.destination.id, 'custom-place', '自定义 id 新增时生效');
+  assert.equal(created.destination.published, false, '默认保存为草稿');
+  assert.deepEqual(JSON.parse(JSON.stringify(created.destination.highlights)), ['亮点一', '亮点二']);
+  assert.deepEqual(JSON.parse(JSON.stringify(created.destination.dailyPlan)), [['上午', '下午'], ['返程']], '每日安排不被丢弃');
+  const drafts = await api.TW.admin.destinations.list({ published: false, pageSize: 100 });
+  assert.ok(drafts.items.some((item) => item.id === 'custom-place'));
+  const updated = await api.TW.admin.destinations.update('custom-place', { published: true });
+  assert.equal(updated.destination.published, true);
+  assert.equal(updated.destination.summary, '测试介绍', '未改字段保持原值');
+  assert.deepEqual(JSON.parse(JSON.stringify(updated.destination.dailyPlan)), [['上午', '下午'], ['返程']], '未改字段保持原值');
+  assert.equal((await api.TW.admin.destinations.list({ published: false, pageSize: 100 })).items.some((item) => item.id === 'custom-place'), false);
+  await assert.rejects(async () => api.TW.admin.destinations.create({ id: 'bad id!', name: '错误', region: 'x', summary: 'y', suggestedDays: 1 }), /目的地 id/);
+});
+
+test('demo trip writes keep notes, days and ownership on partial updates', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const users = (await api.TW.admin.users.list({ pageSize: 100 })).items;
+  const other = await api.TW.admin.users.create({ account: 'owner2@example.com', nickname: '新归属', password: 'secret1' });
+  const created = await api.TW.admin.trips.create({ userId: users[0].id, title: '新行程', destination: '京都', startDate: '2026-12-20', endDate: '2026-12-22', note: '带备注', budget: 1000 });
+  assert.equal(created.trip.note, '带备注');
+  assert.equal(created.trip.owner.id, users[0].id);
+  const moved = await api.TW.admin.trips.update(created.trip.id, { userId: other.user.id });
+  assert.equal(moved.trip.owner.id, other.user.id, '转移归属');
+  assert.equal(moved.trip.title, '新行程', '未改字段保持');
+  assert.equal(moved.trip.note, '带备注');
+  assert.equal(moved.trip.budget, 1000);
+  const owned = await api.TW.admin.trips.list({ userId: other.user.id, pageSize: 100 });
+  assert.ok(owned.items.some((item) => item.id === created.trip.id), '新归属用户能查到该行程');
 });
 
 test('the admin client stays dependency free and parses as a single IIFE', () => {

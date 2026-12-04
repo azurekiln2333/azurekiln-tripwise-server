@@ -38,6 +38,7 @@
   function toAdminUser(user, trips) {
     return {
       id: user.id, account: user.account, nickname: user.nickname, source: user.source || 'local',
+      // 演示库只有一个内置账号，它必须能进入管理端，默认视为管理员。
       role: user.role || 'admin', disabled: user.disabled === true, email: user.email || null,
       createdAt: user.createdAt || null, updatedAt: user.updatedAt || user.createdAt || null,
       lastLoginAt: user.lastLoginAt || null,
@@ -169,14 +170,20 @@
         return Promise.resolve(paged(items, q));
       },
       create(body) {
-        const id = TW.demoAdmin.saveUser({ ...body, disabled: body.disabled === true }).id;
-        return Promise.resolve({ user: snapshot().users.find((user) => user.id === id) });
+        const before = snapshot().users.map((user) => user.id);
+        // 与服务端一致：role 缺省为 user，不能把创建者自己的管理员角色带过去。
+        TW.demoAdmin.saveUser({
+          account: body.account, nickname: body.nickname, password: body.password,
+          role: body.role === undefined ? 'user' : body.role, disabled: body.disabled === true,
+        });
+        return Promise.resolve({ user: snapshot().users.find((user) => !before.includes(user.id)) });
       },
       update(id, body) {
         const value = mergeUser(id, body || {});
         if (!value) return Promise.reject(new TW.ApiError(404, 'not_found', '用户不存在'));
+        // 与服务端一致：已存在同 id 时仅这些字段可改，其余保留。
         TW.demoAdmin.saveUser({ id, account: value.account, nickname: value.nickname,
-          disabled: value.disabled, password: value.password });
+          role: value.role, disabled: value.disabled, password: value.password });
         return Promise.resolve({ user: snapshot().users.find((user) => user.id === id) });
       },
       remove(id) {
