@@ -103,9 +103,33 @@
     };
   }
   const detail = (id) => {
-    const trip = snapshot().rawTrips.find((item) => item.id === id);
+    const snap = snapshot();
+    const trip = snap.rawTrips.find((item) => item.id === id);
     if (!trip) throw new TW.ApiError(404, 'not_found', '行程不存在');
-    return { trip: clone(trip) };
+    // 与 GET /api/admin/trips/:id 一致：完整行程 + owner。
+    const full = clone(trip);
+    full.owner = (snap.trips.find((item) => item.id === id) || {}).owner || null;
+    return { trip: full };
+  };
+
+  // 局部更新：先合并快照里的完整记录，避免只传局部字段时丢掉每日安排、备注或归属。
+  const mergeUser = (id, body) => {
+    const current = snapshot().users.find((user) => user.id === id);
+    const value = current ? { ...current, ...body } : null;
+    if (value && body.account === undefined) value.account = current.account;
+    return value;
+  };
+  const mergeTrip = (id, body) => {
+    const snap = snapshot();
+    const raw = snap.rawTrips.find((trip) => trip.id === id);
+    if (!raw) return null;
+    const next = { ...clone(raw), ...body };
+    if (body.userId === undefined) next.userId = raw.userId;
+    return next;
+  };
+  const mergeDestination = (id, body) => {
+    const current = snapshot().destinations.find((item) => item.id === id);
+    return current ? { ...clone(current), ...body } : null;
   };
 
   const demo = {
@@ -149,9 +173,10 @@
         return Promise.resolve({ user: snapshot().users.find((user) => user.id === id) });
       },
       update(id, body) {
-        if (!snapshot().users.some((user) => user.id === id)) return Promise.reject(new TW.ApiError(404, 'not_found', '用户不存在'));
-        TW.demoAdmin.saveUser({ id, account: body.account, nickname: body.nickname,
-          disabled: body.disabled, password: body.password });
+        const value = mergeUser(id, body || {});
+        if (!value) return Promise.reject(new TW.ApiError(404, 'not_found', '用户不存在'));
+        TW.demoAdmin.saveUser({ id, account: value.account, nickname: value.nickname,
+          disabled: value.disabled, password: value.password });
         return Promise.resolve({ user: snapshot().users.find((user) => user.id === id) });
       },
       remove(id) {
@@ -177,15 +202,22 @@
         const created = snapshot().rawTrips.find((trip) => !before.includes(trip.id));
         return Promise.resolve(detail(created && created.id));
       },
-      update(id, body) { TW.demoAdmin.saveTrip({ ...body, id }); return Promise.resolve(detail(id)); },
+      update(id, body) {
+        const value = mergeTrip(id, body || {});
+        if (!value) return Promise.reject(new TW.ApiError(404, 'not_found', '行程不存在'));
+        TW.demoAdmin.saveTrip(value);
+        return Promise.resolve(detail(id));
+      },
       remove(id) { TW.demoAdmin.removeTrip(id); return Promise.resolve({ deleted: true }); },
     },
     destinations: {
       list(query) {
         const q = query || {};
+        // published 可能是布尔值或 'true'/'false' 字符串：两者都要生效，'all'/空值不过滤。
+        const want = q.published === true || q.published === 'true' ? true
+          : q.published === false || q.published === 'false' ? false : null;
         const items = snapshot().destinations.filter((item) => {
-          if (q.published === 'true' && item.published === false) return false;
-          if (q.published === 'false' && item.published !== false) return false;
+          if (want !== null && (item.published !== false) !== want) return false;
           return hit(q.q, item.name, item.region, ...(item.tags || []));
         });
         return Promise.resolve(paged(items, q));
@@ -197,7 +229,9 @@
         return Promise.resolve({ destination: created || snapshot().destinations.find((item) => item.name === body.name) });
       },
       update(id, body) {
-        TW.demoAdmin.saveDestination({ ...body, id });
+        const value = mergeDestination(id, body || {});
+        if (!value) return Promise.reject(new TW.ApiError(404, 'not_found', '目的地不存在'));
+        TW.demoAdmin.saveDestination(value);
         return Promise.resolve({ destination: snapshot().destinations.find((item) => item.id === id) });
       },
       remove(id) { TW.demoAdmin.removeDestination(id); return Promise.resolve({ deleted: true }); },

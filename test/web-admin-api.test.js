@@ -180,6 +180,65 @@ test('demo mode writes go through the shared demo store', async () => {
   assert.equal((await api.TW.admin.users.list()).total, 1);
 });
 
+test('demo mode filters destinations by a boolean or string published flag', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const first = (await api.TW.admin.destinations.list({ pageSize: 100 })).items[0];
+  await api.TW.admin.destinations.update(first.id, { tags: first.tags.slice(0, 2) });
+  const total = (await api.TW.admin.destinations.list({ pageSize: 100 })).total;
+  assert.equal(total, 6);
+  for (const flag of [false, 'false']) {
+    const drafts = (await api.TW.admin.destinations.list({ published: flag, pageSize: 100 })).items;
+    assert.deepEqual(JSON.parse(JSON.stringify(drafts.map((item) => item.id))), [first.id], 'published=' + JSON.stringify(flag));
+  }
+  for (const flag of [true, 'true']) {
+    const published = (await api.TW.admin.destinations.list({ published: flag, pageSize: 100 })).items;
+    assert.equal(published.length, total - 1, 'published=' + JSON.stringify(flag));
+    assert.equal(published.some((item) => item.id === first.id), false);
+  }
+  const all = (await api.TW.admin.destinations.list({ published: 'all', pageSize: 100 })).items;
+  assert.equal(all.length, total, 'all 不过滤');
+});
+
+test('demo trip details include the owner like the real admin endpoint', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const listed = await api.TW.admin.trips.list({ pageSize: 1 });
+  const summary = listed.items[0];
+  const { trip } = await api.TW.admin.trips.get(summary.id);
+  assert.equal(trip.id, summary.id);
+  assert.ok(trip.owner, '详情必须带归属');
+  assert.equal(trip.owner.id, summary.owner.id);
+  assert.equal(trip.owner.nickname, summary.owner.nickname);
+  assert.equal(trip.owner.account, summary.owner.account);
+});
+
+test('demo partial updates keep untouched trip and user fields', async () => {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const listed = (await api.TW.admin.trips.list({ status: 'past', pageSize: 100 })).items[0];
+  const before = (await api.TW.admin.trips.get(listed.id)).trip;
+  assert.ok(before.activities.length > 0);
+  assert.ok(before.note);
+  const after = (await api.TW.admin.trips.update(listed.id, { title: '只改标题' })).trip;
+  assert.equal(after.title, '只改标题');
+  assert.equal(after.note, before.note);
+  assert.equal(after.destination, before.destination);
+  assert.equal(after.startDate, before.startDate);
+  assert.equal(after.endDate, before.endDate);
+  assert.equal(after.activities.length, before.activities.length);
+  assert.equal(after.owner.id, before.owner.id, '不传 userId 时归属不变');
+  const users = (await api.TW.admin.users.list({ pageSize: 100 })).items;
+  const owner = users[0];
+  const updated = (await api.TW.admin.users.update(owner.id, { nickname: '改名' })).user;
+  assert.equal(updated.nickname, '改名');
+  assert.equal(updated.account, owner.account, '不传 account 时账号不变');
+  assert.equal(updated.role, owner.role);
+  assert.equal(updated.tripCount, owner.tripCount);
+  await assert.rejects(async () => api.TW.admin.trips.update('missing-trip', { title: 'x' }), { status: 404, code: 'not_found' });
+  await assert.rejects(async () => api.TW.admin.users.update('missing-user', { nickname: 'x' }), { status: 404, code: 'not_found' });
+});
+
 test('the admin client stays dependency free and parses as a single IIFE', () => {
   assert.match(adminSource, /^\/\* 行程有谱 · 管理 API 客户端/);
   assert.equal(adminSource.includes('require('), false);
