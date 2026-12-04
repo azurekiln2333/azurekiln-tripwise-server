@@ -148,3 +148,13 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 反证：临时把 `sso-users.js` 的 `allowedEmailDomains` 置空后，两条 not_allowed 用例真实失败（pass 19 / fail 2），恢复后 21/21；确认拒绝确由 admin 保存的域名白名单驱动，不是改名掩盖。
 - `2886228 docs(sso): record shared store and regression coverage`：docs/sso.md 补单例视图说明、丢钥不崩溃与回归清单。
 - 全量验证：`npm test` → 110/110 node tests + smoke 120/120；`node --test test/oidc.test.js` 21/21。implement.md 阶段一/二勾选除第 13 项（回报）外全部完成。
+
+## 2026-12-04 — C3 审查缺陷修复与范围回收（tw-pi-2，deepseek-v4.1-flash / max）
+
+- 上会话 UND_ERR_SOCKET 后轮换；核对 cwd、feat/tw-sso-oidc、HEAD=69a7f15，工作树干净，保留他人全部改动。
+- 两个真实缺陷按“先写回归、确认红、再修”的次序处理：
+  1. 关闭 SSO 后 callback 仍发 sso_code、exchange 仍 200 → callback 签发一次性码前、exchange 下发站内令牌前各自复核实时 enabled && configured；回调安全重定向 sso_disabled，exchange 403 sso_disabled 不带令牌；已建立会话不受影响。
+  2. parseCookies 对 %E0%A4%A 抛 URIError → 500 → 解码失败按缺失 cookie 处理，返回 transaction_expired 安全重定向。
+  三条新端到端用例先 3/3 红，修复后 24/24 绿；提交 0608828 并推送。
+- 独立审查确认 createSsoConfig 每轮读写都取 db.load().settings.sso，getSsoStatus 实时读同一 DB，两实例不会分叉。按指令限定反向提交 bdf18a2，只撤回 49f8f16 的 sharedSsoConfig 单例、store.status、对象同一性测试和“两份视图”问题说明，判定统一回 settings.getSsoStatus；保留真实 C2 适配、a141497/f168d39 有效回归与上面的缺陷修复。未做其它重构。
+- 验证：npm test 112/112 node tests + smoke 120/120；无新增 npm 依赖。最终 HEAD bdf18a2 已推送，等 PR #5 CI。

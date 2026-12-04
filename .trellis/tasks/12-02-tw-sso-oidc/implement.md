@@ -69,6 +69,16 @@
 - 验证：`npm test` → 48/48 node tests + smoke 120/120；CI run `47215169076` 对 `812bfbb` 为 `success`；PR #5 `headRefOid=812bfbb`。
 - 仍阻塞：`src/routes/oidc.js` 与 `server.js` 注册（step 5 剩余）、`test/oidc.test.js`（step 6）需要 C2 的 `db.getSso/setSso/settings`；`origin/main=e21950b` 无 C2，PR #2 OPEN。
 
+## 审查缺陷修复与范围回收（2026-12-04，轮换接续）
+
+- 上会话 `UND_ERR_SOCKET` 轮换接续；核对 cwd、`feat/tw-sso-oidc`、HEAD=`69a7f15`，工作树干净，无丢失改动。
+- `0608828 fix(sso): recheck sso switch before issuing credentials`（`src/routes/oidc.js` + `test/oidc.test.js`）：
+  - **真实缺陷 1**：mock IdP 实测「登录后管理员关闭 SSO，再 callback 仍发 sso_code、exchange 仍 200」。`callback` 在签发 `sso_code` 前、`exchange` 在下发站内令牌前，各自复核实时开关（`enabled` 且 `configured`）。回调走安全错误重定向 `/admin?auth_error=sso_disabled`，exchange 返回 403 `{ error: 'sso_disabled' }` 且不含令牌；已建立会话不受影响。
+  - **真实缺陷 2**：`parseCookies` 直接 `decodeURIComponent`，`tw_oidc=%E0%A4%A` 抛 `URIError` → 500。改为解码失败按缺失 cookie 处理，返回 `/?auth_error=transaction_expired` 安全重定向。
+  - 两条端到端回归（真实 HTTP + 真实服务进程）先复现失败（3/3 红），修复后 24/24 绿。
+- `bdf18a2 refactor(sso): restore direct config adapters`：独立审查确认 `createSsoConfig` 每次读写都取 `db.load().settings.sso`，`settings.getSsoStatus` 实时读同一 DB，两实例双向 save 立即同步，**不存在多存储不一致**。按指令限定反向提交撤回 `49f8f16` 的 `sharedSsoConfig()` 单例、`store.status()`、对象同一性测试与「两份视图」的问题说明；`login/callback/exchange` 的判定统一走 `settings.getSsoStatus()`。保留真实 C2 适配器、`a141497`/`f168d39` 的有效回归与上述路由缺陷修复。未顺手做其它重构。
+- 验证：`npm test` → 112/112 node tests + smoke 120/120；本轮无新增 npm 依赖。
+
 ## 主 agent 只读预审（2026-12-04）三项明确清单
 
 1. **`createSsoConfig(db, audit)` 不是 C2 的 db 接口**（未完成，待 C2 SHA）：直接传 `db` 会读默认 `enabled=false`、`save` 不落盘、跳过防锁死护栏。必须显式接：`getSso = () => db.load().settings.sso`、`setSso` 更新后 `db.scheduleSave()`、`getLoginMethods` + `settings.assertNotLockout`、审计走 `db.addEvent`；`applySeed` 在 server 启动时调用。真实 `FORCE=1` 持久 `password=false` 时关闭 SSO 必须 409 且存储原样不变。
