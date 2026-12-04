@@ -36,7 +36,16 @@ const tempDir = process.env.DATA_DIR;
 let clock = Date.UTC(2030, 0, 1);
 const realNow = Date.now;
 test.before(() => { Date.now = () => clock; });
-test.after(() => { Date.now = realNow; });
+// 用 finally 恢复时间源，且先冲掉 db 的 50ms 防抖保存定时器再回收目录，
+// 避免目录被回收后仍有定时器回写盘（ENOENT）。
+test.after(() => {
+  try {
+    db.saveNow();
+  } finally {
+    Date.now = realNow;
+    recycleTempDir(tempDir);
+  }
+});
 
 // ---- 捕获路由处理器 ----
 const handlers = {};
@@ -134,6 +143,7 @@ test('交换码：到期前一刻仍可用，越过 60 秒后被拒且不发凭�
     assert.equal(rejected.status, 400, 'code must be rejected once past its TTL');
     assert.equal(rejected.jsonBody.error, 'invalid_grant');
     assert.equal(rejected.jsonBody.access_token, undefined, 'expired code must not mint tokens');
+    assert.equal(rejected.jsonBody.refresh_token, undefined, 'expired code must not mint a refresh token');
   } finally {
     await idp.stop();
   }
@@ -162,18 +172,23 @@ test('授权事务：到期前可用，越过 10 分钟后被拒且不下发 sso
       query: { code: back.searchParams.get('code'), state: back.searchParams.get('state') },
       cookie: jar,
     });
+    // 真正推到差 1ms 到期的位置：未越过 TTL，事务应仍然可用。
+    clock += TRANSACTION_TTL_MS - 1;
     await handlers['/api/auth/oidc/callback'](nearExpiryCb.ctx);
+    assert.equal(nearExpiryCb.result.status, 302);
     assert.ok(/#sso_code=/.test(nearExpiryCb.result.headers.Location || ''),
       'a transaction one ms inside its TTL must still succeed');
 
-    // 新事务，推进到过期点再回调。
+    // 新建另一事务，越过后再回调。
     const login2 = makeCtx({ query: { next: '/admin' } });
     await handlers['/api/auth/oidc/login'](login2.ctx);
+    assert.equal(login2.result.status, 302);
     const raw2 = login2.result.headers['Set-Cookie'];
     const jar2 = (Array.isArray(raw2) ? raw2 : [raw2]).map((c) => c.split(';')[0]).join('; ');
     const authorize2 = await fetch(login2.result.headers.Location, { redirect: 'manual' });
     const back2 = new URL(authorize2.headers.get('location'));
 
+    // 越过该事务的 10 分钟 TTL。
     clock += TRANSACTION_TTL_MS;
     const stale = makeCtx({
       query: { code: back2.searchParams.get('code'), state: back2.searchParams.get('state') },
@@ -188,5 +203,3 @@ test('授权事务：到期前可用，越过 10 分钟后被拒且不下发 sso
     await idp.stop();
   }
 });
-
-test.after(() => recycleTempDir(tempDir));
