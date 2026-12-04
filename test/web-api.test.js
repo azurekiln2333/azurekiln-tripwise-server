@@ -13,7 +13,8 @@ test('browser sandbox loads the client and connects to a healthy API', async () 
   assert.equal((await TW.connect()).mode, 'remote');
   assert.equal(requests[0].url, 'http://localhost:8787/api/health');
   assert.equal(TW.session(), null);
-  assert.equal(typeof TW.sso.get, 'function'); // Keep the old admin compatible until C5.
+  assert.equal(typeof TW.authConfig, 'function');
+  assert.equal('sso' in TW, false, '浏览器端 SSO 入口存储已移除，改由管理设置与服务端配置');
 });
 
 test('http pages use their own origin and ignore a stale saved base', async () => {

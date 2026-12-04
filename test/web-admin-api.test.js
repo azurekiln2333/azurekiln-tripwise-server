@@ -59,7 +59,7 @@ test('admin api exposes the documented surface and never leaks into api.js', asy
   for (const method of ['list', 'get', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.trips[method], 'function', method);
   for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
   assert.equal(typeof api.TW.admin.events.list, 'function');
-  assert.equal(api.TW.sso && typeof api.TW.sso.get, 'function', 'api.js keeps the legacy sso block until C4 lands');
+  assert.equal('sso' in api.TW, false, 'api.js no longer stores browser-side SSO entries');
 });
 
 test('user list sends query parameters, skips empty filters and carries the bearer token', async () => {

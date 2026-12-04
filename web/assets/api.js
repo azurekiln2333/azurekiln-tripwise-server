@@ -819,27 +819,6 @@
     },
   };
 
-  const SSO_KEY = 'tw.sso.entry.v1';
-  const sso = {
-    get() {
-      const value = store.get(SSO_KEY) || {};
-      return { enabled: value.enabled === true, organization: str(value.organization) || '统一身份认证', startUrl: str(value.startUrl) };
-    },
-    save(input) {
-      const value = { enabled: Boolean(input.enabled), organization: str(input.organization) || '统一身份认证', startUrl: str(input.startUrl) };
-      if (value.organization.length > 40) throw new Error('认证名称不能超过 40 个字');
-      if (value.startUrl) {
-        let url;
-        try { url = new URL(value.startUrl); } catch (e) { throw new Error('请填写完整的统一认证地址'); }
-        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) throw new Error('统一认证地址需使用 HTTPS，本机开发可使用 HTTP');
-      }
-      if (value.enabled && !value.startUrl) throw new Error('开启入口前请填写后端提供的授权发起地址');
-      store.set(SSO_KEY, value);
-      return { ...value };
-    },
-  };
-
   // ---------- 演示路由 ----------
   const routes = [];
   function on(method, pattern, handler, isPublic) {
@@ -1411,7 +1390,6 @@
     put: (p, b) => send('PUT', p, b === undefined ? {} : b),
     del: (p) => send('DELETE', p),
     store,
-    sso,
     demoAdmin,
     reloadDemo,
     resetDemo,
