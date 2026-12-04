@@ -13,7 +13,18 @@ mkdir -p data
 
 `.env.example` 中的 `APP_VERSION` 保持注释状态。容器镜像已内置构建版本（`main-<sha>` 或 `X.Y.Z`），而 compose 的 `env_file` 会把 `.env` 里的空值同样注入容器，从而覆盖镜像版本。只有确实要把运行版本号改成其他标识时才取消注释并显式写值。
 
-源码仓库是公开的，但 GHCR 镜像包保持私有：拉取前先认证。在服务器创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录，compose 中的 watchtower 只读挂载该配置。
+GitHub 源码仓库与默认 GHCR 镜像包均为公开，可匿名拉取。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意；CI 只读核对现有可见性：
+
+- 公开镜像（默认）：无需 `docker login`，直接 `pull` / `up -d` 即可，watchtower 也能匿名检查更新。
+- 自选私有镜像（可选）：拉取前先认证，并在每条命令上叠加 `docker-compose.private.yaml`，让 watchtower 复用同一凭据。
+
+默认公开镜像无需 Docker 登录或凭据配置；按「拉取预构建镜像」一节直接启动即可。
+
+### 可选：自选私有镜像的凭据
+
+仅在 `TRIPWISE_IMAGE` 指向自选私有镜像时执行本节。默认公开镜像跳过本节。
+
+创建具有 `read:packages` 权限的 GitHub PAT 并登录。不要把 PAT 写入项目 `.env`：Docker 会保存凭据到自己的配置目录（`$HOME/.docker/config.json`），叠加的私有镜像覆盖文件只读挂载该文件。
 
 ```bash
 docker login ghcr.io -u <github-user>
@@ -24,6 +35,8 @@ mkdir -p "$HOME/.docker"
 确保 compose 可以读取该配置：在 `.env` 中将 `DOCKER_CONFIG_DIR` 设为包含 `config.json` 的绝对目录，例如 `/home/tripwise/.docker`。运行 `docker login` 的用户和启动 compose 的用户应一致。
 
 ## 拉取预构建镜像（默认）
+
+公开镜像免登录，直接启动：
 
 ```bash
 docker compose -f docker-compose.yaml pull
@@ -40,6 +53,13 @@ docker compose -f docker-compose.yaml logs --tail=100 tripwise
 curl http://127.0.0.1:8787/api/health
 ```
 
+私有镜像（可选）把上面每条命令补上覆盖文件即可，其它参数不变：
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml pull
+docker compose -f docker-compose.yaml -f docker-compose.private.yaml up -d
+```
+
 用户端、管理页、分享页分别位于 `/`、`/admin`、`/share`。
 
 ## 从源码构建
@@ -54,7 +74,7 @@ docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 
 ## 自动更新与固定版本
 
-拉取版的 watchtower 每隔 `WATCHTOWER_POLL_INTERVAL` 秒（默认 600 秒）检查带有匹配 scope 和启用标签的 Tripwise 容器，并在新镜像出现时替换容器。更新可用：
+拉取版的 watchtower 每隔 `WATCHTOWER_POLL_INTERVAL` 秒（默认 600 秒）检查带有匹配 scope 和启用标签的 Tripwise 容器，并在新镜像出现时替换容器。公开镜像无需凭据即可检查更新；私有镜像必须叠加 `docker-compose.private.yaml`，否则 watchtower 无法认证。更新可用：
 
 ```bash
 docker compose -f docker-compose.yaml stop watchtower
@@ -77,7 +97,7 @@ docker compose -f docker-compose.yaml pull tripwise
 docker compose -f docker-compose.yaml up -d tripwise
 ```
 
-不要通过修改 GHCR 包的可见性来绕过镜像认证；镜像包保持私有。只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
+只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
 
 ## 数据备份与恢复
 

@@ -134,7 +134,7 @@
 | DELETE | `/api/admin/users/:id` | 级联删除其行程与收藏 |
 | GET | `/api/admin/trips` | `?q=&userId=&status=upcoming|ongoing|past` → `{items: AdminTrip[], total}`；`AdminTrip = { id, title, destination, startDate, endDate, budget, owner: { id, account, nickname }, counts: { activities, todos, packing, expenses, bookings, journal, members }, updatedAt }` |
 | GET | `/api/admin/trips/:id` | 完整行程（与 `/api/trips/:id` 同形状）+ `owner` |
-| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, notes? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
+| POST | `/api/admin/trips` | `{ userId, title, destination, startDate, endDate, budget?, note? }` → 201 `{ trip: 完整行程 + owner }`；复用普通行程创建校验与数据初始化，目标用户必须存在 |
 | PUT | `/api/admin/trips/:id` | 可改基础字段（复用 trips 校验）及 `userId`（转移归属） |
 | DELETE | `/api/admin/trips/:id` | |
 | GET | `/api/admin/destinations` | 全部（含草稿） |
@@ -178,10 +178,10 @@
 
 ## 9. 部署（C6）
 
-- 镜像：`ghcr.io/azurekiln2333/azurekiln-tripwise-server`。
+- 公开镜像：`ghcr.io/azurekiln2333/azurekiln-tripwise-server`，默认匿名拉取，无需登录。仓库与镜像包均为 public；改变可见性须先征得用户同意。
 - `Dockerfile`：`node:${NODE_VERSION}-bookworm-slim` 单阶段（无构建），`WORKDIR /app`，`ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 DATA_DIR=/app/data`，`COPY package.json src/ web/ scripts/grant-admin.js docker-entrypoint.sh`，以 root 启动由 `docker-entrypoint.sh` 创建并 `chown node:node $DATA_DIR` 后用 `setpriv` 降权为 `node` 运行（兼容宿主机 `./data` 绑定挂载，详见 C6 design §2），`EXPOSE 8787`，`HEALTHCHECK` 用 `node -e "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`，`CMD ["node","src/server.js"]`；`ARG APP_VERSION` → `ENV APP_VERSION`；OCI labels（source/revision/version）。
 - `server.js` 监听地址支持 `HOST`（默认 `0.0.0.0`）。
-- `docker-compose.yaml`（拉取版，默认）：service `tripwise`（image `${TRIPWISE_IMAGE:-ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest}`，`restart: unless-stopped`，`init: true`，`env_file: .env`，端口 `${TRIPWISE_BIND_HOST:-127.0.0.1}:${TRIPWISE_PORT:-8787}:8787`，卷 `./data:/app/data`，watchtower enable + scope labels，json-file 10m×3）+ service `watchtower`（`nickfedor/watchtower:1.23.2`，`WATCHTOWER_LABEL_ENABLE=true`、`WATCHTOWER_SCOPE=${COMPOSE_PROJECT_NAME:-tripwise}`、`WATCHTOWER_POLL_INTERVAL=${WATCHTOWER_POLL_INTERVAL:-600}`、`WATCHTOWER_CLEANUP=true`，挂 `/var/run/docker.sock`，私有 GHCR 时挂 `${DOCKER_CONFIG_DIR:-~/.docker}/config.json:/config.json:ro`）。
+- `docker-compose.yaml`（拉取版，默认）：service `tripwise`（image `${TRIPWISE_IMAGE:-ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest}`，`restart: unless-stopped`，`init: true`，`env_file: .env`，端口 `${TRIPWISE_BIND_HOST:-127.0.0.1}:${TRIPWISE_PORT:-8787}:8787`，卷 `./data:/app/data`，watchtower enable + scope labels，json-file 10m×3）+ service `watchtower`（`nickfedor/watchtower:1.23.2`，`WATCHTOWER_LABEL_ENABLE=true`、`WATCHTOWER_SCOPE=${COMPOSE_PROJECT_NAME:-tripwise}`、`WATCHTOWER_POLL_INTERVAL=${WATCHTOWER_POLL_INTERVAL:-600}`、`WATCHTOWER_CLEANUP=true`，挂 `/var/run/docker.sock`）。默认匿名拉取；仅自选私有镜像时追加可选 `docker-compose.private.yaml` 挂载 `${DOCKER_CONFIG_DIR:-~/.docker}/config.json:/config.json:ro`。
 - `docker-compose.build.yaml`（覆盖文件）：`tripwise: image: tripwise:local, pull_policy: build, build: { context: ., dockerfile: Dockerfile, args: { APP_VERSION } }`，watchtower label enable 设为 "false"；`watchtower: profiles: [auto-update]`。用法 `docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build`。
 - `.dockerignore` 白名单式（`**` 后 `!package.json !src/ !web/ !scripts/grant-admin.js !docker-entrypoint.sh`）。
 - `nginx.conf` 示例：80→443 跳转，`location / { proxy_pass http://127.0.0.1:8787; }`，透传 `X-Forwarded-*`，`proxy_buffering off` 与长超时（AI 接口）。
@@ -194,6 +194,7 @@
   - `docker-smoke`（needs test）：buildx 构建本地镜像 → `docker run -d -p 8787:8787` → 轮询 `/api/health`、断言 `/`、`/admin`、`/share` 返回 HTML、`/assets/api.js` 200 → 停止。
   - `image`（needs docker-smoke；仅 `push` 到 `main` 或 `v*` 标签）：QEMU + buildx，登录 GHCR（`GITHUB_TOKEN`），`docker/metadata-action` 生成标签：`main` → `latest`、`main`、`sha-<short>`；`vX.Y.Z` → `X.Y.Z`、`X.Y`；平台 `linux/amd64,linux/arm64`；`APP_VERSION` build-arg；GHA 缓存。
   - `release`（仅 `v*` 标签，needs image）：`gh release create "$GITHUB_REF_NAME" --generate-notes`（预发布标签带 `-` 时加 `--prerelease`）。
+- 发布后核对仓库与包均为 public、标签与 amd64/arm64 清单正确，并使用空 `DOCKER_CONFIG` 匿名按 digest 拉取，验证 `APP_VERSION` 与镜像载荷。CI 推送登录与部署端匿名拉取是两个独立环节。
 - Actions 版本使用当前稳定大版本（以 cnb2api-panel 工作流为准：`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/login-action@v4`、`docker/build-push-action@v7`；`docker/metadata-action`、`docker/setup-qemu-action` 用其当前主版本，codex 用 `gh api repos/<owner>/<repo>/releases/latest` 确认）。
 
 ## 11. 分支 / worktree / 合并策略
@@ -237,7 +238,7 @@
 ### 2026-12-04 C2/C5 补充：保留原管理面板功能
 
 - 用户在说明后端遗漏的四项能力及跨模块影响后回复 `continue`，批准补齐。C2 实现后端，C5 接入原入口，保持既有布局与交互。
-- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `parseTripBody` 与 `db.createTrip`，包括备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
+- `POST /api/admin/trips` 要求字符串 `userId`，不存在返回 404 `not_found`，无效请求返回 400 `invalid_request`。复用 `routes/trips.js` 的 `parseTripBody` 与 `newTrip`，包括既有 `note` 备注及全部空子集合；写 `trip.create` 审计。普通用户仍被管理中间件拒绝。
 - `PUT /api/admin/users/:id` 的 `account` 用现有邮箱/手机号校验与 trim/lowercase 规范化；重复返回 409 `account_exists`。只有 `source=local` 可改账号；其他来源改账号返回 409 `conflict`。同值为无操作；真正变更时保持 id、行程与收藏，吊销旧会话并写不含凭据的审计。密码重置与管理员保护继续生效。
 - `POST /api/admin/users` 的 `disabled` 仅接受布尔值，缺省 false；创建为停用的账号登录返回 403。角色/账号/密码规则沿用 C2。
 - `/api/admin/trips?q=` 继续匹配标题、目的地和归属用户昵称；`/api/admin/destinations?q=` 继续匹配名称、地区和标签。匹配不区分大小写，过滤在分页前执行。目的地列表 `published=true|false` 筛选发布/草稿，缺省全部，其他值返回 400。

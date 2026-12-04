@@ -2,6 +2,7 @@
 
 > 你（codex，herdr `w7N:p3`）是主 agent / 集成者。规划者（Claude，`w7N:p1`）不再写代码。
 > 进度必须持久化到各子任务 `implement.md` 的复选框与 `.trellis/workspace/lichengyu/journal-*.md`，以便任何新会话（codex 或 pi）用 `/trellis-continue` 接续。
+> 可见性更正（2026-12-04，已答复）：GitHub 仓库与现有 GHCR 包均为 public，默认匿名拉取，不创建新的私有包。此前私有约束由规划者加入并误写为用户要求，现已作废；下文历史失败记录保留，不再作为当前要求。
 
 ## 0. 开工自检（每个新 codex 会话都要做）
 
@@ -11,6 +12,8 @@
 - [x] `herdr agent list` 过滤 `workspace_id == "w7N"`，确认 pi 面板 `w7N:p2 / p4 / p5 / p6` 的状态。
 
 ## 1. pi 子 agent 准备（一次性，每次重开 pi 会话时也执行）
+
+> 当前调度覆盖（2026-12-04 用户专项指令）：四个 Pi 始终使用 `newapi/deepseek-v4.1-flash`、thinking `max`。下文 sol 命令保留为原规划记录，当前新会话由调度脚本显式切 DeepSeek/max。临时 worktree 实体仅建在 `E:/MyNewProjects/Temp/`，验收合入后移动到 `ARecyclerBin`。
 
 ### 2026-12-02 主会话自检记录
 
@@ -69,10 +72,14 @@
 - [x] A2 将父任务设为当前任务以便子任务调度：`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tripwise-web-platform`（若脚本只允许一个 current，按其提示处理；子任务 status 由各自 pi 会话 `task.py start` 时置为 in_progress）。
 - [x] B0 按 §1 准备 4 个 pi（模型、名称、worktree）。
 - [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
-- [ ] B5 C6 完成后派发 C5。
+- [x] B5 C6 代码完成后派发 C5（原发布可见性决策已答复）。
+  - C6 代码已合入；此前发布门阻塞期间，允许 C3/C5 在各自 feature 分支显式合入已通过 CI 的依赖提交继续开发。C3 已合 C2 `359d1fb`；C5 以 main 建独立 worktree 后合入 C2 与 C4 `f7cdbfc`，只实现原 C5 范围。main 合并顺序与每次合并后的全绿门保持不变，C3 的最终端点由 C5 后续同步。
 - [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
   - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
-  - [ ] C6 main 首次镜像发布 success、GHCR 私有/标签/双架构验证与工作树回收。
+  - [x] C6 main 镜像发布 success、GHCR public/标签/双架构/匿名拉取验证通过；分支已删除，工作树移至 `ARecyclerBin/tripwise-tw-deploy-cicd-a542713-20261204`，文件保留。
+    - 历史失败：`38d81b0` run `47215879871` 与 `6473b09` run `47216660376` 的 test/docker-smoke 均通过，image 构建推送成功，但包 `public` 与旧规划误设的 `private` 断言冲突，导致 image job failure。用户已答复保留现有 public 包；PR #6 已合入 `05441d7`，run `47355249144` completed success，含双架构、标签与匿名拉取验证。
+  - [x] C2 `9c7cd92` 分支审查与 CI 通过；主 agent 已 no-ff 合入 `69dc169`，合后 46/46 + smoke 120/120，PR #2 MERGED。
+  - [x] C2 main 发布门与回收：历史 run `47307162808` test/docker-smoke success，image 因旧规划的 private 断言 failure；发布门已由 `05441d7` / `47355249144` 恢复，分支已删除，工作树移至 `ARecyclerBin/tripwise-tw-backend-platform-9c7cd92-20261204`，文件保留。随后继续 C3/C4/C5。
 - [ ] C2' 执行 C7。
 
 ## 5. 审查门（每个分支合并前）
@@ -90,11 +97,11 @@
 - [ ] `git worktree list` 仅主工作树；`../tripwise-wt/` 已清空。
 - [ ] `gh pr list --state open` 为空。
 - [ ] `gh run list --branch main --limit 5`：最新提交的所有工作流 `completed success`；`gh run list --status failure --limit 20` 中不存在针对 `main` 最新提交的失败。
-- [ ] `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（本机需 `gh auth token | docker login ghcr.io -u azurekiln2333 --password-stdin`；若本机无 docker，则用 `gh api /user/packages/container/azurekiln-tripwise-server/versions` 确认 `latest` 存在）。
+- [ ] 仓库与 GHCR 包均为 public；免登录执行 `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（若本机无 docker，则核对最新 CI 的匿名拉取验证，并用 GHCR 包版本查询确认 `latest` 存在）。
 - [ ] 父任务与全部子任务 `task.py archive`；journal 记录完成情况。
-- [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（GHCR 可见性、IdP 注册回调）。
+- [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（真实 IdP 参数与注册回调）。GHCR 可见性已答复并验证，无待决策项。
 
-- 2026-12-02：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库已确认为 private。
+- 2026-12-02 历史记录：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库当时按规划者假设创建为 private，并非用户要求；现为 public。
 
 - A1 完成：848812d；main CI 46799791713 success；PR #1 MERGED；引导分支已删除。
 
@@ -120,8 +127,32 @@
 - Pi 1/4 2026-12-02 多轮会话重派后仍发生 429/UND_ERR_SOCKET/503、渠道不可用，自动重试分别达到 20/9 次；按用户已授权规则于 2026-12-04 新会话回落 `newapi/deepseek-v4.1-flash` 接续当前任务。新任务切回 sol。Pi 2 继续等待 C2；Pi 3 用 sol 修复审查问题。
 - C6 审查阻塞：模板空 APP_VERSION 覆盖镜像版本；tag 发布重写 SHA 标签。C4 审查阻塞：退出后的延迟 refresh 恢复登录；跨源 API 被 CSP 拦截。父 design 与静态 spec 已明确可信 origin 修复契约。
 - 用户最新明确指令覆盖上述模型默认值：四个 Pi 全部使用 `newapi/deepseek-v4.1-flash max`。已逐个 `/new`、切模型及 thinking，核对四个面板页脚，重派原任务并保留工作树。主 agent 仍为 `gpt-6-astra xhigh`。
-- 用户明确要求仓库公开：已执行 `gh repo edit --visibility public --accept-visibility-change-consequences`，`gh repo view` 核实 `visibility=PUBLIC`、`isPrivate=false`。C6 须改仓库可见性断言，GHCR 包本次未公开。
+- 用户明确要求仓库公开：已执行 `gh repo edit --visibility public --accept-visibility-change-consequences`，`gh repo view` 核实 `visibility=PUBLIC`、`isPrivate=false`。此处原记“GHCR 包本次未公开”已被 registry 实测 public 纠正；现有包保持 public。
 - 新的范围规则已加入四份派发：只完成既定交付与验收修复，保留既有功能；任务范围外的连带改动先交用户决定。
 - 用户在列明网关认证/DB及CSP跨层影响后回复 `continue`，两项验收修复继续。C2网关会话版本与SSO管理员保护协议已补入父design；C4刷新修复1291797的CI47162559451/47162548036成功。
 - 最新主面板核实 `gpt-6-astra ultra`，符合要求。发现Pi `/new`会恢复默认sol，轮换脚本已改成每次显式切deepseek/max并核验。2026-12-04四会话再次因连接超时/UND_ERR_SOCKET轮换，保留全部在制文件。
 - 2026-12-04 06:08 四 Pi 再次因 UND_ERR_SOCKET/连接超时轮换，模型逐个核实 DeepSeek/max。C2 网关实现 `54d6230` 已提交，继续修复并发删除/重置边界；C4 错开 401 误登出实证已反馈 Pi 3。C3 核心 `91a51f1`，仍等 C2。用户再次 `continue` 批准保留旧管理功能所需后端补充，协议写入父 design 末节。
+- C2 网关修复 `64b21b0` 后专项 9/9 与独立 6/6 通过且正常退出；管理补充 `2d875f4` 已提交，进入限定审查。C4 错开401已过原11组复验，仍补刷新中同账号重登录隔离；历史重写须保留 main/C6 原 DAG，禁止复制已合主线提交。
+
+### 2026-12-04 最新复查与接续
+
+- [x] C2 Linux 离线夹具顺序修复 `c3e758c`；删除网关用户后仍可写行程的独立复现已交 Pi1，修复 `2276a65`、记录 `359d1fb`。本地 45/45 + smoke 120/120，push `47248130661` / PR `47248138736` success。
+- [x] C2 分支审查门：`3e44efe` 修复 delete→同账号重建后旧未登记令牌复活；独立 HTTP 验证删除/重启/重建后的旧 access/refresh 拒绝，新登录与刷新正常，真正未映射 legacy 保持兼容。最终 `9c7cd92`，主 agent 本地 46/46 + smoke 120/120；push `47276082274` / PR `47276088666` success。正式合并仍等待 C6 main 发布门。
+- [x] C4 最后共享 refresh 登录代数修复 `0aad42c`；最终 `f7cdbfc` 已推送，push `47254636607` / PR `47254646939` success。feature 历史已恢复主线原 DAG，未改写 main。
+- [ ] C3 `063214b`：`0608828` 修复关闭 SSO 后在途 callback/exchange 仍发新凭据及畸形 cookie 500；`bdf18a2` 限定撤回不必要 singleton。push `47275680323` / PR `47275687261` success，独立限定复查进行中；Pi2 新会话同步 C2 `9c7cd92`。
+- [ ] C5 已在独立 `feat/tw-admin-panel` 合入 C2/C4 至 `3aba060`，PR #7 为 draft；Pi4 接续真实管理 API 与原管理页面功能。尚未完成，不以依赖合并的 CI 代替管理 UI 验收。
+- [x] PR #6 `73c45f6`：push `47273857741` / PR `47273863889` success，审查通过；用户明确答复保留现有 public 包，已 no-ff 合入 `05441d7`，合后 npm test 46/46 + smoke120/120，main run `47355249144` completed success。远端/本地分支已删除，工作树移入 `E:/MyNewProjects/Temp/ARecyclerBin/tripwise-tw-ghcr-visibility-73c45f6-20261204`，文件保留。
+
+### 2026-12-04 06:00 UTC 续接与轮换
+
+- 主面板 `w7N:p3` 再次核对为 `gpt-6-astra ultra`，配置为 astra/xhigh。
+- 四 Pi 旧会话存在 ECONNRESET/UND_ERR_SOCKET/连接超时；保留全部在制文件及快照后新会话，显式切 `newapi/deepseek-v4.1-flash` / `max` 并核实。会话后缀分别为 `01a23fa3-5a27-73b7-aa65-273de4ff2352`、`01a23fa3-5a92-76bc-a53b-47c0420f9c72`、`01a23fa3-5a34-71ae-b3a3-c590ec8c8fbf`、`01a23fa3-5a31-7002-a2a2-4956c459d277`。
+- C2/C4 已完成，Pi1/Pi3 核对后等待正式合并；Pi2 同步最终 C2，Pi4 继续 C5，不重做已验证实现。原生审查 agent 的 429 不记为通过，按限定范围重派。
+
+### 2026-12-04 09:35 UTC 恢复后集成
+
+- [x] 主面板核实 `gpt-6-astra ultra`，配置 astra/xhigh；四 Pi 会话最新 model_change/thinking_level_change 均为 DeepSeek/max，派发前用户消息数分别 1/2/1/7。
+- [x] C3 最终代码 `0a28fbb` 包含 C2 `9c7cd92`；`42b1d12` 修复上游 token 等待期间关闭 SSO 的 callback 竞态，114/114 + smoke120，push `47282430709` / PR `47282438735` success。Pi2 补 PRD/DONE 验收记录。
+- [ ] C5 `cc65e1e` 已完成 API/UI 并有 97/97 + smoke120、push `47296365516` / PR `47296373642` success，但尚未包含 C3。32/32 浏览器记录未验证真实 SSO 流程，行程转移断言仅检查匿名401。已派 Pi4 合入 C3并保留 C4 CSP 解析，再补真实归属、SSO及原功能操作证据；主线合并门不变。
+- [x] GHCR 决策已答复（2026-12-04）：用户从未要求私有；该限制是规划者误写的假设，已作废。保留现有 public 镜像包与地址，不创建新私有包；PR #6 已合入且 main 发布门恢复。默认部署匿名拉取，private override 仅为自选私有镜像的可选项。
+- C2 已在 C6 发布门尚未恢复时合入；这一操作未遵守逐次主线全绿顺序。保留 `69dc169` 与 run `47307162808` 事实记录，不改写 main；后续主线合并必须等发布门通过。

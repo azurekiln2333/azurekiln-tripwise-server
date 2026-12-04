@@ -86,6 +86,8 @@ Actions 大版本以 `D:\My2KProjects\cnb2api-panel\.github\workflows\` 为准�
 
 ## 7. GitHub
 
+> 2026-12-04 更正：以下私有创建命令与禁止公开条目是已作废的规划假设，仅保留历史记录。当前仓库与现有 GHCR 包均为 public，默认匿名拉取；改变可见性须用户同意。
+
 - `git branch -m master main`
 - `gh repo create azurekiln2333/azurekiln-tripwise-server --private --source . --remote origin --push --description "行程有谱 tripwise 服务端与 Web 前端"`
 - 确认默认分支为 `main`（`gh repo view --json defaultBranchRef`）；`gh run watch` 等首次运行结束；失败则修复、提交、再推。

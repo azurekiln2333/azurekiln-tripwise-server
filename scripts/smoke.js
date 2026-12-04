@@ -344,7 +344,7 @@ async function main() {
     check('bad account 400', r.status === 400);
 
     r = await api('POST', '/api/auth/huawei', { authorizationCode: 'not-real' });
-    check('unconfigured huawei 501', r.status === 501 && r.json.error === 'huawei_login_failed');
+    check('unconfigured huawei 403', r.status === 403 && r.json.error === 'login_method_disabled');
 
     r = await api('POST', '/api/auth/login', { account: '13800138000', password: '000000' });
     check('wrong password 401', r.status === 401 && r.json.error === 'invalid_grant');

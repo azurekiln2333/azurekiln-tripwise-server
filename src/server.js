@@ -27,6 +27,9 @@ authRoutes.registerRoutes(router);
 tripsRoutes.registerRoutes(router);
 catalogRoutes.registerRoutes(router);
 aiRoutes.registerRoutes(router);
+require('./routes/admin').registerRoutes(router);
+require('./routes/oidc').registerRoutes(router);
+require('./routes/admin-sso').registerRoutes(router);
 
 function cors(req, res) {
   if (!config.corsOrigins.length) res.setHeader('Access-Control-Allow-Origin', '*');
@@ -127,6 +130,9 @@ const server = http.createServer(async (req, res) => {
 
 db.load();
 db.pruneRevoked();
+
+// SSO 环境变量首次播种：仅当 db.settings.sso.issuer 为空时生效，面板保存的配置优先。
+require('./sso-config').createSsoConfig(db, require('./settings')).applySeed();
 
 server.listen(config.port, config.host, () => {
   const oauth2 = require('./oauth2');

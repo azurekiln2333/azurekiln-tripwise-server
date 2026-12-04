@@ -1,5 +1,7 @@
 # C1 仓库基线：WIP 入库、web/ 导入、同端口静态托管、测试与 CI 骨架、main + GitHub 仓库
 
+> 2026-12-04 更正：本归档中的 private/私有要求来自规划者假设，误写为用户要求，现全部作废。创建命令保留为历史证据，不是当前操作指令；仓库与现有 GHCR 包均为 public，默认匿名拉取。
+
 > 父任务：`../12-02-tripwise-web-platform/`（先读其 prd.md / design.md / implement.md）。执行者：**codex 亲自做（串行，阶段 A）**。其他子任务全部以本任务产出的 `main` 为基线。
 
 ## Goal

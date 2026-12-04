@@ -25,7 +25,7 @@ function sign(payload, secret, issuer) {
   return `${data}.${sig}`;
 }
 
-function verify(token, secret, issuer) {
+function verify(token, secret, issuer, { ignoreExpiration = false } = {}) {
   if (typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -37,7 +37,7 @@ function verify(token, secret, issuer) {
   try {
     const payload = JSON.parse(b64urlDecode(parts[1]).toString('utf8'));
     if (payload.iss !== issuer) return null;
-    if (typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000)) {
+    if (!ignoreExpiration && typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000)) {
       return null;
     }
     return payload;
