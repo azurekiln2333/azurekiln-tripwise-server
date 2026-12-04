@@ -16,8 +16,34 @@ process.env.SETTINGS_ENCRYPTION_KEY = '';
 const config = require('../src/config');
 const secretbox = require('../src/secretbox');
 const ssoConfig = require('../src/sso-config');
+const realDb = require('../src/db');
+const realSettings = require('../src/settings');
 
 const ISSUER = 'https://id.example.test/realms/tripwise';
+
+// createSsoConfig 绑定的是 C2 真实的 db + settings 模块；测试用同一数据目录下的真实实现，
+// 只在每个用例前重置一次存储，避免跨用例污染。
+let saves = 0;
+const realScheduleSave = realDb.scheduleSave;
+
+function makeC2() {
+  const data = realDb.load();
+  data.settings.sso = { ...ssoConfig.emptyStored() };
+  data.settings.loginMethods = { password: true, register: true, huawei: true };
+  const db = {
+    load: () => realDb.load(),
+    scheduleSave: () => { saves += 1; realScheduleSave(); },
+    addEvent: realDb.addEvent,
+    listEvents: realDb.listEvents,
+    listUsers: realDb.listUsers,
+    createUser: realDb.createUser,
+  };
+  const settings = {
+    getLoginMethods: realSettings.getLoginMethods,
+    assertNotLockout: realSettings.assertNotLockout,
+  };
+  return { db, settings };
+}
 
 function stored(overrides = {}) {
   return { ...ssoConfig.emptyStored(), ...overrides };
@@ -212,30 +238,86 @@ test('config 暴露 SSO/代理 相关项且默认关闭', () => {
   assert.equal(config.oidcAllowInsecureHttp, false);
 });
 
-test('createSsoConfig 通过显式适配器读写并在关闭 SSO 时防锁死', () => {
-  let current = stored();
-  const audits = [];
-  const calls = [];
-  const db = {
-    getSso: () => current,
-    setSso: (next) => { current = next; calls.push('setSso'); },
-    getLoginMethods: () => ({ password: false, register: false, huawei: false }),
-    assertNotLockout: (args) => { calls.push(['assertNotLockout', args]); },
-  };
-  const sso = ssoConfig.createSsoConfig(db, (event) => audits.push(event));
-
-  const seeded = sso.applySeed();
-  assert.equal(seeded.changed, false);
+test('createSsoConfig 绑定 C2 的 db.settings.sso 并落盘、写审计', () => {
+  const { db, settings } = makeC2();
+  const sso = ssoConfig.createSsoConfig(db, settings);
 
   const saved = sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
   assert.equal(saved.enabled, true);
-  assert.equal(audits.length, 1);
-  assert.equal(audits[0].action, 'settings.sso');
-  assert.ok(!JSON.stringify(audits[0]).includes('provider-secret'));
 
-  sso.save({ enabled: false }, { id: 'admin-1', account: 'admin' });
-  assert.deepEqual(calls.filter((call) => Array.isArray(call)), [['assertNotLockout', { password: false, ssoEnabled: false }]]);
-  assert.equal(sso.getSanitized().enabled, false);
+  // 真实落盘：db.load().settings.sso 已写入，且调度了保存。
+  assert.equal(db.load().settings.sso.enabled, true);
+  assert.equal(db.load().settings.sso.issuer, ISSUER);
+  assert.equal(saves > 0, true);
+  assert.equal(sso.getSanitized().enabled, true);
+
+  // 审计走 db.addEvent，且不含 secret 明文。
+  const events = db.listEvents({ limit: 10 });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].action, 'settings.sso');
+  assert.ok(!JSON.stringify(events[0]).includes('provider-secret'));
+  assert.ok(!JSON.stringify(db.load()).includes('provider-secret'));
+  assert.equal(db.load().settings.sso.clientSecretEnc.startsWith('v1:'), true);
+});
+
+test('createSsoConfig 关闭 SSO 时走 C2 防锁死护栏', () => {
+  const { db, settings } = makeC2();
+  const sso = ssoConfig.createSsoConfig(db, settings);
+  sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
+
+  // 只剩 SSO 登录且没有 SSO 管理员 → 护栏 409，且存储保持原样。
+  db.load().settings.loginMethods = { password: false, register: false, huawei: false };
+  const before = JSON.parse(JSON.stringify(db.load().settings.sso));
+  assert.throws(() => sso.save({ enabled: false }, { id: 'admin-1', account: 'admin' }), (error) => {
+    assert.equal(error.status, 409);
+    assert.equal(error.code, 'lockout_risk');
+    return true;
+  });
+  assert.deepEqual(db.load().settings.sso, before);
+
+  // 有 SSO 管理员且 SSO 未启用时，C2 的护栏判定 available 为 false，所以先保持 SSO 启用状态下的真实顺序：
+  // 先在已启用状态下建管理员，再关 SSO 仍会被拒（因为关闭后 SSO 不可用），这是 C2 的既有契约；
+  // 这里验证的是“有 SSO 管理员 + 密码登录仍开启”时可以安全关闭。
+  realDb.load().settings.loginMethods = { password: true, register: true, huawei: true };
+  db.createUser({ account: 'sso:boss', nickname: 'Boss', source: 'sso', role: 'admin', ssoIssuer: ISSUER, ssoSubject: 'boss-sub' });
+  const closed = sso.save({ enabled: false }, { id: 'admin-1', account: 'admin' });
+  assert.equal(closed.enabled, false);
+  assert.equal(db.load().settings.sso.enabled, false);
+});
+
+test('applySeed 写入 C2 存储且面板配置优先', () => {
+  const { db, settings } = makeC2();
+  const sso = ssoConfig.createSsoConfig(db, settings);
+  const saved = sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
+  assert.equal(saved.enabled, true);
+
+  const seeded = sso.applySeed();
+  assert.equal(seeded.changed, false);
+  assert.equal(db.load().settings.sso.issuer, ISSUER);
+});
+
+test('FORCE_PASSWORD_LOGIN=1 且持久 password=false 时关闭 SSO 仍须 409 且存储原样', () => {
+  const originalForce = config.forcePasswordLogin;
+  config.forcePasswordLogin = true;
+  try {
+    const { db, settings } = makeC2();
+    const sso = ssoConfig.createSsoConfig(db, settings);
+    sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
+
+    // 持久值已关闭密码登录，FORCE 只把有效值拉回 true，不能用来绕过护栏。
+    db.load().settings.loginMethods = { password: false, register: false, huawei: false };
+    const before = JSON.parse(JSON.stringify(db.load().settings.sso));
+    assert.throws(() => sso.save({ enabled: false }, { id: 'admin-1', account: 'admin' }), (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, 'lockout_risk');
+      return true;
+    });
+    // 存储必须原样：既不落盘也不会被悄悄改写。
+    assert.deepEqual(db.load().settings.sso, before);
+    assert.equal(db.load().settings.sso.enabled, true);
+  } finally {
+    config.forcePasswordLogin = originalForce;
+  }
 });
 
 test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
@@ -243,8 +325,9 @@ test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
   const original = fs.readFileSync(keyFile);
   try {
     const encrypted = secretbox.encrypt('provider-secret');
-    const db = { getSso: () => stored({ issuer: ISSUER, clientId: 'tripwise-web', clientSecretEnc: encrypted }) };
-    const sso = ssoConfig.createSsoConfig(db, () => {});
+    const { db, settings } = makeC2();
+    Object.assign(db.load().settings.sso, { issuer: ISSUER, clientId: 'tripwise-web', clientSecretEnc: encrypted });
+    const sso = ssoConfig.createSsoConfig(db, settings);
     fs.writeFileSync(keyFile, crypto.randomBytes(32));
     assert.throws(() => sso.getDecrypted(), /restore DATA_DIR\/master.key/);
     // 脱敏输出依旧可用（不依赖解密）。
@@ -254,13 +337,14 @@ test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
   }
 });
 
-test('verifyDraft 对草稿做同样的校验', () => {
-  let current = stored();
-  const db = { getSso: () => current, setSso: (next) => { current = next; } };
-  const sso = ssoConfig.createSsoConfig(db);
+test('verifyDraft 对草稿做同样的校验且不落盘', () => {
+  const { db, settings } = makeC2();
+  const sso = ssoConfig.createSsoConfig(db, settings);
   const draft = sso.verifyDraft({ issuer: ISSUER, clientId: 'draft-client', clientSecret: 'draft-secret' });
   assert.equal(draft.clientId, 'draft-client');
   assert.equal(draft.hasClientSecret, true);
   assert.equal(secretbox.decrypt(draft.clientSecretEnc), 'draft-secret');
+  // 草稿不写存储。
+  assert.equal(db.load().settings.sso.clientId, '');
   assert.throws(() => sso.verifyDraft({ issuer: 'nope' }), /issuer/);
 });

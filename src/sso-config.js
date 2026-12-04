@@ -298,9 +298,31 @@ function seedFromEnv(current, options = {}) {
 
 // ---------- 显式适配器（server 侧绑定 db / 审计） ----------
 
-function createSsoConfig(db, audit) {
+/**
+ * 绑定 C2 的真实存储：`db.load().settings.sso` + `db.scheduleSave()` + `settings.assertNotLockout` + `db.addEvent`。
+ *
+ * C2 没有 `db.getSso/setSso`，直接传 db 会读到默认空配置、save 静默丢弃、防锁死护栏被跳过；
+ * 因此这里显式适配，默认值取自 C2 的 `SSO_DEFAULTS`（字段集合相同）。
+ *
+ * @param {object} db       C2 的 db 模块（load / scheduleSave / addEvent）
+ * @param {object} settings C2 的 settings 模块（getLoginMethods / assertNotLockout）
+ */
+function createSsoConfig(db, settings) {
+  function rawStored() {
+    const data = db && typeof db.load === 'function' ? db.load() : null;
+    const sso = data && data.settings ? data.settings.sso : null;
+    return sso && typeof sso === 'object' && !Array.isArray(sso) ? sso : null;
+  }
+
   function readStored() {
-    return normalizeStored(db && typeof db.getSso === 'function' ? db.getSso() : null);
+    return normalizeStored(rawStored());
+  }
+
+  function persist(next) {
+    const data = db.load();
+    data.settings = data.settings || {};
+    data.settings.sso = next;
+    if (typeof db.scheduleSave === 'function') db.scheduleSave();
   }
 
   function getStored() {
@@ -319,23 +341,29 @@ function createSsoConfig(db, audit) {
 
   function applySeed() {
     const result = seedFromEnv(readStored());
-    if (result.changed && db && typeof db.setSso === 'function') db.setSso({ ...result.stored, updatedAt: null });
+    if (result.changed) persist({ ...result.stored, updatedAt: null });
     for (const warning of result.warnings) console.warn('[sso]', warning);
     return result;
   }
 
+  /**
+   * 保存面板提交的 SSO 设置。
+   * 关闭 SSO 前必须过 C2 的防锁死护栏：只剩 SSO 登录且没有可用的 SSO 管理员时抛 409，
+   * 此阶段尚未落盘，存储保持原样。
+   */
   function save(input, actor) {
     const current = readStored();
     const next = validate(input, current);
-    if (current.enabled && !next.enabled && db && typeof db.getLoginMethods === 'function') {
-      const methods = db.getLoginMethods() || {};
-      if (typeof db.assertNotLockout === 'function') {
-        db.assertNotLockout({ password: methods.password === true, ssoEnabled: false });
+    if (current.enabled && !next.enabled) {
+      const methods = typeof settings?.getLoginMethods === 'function' ? settings.getLoginMethods() : {};
+      if (typeof settings?.assertNotLockout === 'function') {
+        // password 取持久值：FORCE_PASSWORD_LOGIN 只影响有效值，不能用来绕过护栏。
+        settings.assertNotLockout({ password: methods.password === true, ssoEnabled: false });
       }
     }
-    if (db && typeof db.setSso === 'function') db.setSso(next);
-    if (typeof audit === 'function') {
-      audit({
+    persist(next);
+    if (typeof db.addEvent === 'function') {
+      db.addEvent({
         actor: actor || { id: 'system', account: 'system' },
         action: 'settings.sso',
         target: { type: 'settings', id: 'sso', label: 'SSO 登录' },
