@@ -57,7 +57,7 @@
 
 ## 2026-12-04 13:15 UTC — C3 定版并入 C5（来源：主 agent 复核）
 
-- C3 最终 `b124cdd`：完整 116/116 + smoke 120/120，push `47337169612` / PR `47337181548` success，PR #5 ready。TTL 边界验证为事务 10 分钟（59999/60000ms）与交换码 60 秒（599999/600000ms）；`2897184` 修 gateway 夹具清理（先停服务再回收目录）；`9996854` 修 SSO 配置夹具延迟写盘（saveNow → 回收）。
+- C3 最终 `b124cdd`：完整 116/116 + smoke 120/120，push `47337169612` / PR `47337181548` success，PR #5 ready。TTL 边界验证为交换码 60 秒（59999/60000 ms）与授权事务 10 分钟（599999/600000 ms）；`2897184` 修 gateway 夹具清理（先停服务再回收目录）；`9996854` 修 SSO 配置夹具延迟写盘（saveNow → 回收）。
 - C4 `f7cdbfc` 双绿，与既有记录一致。
 - C5 以 `git merge --no-ff b124cdd` 合入（零冲突）；`src/config.js` 并存 C4 `parseWebApiOrigins`/`webApiOrigins` 与 C3 `splitList`，未牺牲任一侧。合入后本地 167/167 + smoke 120/120，`ENOENT`/`save failed` 命中 0，说明 `9996854` 的修复确实生效。完整日志 `.../azurekiln-tripwise-server-integration-audit-20261204/c5-merge-b124cdd-npm-test-full.log`。
 - C5 浏览器验收沿用已通过的 68/68 + 29/29（`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json`），未重跑、未扩范围。
