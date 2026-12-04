@@ -119,6 +119,15 @@
 - CI（同 HEAD `fc4e5a7`）：push run `47278560460` → `completed/success`；pull_request run `47278567001` → `completed/success`；test 20s/25s pass、docker-smoke 18s/22s pass，image/release 按设计 skip。
 - 本任务可验证部分到此完成；后续正式 main 合并顺序、PR #5 转正、GHCR 公开决策均由主 agent 处理。
 
+## 主 agent 限定审查新缺陷修复（2026-12-04）
+
+- **缺陷**（review_backend 实证，对 `2ca52d9` 成立）：真实 HTTP 使 callback 进入上游 `/token` 等待，管理员 `PUT` 关闭 SSO 返回 200，释放 token 响应后 callback 仍 302 且 `mintedSsoCode=true`；exchange 侧已正确 403 `sso_disabled`。
+- **根因**：入口 `getSsoStatus()` 检查（即 `168`）之后仍有四个异步等待：`180 discover`、`188 exchangeCode`、`200 verifyIdToken`、`212 fetchUserInfo`；随后 `227 upsertSsoUser` 建/提用户、`238` 发一次性码，均未再复核实时开关。
+- `42b1d12 fix(sso): recheck sso switch after upstream awaits`：在 `identityFromClaims` 之后、`upsertSsoUser` 与发码之前重读实时 `settings.getSsoStatus()`，`disabled`/`unconfigured` 统一 `failure(...,'sso_disabled')`。同步映射与发码间无 `await`，未做无关抽象。
+- **回归**：`test/helpers/mock-idp.js` 新增 `blockTokenEndpoint()`（挂起 `/token` 响应 + `tokenPending` 标记）；`test/oidc.test.js` 新例：login → block → `waitFor(tokenPending)` → `PUT enabled=false` → release → 断言 302 `/admin?auth_error=sso_disabled`、无 `sso_code`、上游 token 确实被调、`db.json` 无任何带 `ssoIssuer/ssoSubject` 的用户。
+- **反证**：先红（实际 `'/admin#sso_code=HlF8...'`），修复后绿；再临时移除修复 → 该例 1/1 红，恢复后绿，确认修复真正生效。
+- 验证：`npm test` → 114/114 node tests + smoke 120/120（113 + 本回归）；仅改 `src/routes/oidc.js`、`test/helpers/mock-idp.js`、`test/oidc.test.js`；bad-cookie 与 singleton 撤回未重做，C2 未重合。
+
 ## 验证命令
 
 ```bash

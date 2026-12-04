@@ -189,3 +189,11 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - PR #5 headRefOid=fc4e5a7，OPEN、draft=true（转正由主 agent 处理）、MERGEABLE。
 - CI 同 HEAD fc4e5a7：push run 47278560460 success；pull_request run 47278567001 success；test 20s/25s、docker-smoke 18s/22s，image/release 按设计 skip。
 - 本任务可验证部分完成，等主 agent 决定正式 main 合并顺序、PR #5 转正与 GHCR。
+
+## 2026-12-04 — 主 agent 审查新缺陷：上游 await 后开关过期（tw-pi-2）
+
+- 缺陷（review_backend 实证，对 2ca52d9 成立）：真实 HTTP 让 callback 进入上游 /token 等待，管理员 PUT 关闭 SSO 返回 200，释放 token 响应后 callback 仍 302 且 mintedSsoCode=true（exchange 侧正确 403 sso_disabled）。
+- 根因：src/routes/oidc.js 入口 168 行 getSsoStatus() 之后，180 discover、188 exchangeCode、200 verifyIdToken、212 fetchUserInfo 均为异步等待；227 upsertSsoUser 建/提用户、238 发一次性码，均未再复核开关。
+- 修复 42b1d12 fix(sso): recheck sso switch after upstream awaits：在 identityFromClaims 之后、upsertSsoUser 与发码之前重新读实时 settings.getSsoStatus()，disabled/unconfigured 直接 failure(sso_disabled)。用户同步映射与发码之间无 await，故未过度抽象。
+- 回归测试先红后绿：mock-idp 新增 blockTokenEndpoint()（挂起 /token 响应 + tokenPending 标记），测试 beginLogin→block→waitFor(tokenPending)→PUT enabled=false→release→断言 302 /admin?auth_error=sso_disabled、无 sso_code、上游 token 确实被调用、db.json 内无任何带 ssoIssuer/ssoSubject 的用户。移除修复后该例 1/1 红，恢复后绿。
+- 验证：npm test 114/114 node tests + smoke 120/120（原 113 + 本回归）。仅改 routes/oidc.js、test/helpers/mock-idp.js、test/oidc.test.js，未重构其它模块；bad-cookie 与 singleton 撤回未重做，C2 未重合。
