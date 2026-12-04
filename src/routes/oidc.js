@@ -59,7 +59,14 @@ function parseCookies(header) {
     if (index < 0) continue;
     const name = part.slice(0, index).trim();
     if (!name) continue;
-    result[name] = decodeURIComponent(part.slice(index + 1).trim());
+    let value = part.slice(index + 1).trim();
+    try {
+      value = decodeURIComponent(value);
+    } catch (_) {
+      // 坏编码（如 %E0%A4%A）按缺失 cookie 处理，绝不让 URIError 冒泡成 500。
+      continue;
+    }
+    result[name] = value;
   }
   return result;
 }
@@ -156,6 +163,9 @@ async function callback(ctx) {
   const next = transaction ? safeNext(transaction.next) : '/';
 
   if (!transaction || transaction.expiresAt <= Date.now()) return failure(ctx, next, 'transaction_expired', secure);
+  // 事务进行中管理员可能关掉了 SSO：签发 sso_code 前必须复核实时开关。
+  const status = store.status();
+  if (!status.enabled || !status.configured) return failure(ctx, next, 'sso_disabled', secure);
   if (ctx.query.error) return failure(ctx, next, 'provider_error', secure);
   if (!oidc.safeEqual(ctx.query.state, transaction.state)) return failure(ctx, next, 'state_mismatch', secure);
 
@@ -244,6 +254,12 @@ function exchange(ctx) {
       error: 'invalid_grant',
       error_description: 'SSO 登录凭证无效或已过期，请重新登录',
     });
+  }
+  // 一次性码签发后管理员可能关掉了 SSO：下发站内令牌前复核实时开关。
+  const status = store.status();
+  if (!status.enabled || !status.configured) {
+    console.warn('[sso] exchange rejected:', 'sso_disabled');
+    return ctx.json(403, { error: 'sso_disabled', error_description: 'SSO 登录已关闭，请重新登录' });
   }
   const user = db.findUserById(grant.userId);
   if (!user) {

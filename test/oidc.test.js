@@ -281,6 +281,92 @@ test('事务只能使用一次：同一 cookie 重复回调为 transaction_expir
   }
 });
 
+test('坏 cookie（无法 percent-decode）按缺失事务处理，返回 transaction_expired 而非 500', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    SSO_ENABLED: '1',
+    OIDC_ISSUER: idp.issuer,
+    OIDC_CLIENT_ID: CLIENT_ID,
+    OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  });
+  try {
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
+    assert.equal(login.status, 302);
+    const authorize = await fetch(login.headers.get('location'), { redirect: 'manual' });
+    const callbackUrl = authorize.headers.get('location');
+
+    // decodeURIComponent('%E0%A4%A') 抛 URIError；坏 cookie 必须当成“无事务”。
+    const callback = await fetch(callbackUrl, {
+      redirect: 'manual',
+      headers: { cookie: 'tw_oidc=%E0%A4%A' },
+    });
+    assert.equal(callback.status, 302);
+    assert.match(callback.headers.get('location'), /^\/\?auth_error=transaction_expired$/);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('管理员关闭 SSO 后，进行中的 callback 与 exchange 都被拒绝', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
+
+    // 先发起登录，拿到事务 cookie 与 IdP 回调地址，但暂时不回调。
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
+    assert.equal(login.status, 302);
+    const jar = cookieFrom(login);
+    const authorize = await fetch(login.headers.get('location'), { redirect: 'manual' });
+    const callbackUrl = authorize.headers.get('location');
+
+    // 管理员在流程中途关闭 SSO（issuer/clientId 仍然完整，只是 enabled=false）。
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp, { enabled: false }))).status, 200);
+
+    // 续接的 callback 不得再签发 sso_code。
+    const callback = await fetch(callbackUrl, { redirect: 'manual', headers: { cookie: jar } });
+    assert.equal(callback.status, 302);
+    const location = callback.headers.get('location');
+    assert.match(location, /^\/admin\?auth_error=sso_disabled$/);
+    assert.ok(!location.includes('sso_code='), 'disabled SSO must not mint an sso_code');
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('关闭 SSO 前已签发的 sso_code 在 exchange 时被拒绝', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
+
+    const { callback } = await beginLogin(server.base, { next: '/' });
+    const match = /#sso_code=([A-Za-z0-9_-]+)/.exec(callback.headers.get('location') || '');
+    assert.ok(match, `expected sso_code in ${callback.headers.get('location')}`);
+    const ssoCode = match[1];
+
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp, { enabled: false }))).status, 200);
+
+    const exchanged = await fetch(`${server.base}/api/auth/sso/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: ssoCode }),
+    });
+    assert.equal(exchanged.status, 403);
+    const body = await exchanged.json();
+    assert.equal(body.error, 'sso_disabled');
+    assert.equal(body.access_token, undefined);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
 test('域名白名单要求 email_verified === true：未验证为 not_allowed', async () => {
   const idp = await startMockIdp({
     clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
