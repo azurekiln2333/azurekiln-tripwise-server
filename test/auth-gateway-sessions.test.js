@@ -99,13 +99,60 @@ function gatewayMock(state) {
   });
 }
 
-async function startGateway(t, { directory, mock, extraEnv = {} }) {
+/**
+ * 登记本用例的清理顺序（单一 owner）。
+ *
+ * 关键顺序：先停服务并 await exit，再关 mock，最后回收数据目录。
+ * 若先回收目录，子服务仍持有其中文件，Windows 上 rename 可能失败；而 t.after 是 fail-fast，
+ * 一旦回收 hook 抛错，后面注册的 stop hook 会被跳过，子进程就泄漏并让整个测试进程无法退出。
+ * 因此这里把三步收敛到一个 owner 里，任一步失败仍会执行剩余步骤，
+ * 最后把收集到的错误一并抛出（单个错误直接抛，多个用 AggregateError），不让清理失败被吞成假绿。
+ */
+function trackGateway(t, ...directories) {
+  const started = [];
+  // 调用时 mock 可能尚未创建（多阶段用例）；支持事后追加。
+  const pending = [];
+  t.after(async () => {
+    const errors = [];
+    // 1) 先停服务并 await 退出，释放端口与数据目录句柄。
+    for (const server of started) {
+      try { await server.stop(); } catch (error) { errors.push(error); }
+    }
+    // 2) 再关 mock server：用 callback 形式 await，并清掉残留连接。
+    for (const mock of pending) {
+      const server = mock && mock.server;
+      if (!server) continue;
+      try {
+        await new Promise((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      } catch (error) {
+        errors.push(error);
+      }
+      try { if (typeof server.closeAllConnections === 'function') server.closeAllConnections(); } catch (error) { errors.push(error); }
+    }
+    // 3) 最后回收数据目录（放在末尾，因为前面的步骤可能还占用它）。
+    for (const dir of directories) {
+      try { recycleTempDir(dir); } catch (error) { errors.push(error); }
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'gateway fixture cleanup failed');
+  });
+  started.addMock = (mock) => { if (mock) pending.push(mock); };
+  return started;
+}
+
+/**
+ * 启动 gateway 测试服务，并登记到 trackGateway 返回的托管列表。
+ * 重启场景会多次调用本 helper，每次服务都必须登记，不能只依赖闭包里的最新实例。
+ */
+async function startGateway(started, { directory, mock, extraEnv = {} }) {
   const server = await startServer({
     DATA_DIR: directory, OAUTH2_TOKEN_URL: mock.base + '/token',
     OAUTH2_INTROSPECTION_URL: mock.base + '/introspect', OAUTH2_REVOCATION_URL: mock.base + '/revoke',
     ...extraEnv,
   });
-  t.after(() => server.stop());
+  started.push(server);
   return server;
 }
 
@@ -140,7 +187,7 @@ function seedUser(overrides = {}) {
 
 test('gateway rotation, password reset and disable-reenable invalidate old sessions', async (t) => {
   const directory = makeTempDir('gateway-sessions-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   const state = {
@@ -148,8 +195,8 @@ test('gateway rotation, password reset and disable-reenable invalidate old sessi
     sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   // 首次登录登记 access/refresh，两条路径都放行。
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
@@ -227,7 +274,7 @@ test('gateway rotation, password reset and disable-reenable invalidate old sessi
 
 test('gateway refresh revalidates the user after awaiting upstream during reset or delete', async (t) => {
   const directory = makeTempDir('gateway-concurrent-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   let pending = null;
@@ -243,8 +290,8 @@ test('gateway refresh revalidates the user after awaiting upstream during reset 
     },
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
@@ -289,7 +336,9 @@ test('gateway refresh revalidates the user after awaiting upstream during reset 
 
 test('gateway sessions stay compatible for users without a reset version', async (t) => {
   const directory = makeTempDir('gateway-legacy-');
-  t.after(() => recycleTempDir(directory));
+  const freshDir = makeTempDir('gateway-legacy-logout-');
+  // 本用例会启动 3 个服务、起 3 个 mock、用 2 个数据目录；统一登记到同一个 owner。
+  const started = trackGateway(t, directory, freshDir);
   writeDb(path.join(directory, 'db.json'), seedUser({ tokensValidAfter: null }));
 
   // 场景 A：服务不可达期间由上游签发的旧令牌（低 iat），服务恢复后仍可用。
@@ -303,8 +352,8 @@ test('gateway sessions stay compatible for users without a reset version', async
     } : undefined),
   };
   const offlineMock = await gatewayMock(offlineState);
-  t.after(() => offlineMock.server.close());
-  const server = await startGateway(t, { directory, mock: offlineMock });
+  started.addMock(offlineMock);
+  const server = await startGateway(started, { directory, mock: offlineMock });
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, 'access-1')).status, 200);
   assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: 'access-1' })).body.active, true);
   // 旧 refresh 照样能刷新（未登记且用户无重置版本 → 兼容放行），并在刷新时登记。
@@ -317,8 +366,8 @@ test('gateway sessions stay compatible for users without a reset version', async
 
   // 场景 B：上游自省不可用时的 JWT 回显（只带 sub，没有 iat）也不能误判为过期。
   const downMock = await gatewayMock(offlineState);
-  t.after(() => downMock.server.close());
-  const downServer = await startGateway(t, { directory, mock: downMock, extraEnv: { OAUTH2_INTROSPECTION_URL: '' } });
+  started.addMock(downMock);
+  const downServer = await startGateway(started, { directory, mock: downMock, extraEnv: { OAUTH2_INTROSPECTION_URL: '' } });
   assert.equal((await jsonRequest(downServer.base, 'GET', '/api/me', undefined, 'access-1')).status, 401);
 
   // 场景 C：无 cutoff 时，已登记并登出的 access 不得因为兼容分支而继续通过。
@@ -331,11 +380,9 @@ test('gateway sessions stay compatible for users without a reset version', async
     } : undefined),
   };
   const freshMock = await gatewayMock(freshState);
-  t.after(() => freshMock.server.close());
-  const freshDir = makeTempDir('gateway-legacy-logout-');
-  t.after(() => recycleTempDir(freshDir));
+  started.addMock(freshMock);
   writeDb(path.join(freshDir, 'db.json'), seedUser({ tokensValidAfter: null }));
-  const freshServer = await startGateway(t, { directory: freshDir, mock: freshMock });
+  const freshServer = await startGateway(started, { directory: freshDir, mock: freshMock });
   const legacyLogin = await jsonRequest(freshServer.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(legacyLogin.status, 200);
   assert.equal((await jsonRequest(freshServer.base, 'GET', '/api/me', undefined, legacyLogin.body.access_token)).status, 200);
@@ -351,7 +398,7 @@ test('gateway sessions stay compatible for users without a reset version', async
 
 test('gateway login revalidates the snapshot after awaiting upstream during delete or reset', async (t) => {
   const directory = makeTempDir('gateway-login-race-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser({ tokensValidAfter: null }));
   let pending = null;
@@ -367,8 +414,8 @@ test('gateway login revalidates the snapshot after awaiting upstream during dele
     },
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   // 情形一：登录等待期间用户被删除——不得用本次上游令牌重建用户。
   pending = async () => {
@@ -391,7 +438,7 @@ test('gateway login revalidates the snapshot after awaiting upstream during dele
   restored.users.push({ id: 'user-local', account: 'user@example.com', nickname: '网关用户', role: 'user', disabled: false, source: 'gateway', tokensValidAfter: null });
   writeDb(dbFile, restored);
   // 重启服务让新用户进内存（服务无热加载）。
-  const restarted = await startGateway(t, { directory, mock });
+  const restarted = await startGateway(started, { directory, mock });
   pending = async () => {
     const reset = await jsonRequest(restarted.base, 'PUT', '/api/admin/users/user-local', { password: '654321' }, ADMIN_TOKEN);
     assert.equal(reset.status, 200);
@@ -407,7 +454,7 @@ test('gateway login revalidates the snapshot after awaiting upstream during dele
 
 test('gateway refresh never returns tokens for a deleted or unregistered local user', async (t) => {
   const directory = makeTempDir('gateway-refresh-deleted-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   const state = {
@@ -415,8 +462,8 @@ test('gateway refresh never returns tokens for a deleted or unregistered local u
     sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
@@ -435,7 +482,7 @@ test('gateway refresh never returns tokens for a deleted or unregistered local u
 
 test('gateway introspection and authenticate agree on reset versions', async (t) => {
   const directory = makeTempDir('gateway-introspect-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   writeDb(path.join(directory, 'db.json'), seedUser({ tokensValidAfter: new Date(Date.now() - 60000).toISOString() }));
   const state = {
     tokenCalls: 0, issued: new Map(), revocations: 0,
@@ -447,8 +494,8 @@ test('gateway introspection and authenticate agree on reset versions', async (t)
     iat: Math.floor(Date.now() / 1000),
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   // 上游认「已发过的」令牌与「未登记的旧令牌」，身份证一致；本地只认登记 + 版本。
   const acceptIssued = (token) => (['unregistered-access', 'access-1', 'refresh-1'].includes(token) ? {
@@ -476,7 +523,7 @@ test('gateway introspection and authenticate agree on reset versions', async (t)
 
 test('gateway sessions honour numeric expiry and do not rely on upstream iat', async (t) => {
   const directory = makeTempDir('gateway-expiry-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(path.join(directory, 'db.json'), seedUser({ tokensValidAfter: new Date(Date.now() - 60000).toISOString() }));
   const state = {
@@ -490,8 +537,8 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
     } : undefined),
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
@@ -510,7 +557,7 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
   writeDb(dbFile, stored);
 
   // 重启后从磁盘读取过期登记：access/refresh 都必须拒绝。
-  const restarted = await startGateway(t, { directory, mock });
+  const restarted = await startGateway(started, { directory, mock });
   assert.equal((await jsonRequest(restarted.base, 'GET', '/api/me', undefined, login.body.access_token)).status, 401);
   assert.equal((await jsonRequest(restarted.base, 'POST', '/api/introspect', { token: login.body.access_token })).body.active, false);
   assert.equal((await jsonRequest(restarted.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token })).status, 401);
@@ -518,7 +565,7 @@ test('gateway sessions honour numeric expiry and do not rely on upstream iat', a
 
 test('legacy unregistered refresh maps to a user and keeps working, and never crosses users', async (t) => {
   const directory = makeTempDir('gateway-legacy-refresh-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   // 另一个真实存在、已登记的本地用户，用于验证跨用户令牌不得错登。
   const seeded = seedUser();
@@ -537,8 +584,8 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
     },
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   // 旧 refresh（未登记）能刷新，并在刷新后登记到正确的本地用户。
   const legacy = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: 'legacy-refresh-old' });
@@ -555,7 +602,7 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   await server.stop();
   const cleared = readDb(dbFile);
   writeDb(dbFile, { ...cleared, gatewaySessions: [] });
-  const otherServer = await startGateway(t, { directory, mock });
+  const otherServer = await startGateway(started, { directory, mock });
   const login = await jsonRequest(otherServer.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
   // 下一次上游换票会发 access-N：把它自省成另一用户。
@@ -580,7 +627,7 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
 
 test('gateway refresh refuses when upstream introspection is unavailable', async (t) => {
   const directory = makeTempDir('gateway-no-introspect-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   writeDb(path.join(directory, 'db.json'), seedUser());
   const state = {
     tokenCalls: 0, issued: new Map(), revocations: 0,
@@ -588,22 +635,22 @@ test('gateway refresh refuses when upstream introspection is unavailable', async
     introspectOverride: () => undefined,
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
   // 停服前确认本次登录的 refresh 已登记落盘，避免 shutdown 快照覆盖。
   await waitForRecordedSessions(path.join(directory, 'db.json'), [login.body.refresh_token]);
   await server.stop();
-  const restarted = await startGateway(t, { directory, mock });
+  const restarted = await startGateway(started, { directory, mock });
   const refreshed = await jsonRequest(restarted.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token });
   assert.equal(refreshed.status, 401);
   assert.equal(refreshed.body.access_token, undefined);
 });
 test('deleting a mapped gateway user revokes every protected read and write', async (t) => {
   const directory = makeTempDir('gateway-deleted-access-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   const state = {
@@ -611,8 +658,8 @@ test('deleting a mapped gateway user revokes every protected read and write', as
     sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
@@ -644,7 +691,7 @@ test('deleting a mapped gateway user revokes every protected read and write', as
 
 test('gateway users never registered locally keep working after a mapped user is deleted', async (t) => {
   const directory = makeTempDir('gateway-unregistered-after-delete-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   const state = {
@@ -660,8 +707,8 @@ test('gateway users never registered locally keep working after a mapped user is
     },
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
@@ -678,7 +725,7 @@ test('gateway users never registered locally keep working after a mapped user is
 
 test('recreating a deleted account never revives unregistered tokens issued before the delete', async (t) => {
   const directory = makeTempDir('gateway-delete-recreate-');
-  t.after(() => recycleTempDir(directory));
+  const started = trackGateway(t, directory);
   const dbFile = path.join(directory, 'db.json');
   writeDb(dbFile, seedUser());
   const LEGACY_ACCESS = 'legacy-old-access';
@@ -696,8 +743,8 @@ test('recreating a deleted account never revives unregistered tokens issued befo
     },
   };
   const mock = await gatewayMock(state);
-  t.after(() => mock.server.close());
-  const server = await startGateway(t, { directory, mock });
+  started.addMock(mock);
+  const server = await startGateway(started, { directory, mock });
 
   // 删除前：从未登记过的旧 legacy access 按兼容规则可用。
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, LEGACY_ACCESS)).status, 200);
