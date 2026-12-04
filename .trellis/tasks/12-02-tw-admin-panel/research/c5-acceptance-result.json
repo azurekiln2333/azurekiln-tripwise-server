@@ -1,0 +1,200 @@
+{
+  "at": "2026-12-04T08:14:02.597Z",
+  "base": "http://127.0.0.1:34783",
+  "total": 32,
+  "passed": 32,
+  "results": [
+    {
+      "view": "setup",
+      "label": "注册管理员账号（ADMIN_ACCOUNTS 提权）",
+      "ok": true,
+      "detail": "status=201 role=admin"
+    },
+    {
+      "view": "gate",
+      "label": "未登录显示登录卡片",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "注册普通用户",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "view": "gate",
+      "label": "普通用户显示无权限且不请求管理接口",
+      "ok": true,
+      "detail": "admin 请求 0 次"
+    },
+    {
+      "view": "gate",
+      "label": "管理员登录进入后台",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "顶栏显示昵称与退出",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "非演示模式隐藏演示徽标",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "新增用户出现在列表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "昵称搜索过滤",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "编辑昵称并停用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "停用账号登录返回 403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "view": "users",
+      "label": "用户详情显示来源与关联行程",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "trips",
+      "label": "为指定归属新建行程",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示归属与关联内容",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "trips",
+      "label": "转移归属后列表仍无错误响应",
+      "ok": true,
+      "detail": "未带令牌直接请求管理接口返回 401"
+    },
+    {
+      "view": "destinations",
+      "label": "新增默认未勾选发布",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "草稿不出现在前台目录",
+      "ok": true,
+      "detail": "前台 6 个目的地"
+    },
+    {
+      "view": "destinations",
+      "label": "草稿筛选能找到新目的地",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "发布后出现在前台目录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "events",
+      "label": "操作记录列出审计",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "登录方式开关与实际生效原因",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "SSO 表单与密钥不回显",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "只保留 SSO 清单四步",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "应急恢复说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "AI 服务状态来自设置",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "无 SSO 管理员时拒绝关闭账号密码",
+      "ok": true,
+      "detail": "开关保持开启，提示：关闭账号密码登录前请先开启 SSO 登录，否则将无法登录。"
+    },
+    {
+      "view": "settings",
+      "label": "服务端 409 lockout_risk 兼底",
+      "ok": true,
+      "detail": "请先用 SSO 成功登录一个管理员账号，再关闭账号密码登录"
+    },
+    {
+      "view": "layout",
+      "label": "overview-390-light 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=light"
+    },
+    {
+      "view": "layout",
+      "label": "overview-390-dark 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=dark"
+    },
+    {
+      "view": "layout",
+      "label": "overview-1280-dark 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=dark"
+    },
+    {
+      "view": "layout",
+      "label": "hash 直达带筛选的用户列表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "console",
+      "label": "无控制台错误",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
