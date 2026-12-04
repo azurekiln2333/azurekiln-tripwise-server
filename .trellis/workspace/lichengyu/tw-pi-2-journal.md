@@ -17,3 +17,13 @@
 - 复核父子契约、引用 specs、测试 helper；`origin/main@0cca096` 尚无 C2，PR #2 open，故暂不实现依赖 settings/auth/db 的后续代码。
 - 按指定临时路径跑完整 `npm test`：24 tests pass，smoke 120/120。源码工作树干净；只更新任务进度/journal，接续待 C2 merge 后做实现。
 - 上个会话 `UND_ERR_SOCKET` 已在前一轮记录；本次为按接续指令恢复的会话记录。
+
+## 2026-12-04 — C3 记录收口（验收框逐项核对，tw-pi-2，deepseek-v4.1-flash / max）
+
+- worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-worktrees-20261202/tw-sso-oidc`（与 `ServerProjects/tripwise-wt/tw-sso-oidc` 同一仓库），分支 `feat/tw-sso-oidc`，HEAD `0a28fbb`，工作树干净。只拥有 `prd.md`、`implement.md`、本 journal；未改代码、未碰共享 `journal-1.md` 与父文件。
+- 只读审查指出 prd 验收框全空、implement DONE 项未更新。本轮逐项匹配**已有**测试断言核对，不重修实现。
+- 勾选 5 项，含行号证据：全流程 `:47`（`:75-81` source='sso'）、失败码映射（`:98/:111/:157/:203/:233/:277/:305/:370/:436/:516/:622`）、同邮箱不接管 `:390`、secret 仅 `clientSecretEnc`（`:470/:487-488/:507-508/:597`）、丢 master.key `:516`、SSO-only 端到端 `:642`（`:688`/`:698`）、ci/规范。
+- **保留未勾 1 项**：交换码 60s / 事务 10min 过期。常量在 `src/routes/oidc.js:24-25`、`Max-Age` 在 `:88`，但 `test/oidc.test.js` 无任何时间推进或过期断言（全文无 expiresAt/时钟伪造），属测试缺口，按指令不改代码、不自行派发，回报主 agent 决定是否补测。
+- 26 处引用行号已逐条回读验证，非按测试标题推测。
+- 验证：`npm test` 114/114 node tests + smoke 120/120；最终代码 CI push run 47282430709 / PR run 47282438735 均 success @ `0a28fbb`。
+- 门禁维持：C2 已 merge 到 main `69dc169`，但 main image 因既有 GHCR 可见性断言失败；按原门等待，不合 main、不改设置。

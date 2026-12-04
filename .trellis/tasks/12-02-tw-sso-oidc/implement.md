@@ -18,7 +18,7 @@
 - [x] 10. `test(sso): cover sso-only login lockdown end to end`（`test/oidc.test.js` 末例，靠 `allowedEmailDomains`/`adminSubjects` 真实触发）
 - [x] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`（`4b11785`、`2886228`）
 - [x] 12. 自检：`npm test` 110/110 + smoke 120/120；`git grep` 复核无 secret 外泄路径；分支 CI 见下
-- [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`（本会话末已就 `fc4e5a7` 汇报）
+- [x] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`（`0a28fbb`：npm 114/114 + smoke 120/120；push run `47282430709`、PR run `47282438735` success）
 
 ## 会话接续（2026-12-02）
 
@@ -127,6 +127,25 @@
 - **回归**：`test/helpers/mock-idp.js` 新增 `blockTokenEndpoint()`（挂起 `/token` 响应 + `tokenPending` 标记）；`test/oidc.test.js` 新例：login → block → `waitFor(tokenPending)` → `PUT enabled=false` → release → 断言 302 `/admin?auth_error=sso_disabled`、无 `sso_code`、上游 token 确实被调、`db.json` 无任何带 `ssoIssuer/ssoSubject` 的用户。
 - **反证**：先红（实际 `'/admin#sso_code=HlF8...'`），修复后绿；再临时移除修复 → 该例 1/1 红，恢复后绿，确认修复真正生效。
 - 验证：`npm test` → 114/114 node tests + smoke 120/120（113 + 本回归）；仅改 `src/routes/oidc.js`、`test/helpers/mock-idp.js`、`test/oidc.test.js`；bad-cookie 与 singleton 撤回未重做，C2 未重合。
+
+## 验收框收口（2026-12-04，read-only 审查后逐项核对）
+
+主 agent 只读审查指出：`prd.md` 验收框全部空、implement DONE 项未更新。本轮**只改记录、不改代码**，逐项按已有具体测试断言/真实 HTTP 回调/CI 证据核对：
+
+| 验收项 | 结果 | 证据 |
+| --- | --- | --- |
+| mock IdP 全流程 + `user.source==='sso'` | 勾选 | `test/oidc.test.js:47`，断言 `:75-81` |
+| 交换码只能一次 / 事务重放 / `next` 回落 | 勾选 | `:91`、`:111`、`:277`、`:305`、`:176` |
+| 交换码 60s、事务 10min 过期 | **保留未勾** | 仅实现（`src/routes/oidc.js:24-25`、`:88`），**无任何时间推进用例** |
+| 各 `auth_error` 映射 | 勾选 | `:98`、`:111`、`:157`、`:203`、`:233`、`:277`、`:305`、`:370`、`:436`、`:516`、`:622` |
+| 同 email 本地账号不被接管 | 勾选 | `:390`，`ssoUser.id !== localUser.id` + 本地密码登录仍 200 |
+| 仅 `clientSecretEnc`，无明文外泄 | 勾选 | `:470` 全例、`:487-488`、`:507-508`、`:597` |
+| 丢 `master.key` 不崩溃 | 勾选 | `:516`（`discovery_failed` + `/api/health` 200）；日志提示未单独断言，已在 prd 注明 |
+| 阶段二 SSO-only 端到端 | 勾选 | `:642`，`:688` `methods` 只剩 `sso`、`:698` `login_method_disabled` |
+| `npm test` 全绿 / CI success / 无署名 | 勾选 | 114/114 + 120/120；`47282430709`/`47282438735`@`0a28fbb`；尾部扫描无命中 |
+
+- **未勾选项唯一 Gap**：交换码/事务 TTL 到期的行为无测试覆盖。属测试缺口而非已知缺陷（常量与 `Max-Age` 均已实现）。本轮按“不改代码、不自行派发”要求保留并回报，需主 agent 决定是否另派补测。
+- 所有引用行号已逐条回读核对，非标题推测。
 
 ## 验证命令
 
