@@ -88,6 +88,11 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 
 ## 2026-12-04 — C4 接续（tw-pi-3，deepseek-v4.1-flash / max）
 
+## 2026-12-04 — 可见性来源更正与 GHCR 决策已答复
+
+- 用户明确更正：仓库和 GHCR 私有并非用户要求，而是 Claude 规划时加入并误作用户要求的保守假设，现已作废。GitHub 仓库与现有 GHCR 镜像包均保持 public，不创建新私有包；默认部署匿名拉取，免 `docker login`，私有 override 仅可选。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
+- PR #6 已以 `05441d7` 合入 main，最终 CI 由主 agent 核验。下文旧私有设置、断言与失败记录仅保留为历史事实；“待用户选择/同意”的门禁均已答复，不再阻塞集成。
+
 ---
 
 ## 2026-12-02 — Tripwise 平台执行启动
@@ -95,13 +100,13 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - 主 agent 模型配置与面板均核实 gpt-6-astra xhigh；阅读父任务规划，激活 C1。
 - 起点 master@76e8744；无远端；保留现有 AI WIP、参考 demo、本地工具状态。
 - C1 冒烟遇到系统 ENOBUFS，独立 TCP 动态端口监听复现；Weixin PID 54540 占 29,998 个连接。已在本面板请求用户批准关闭微信，未擅自终止。
-- 下一步：释放套接字资源后重跑 smoke，按 C1 顺序逐步提交，然后创建私有 GitHub 仓库并验证 CI。
+- 当时下一步：释放套接字资源后重跑 smoke，按 C1 顺序逐步提交，然后创建 GitHub 仓库并验证 CI；原计划中的私有可见性来自规划假设，已由 2026-12-04 用户更正作废。
 
 
-### C1 验证与私有远端
+### C1 验证与远端创建（历史记录）
 
 - 端口复测恢复，未执行关闭微信动作。AI smoke 120/120，导入 18 文件，静态集成 9/9。
-- 私有远端已创建、默认 main；C1 走 feat/tw-repo-bootstrap / PR #1，遵守新增 PR 门。
+- 远端当时按规划假设以私有可见性创建、默认 main；当前已公开，见本页更正。C1 走 feat/tw-repo-bootstrap / PR #1，遵守新增 PR 门。
 - 无头 Edge 检查首页/管理页/分享页：无 JS/CSP 错误，图片加载通过。原始 share.js 的三处转义缺失已独立修复。
 - 主要提交：113a40a、983f57a、2a2b746、2cd4394、577f35c、cff30d0。分支 CI 46797176548 success。
 
@@ -115,7 +120,7 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 
 ### Summary
 
-Private repository main established; PR 1 merged; 9 integration tests and 120 smoke assertions passed; main CI 46799791713 success
+Repository main established under the former private planning assumption (superseded by the December 4 public decision); PR 1 merged; 9 integration tests and 120 smoke assertions passed; main CI 46799791713 success
 
 ### Git Commits
 
@@ -186,21 +191,21 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 
 - 上个 pi 会话出现 `UND_ERR_SOCKET`，主 agent 按父 implement.md §3 轮换；本会话模型 newapi/gpt-6.1-sol、thinking max，已核实 cwd 为独占 tw-deploy-cicd 工作树、分支 feat/tw-deploy-cicd。
 - `git log --oneline main..HEAD` 无提交；保留任务状态与 7 个新增部署文件，未回滚任何改动。已读父/子规划、jsonl 引用 spec 与 cnb2api-panel 只读参考，激活 C6，从步骤 1 继续。
-- 本机无 Docker：本地 npm test 与 shell/工作流静态校验，容器/setpriv/Compose 权限实测交 GitHub Actions；发布后 workflow token 提供 private、标签与架构证明。
+- 本机无 Docker：本地 npm test 与 shell/工作流静态校验，容器/setpriv/Compose 权限实测交 GitHub Actions；发布后 workflow token 提供可见性、标签与架构证明（原 private 目标已由本页用户更正作废）。
 - 自查待修：docker exec id 不是应用进程身份；冒烟应检查实际 PID 1 UID、db.json 属主及镜像白名单。grant-admin 恢复须 stop → run --rm --no-deps → up -d，避免 JSON 数据文件并发写入。
 
 ### C6 第二次断流轮换与 CI 接续
 
 - 上一会话 `UND_ERR_SOCKET` 后由主 agent 重派；当前 session `01a23529-a195-7689-9dd3-e3a0cfcb1bcc`，已核实 `newapi/gpt-6.1-sol`、`max`，cwd 为独占工作树、分支 `feat/tw-deploy-cicd`。Git 顶层解析到临时目录下同一 worktree，未在主工作树写入。
 - `main..HEAD` 已有 `68511cc`（Docker）和 `a79d450`（Compose）；保留 6 项有效在制变更，重读父子规划、jsonl 引用 spec、只读参考文件并以 `PI_SESSION_ID` 激活 C6；现有 PR #4 继续使用。
-- 冒烟账号改为 `ci-smoke@example.test`；Release `view/create` 显式 repo；metadata 禁用自动 latest。发布后 workflow token 只读核对 repo/GHCR 私有、同一 digest 的预期 tags、amd64+arm64 和实际镜像包体白名单，summary 只输出非敏感结论。
+- 冒烟账号改为 `ci-smoke@example.test`；Release `view/create` 显式 repo；metadata 禁用自动 latest。发布后 workflow token 只读核对 repo/GHCR 可见性、同一 digest 的预期 tags、amd64+arm64 和实际镜像包体白名单，summary 只输出非敏感结论；当时私有断言来自旧规划，已更正为 public 与匿名拉取验收。
 - 本地 `npm test` 9/9、smoke 120/120；Git Bash 语法与 workflow YAML 解析通过。无 Docker，不把静态检查当容器实测；本次提交后由 push/PR CI 验证容器与 Compose。
 ### 并行开发启动
 
 四个 Pi 新会话均核实 gpt-6.1-sol/max，已派发 C2/C3/C4/C6；各 1 次派发、0 次重试。四个 worktree 的实体目录位于 Temp，指定 ../tripwise-wt 路径用目录联接保持兼容。后续审查顺序 C6/C2→C3→C4→C5。
 - 已提交并推送 `630eee2` CI；run `46817940678` 暴露 dockerignore 放行整个 scripts 目录，独立修复 `811ed8b` 后 run `46819845506` completed success：test/docker-smoke success，image/release skipped。镜像/setpriv/真实 PID 1 非 root、数据目录与 db 属主、HEALTHCHECK、静态/API 路由、两份 Compose 均通过。
 - `cf00c43` 已提交部署文档、Nginx、独立追加 `.env.example` 和容器 spec，提交前 npm test 9/9 + smoke 120/120、YAML/bash/diff 与文档安全顺序检查通过。推送时连接中断 `Empty reply from server`；只读 ls-remote 确认远端仍为 `811ed8b`，不再重试，按用户硬规则回报 BLOCKED 并等主 agent 新会话重派。
-- 当前本地 HEAD `cf00c43`，未推送；进度保存于子 implement.md 与本 journal（两文件未提交）。PR #4 已存在，最后查询对 main 为 CONFLICTING（main 仅前进父契约与共享 journal），尚未同步 main；新会话先读最新父 design（离线管理员救援契约）、保留两侧日志，再推自己分支并追最终提交 push/PR CI。不改 main、不合其他 feature、不归档 C6；main/tag 私有 GHCR 双架构/标签/包体验证仍由主 agent 合并后完成。
+- 当前本地 HEAD `cf00c43`，未推送；进度保存于子 implement.md 与本 journal（两文件未提交）。PR #4 已存在，最后查询对 main 为 CONFLICTING（main 仅前进父契约与共享 journal），尚未同步 main；新会话先读最新父 design（离线管理员救援契约）、保留两侧日志，再推自己分支并追最终提交 push/PR CI。不改 main、不合其他 feature、不归档 C6；main/tag GHCR 可见性、双架构/标签/包体验证仍由主 agent 合并后完成（原私有目标已作废）。
 - 2026-12-04 C6 接续（用户最新指令统一 Pi 模型 `newapi/deepseek-v4.1-flash` / max）：`git merge --no-ff origin/main` 吸收父 design 离线管理员契约与静态托管 spec；两侧在制日志 stash→pop 后 `journal-1.md` 自动合并成功。审查修复 `0f70b95`：`.env.example` `APP_VERSION` 改为注释（compose `env_file` 空值会覆盖镜像版本）+ 冒烟模板断言、`type=sha` 仅 main 生成、发布体检改断言仓库 public / GHCR 包 private 且镜像内 `APP_VERSION` 非空。npm test 9/9 + smoke 120/120、`bash -n`、YAML 解析通过；随后推送并追最新 push/PR CI。
 
 ## 2026-12-04 — C6 版本断言修复与 PR CI 收尾（tw-pi-4，deepseek-v4.1-flash / max）
@@ -329,3 +334,12 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 密钥断言改为三项：保存后 `#sso-client-secret` 的 `value` 为空且 placeholder 提示“已保存”；`GET /api/admin/settings` 返回 `sso.hasClientSecret === true`；该响应与页面文本都不含测试密钥明文。
 - 复验结果：主脚本 68/68、SSO 脚本 29/29，退出码均为 0，控制台零错误。
 - 未扩大验收范围；PR #7 保持 OPEN，未动 main / GHCR / 仓库设置。
+## 2026-12-04 — GHCR 可见性后续分支 fix/tw-ghcr-visibility（tw-pi-4，deepseek-v4.1-flash / max）
+
+- 背景：C6 已合 main（`38d81b0`）且镜像成功推送，但 main run `47215879871` / `47216660376` 的 `image` 发布体检失败：`Expected GHCR package visibility=private, got: public`（日志实测）。private 断言来自 Claude 的旧规划假设；原「镜像公开 / 改用新私有包名」等待已于 2026-12-04 答复：保留现有 public 包，不创建新私有包。本分支修复已由 PR #6 合入 `05441d7`。
+- 当时分支执行边界：不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合 main、不删除远端。该分支 push/PR CI 只跑 `test` 与 `docker-smoke`（`image`/`release` 按事件 skipped）；后续 main 合并与发布由主 agent 执行。
+- 提交：`2604557`（发布体检接受 public 包，并用空 `DOCKER_CONFIG` 证明匿名拉取，未知可见性值仍失败）、`3a11da6`（默认 compose 的 watchtower 不再强挂 `config.json`，新增 `docker-compose.private.yaml` 可选覆盖，`.env.example` 与冒烟断言同步）、`e20228d`（deploy.md 公开镜像免登录默认路径）、`f049e7a`（container-deployment spec 契约）、`114f59d`（子 prd/implement 当时记录的公开镜像合入等待；现已答复解除）。
+- 每步 `npm test` 9/9 + smoke 120/120、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验（临时脚本在 `E:/MyNewProjects/Temp/tw-ghcr-vis/`，未入仓）通过；本机无 Docker，容器与 Compose 实测交分支 CI。
+- 合入门禁已答复：用户明确保留现有 public 镜像，PR #6 已经审查并以 `05441d7` 合入 main；后续由主 agent 跟踪 main CI 和回收分支工作树。
+- 主检两项修复（同一分支）：`b3872db fix(ci): require public ghcr visibility in publication check`。(1) 发布体检在「公开镜像」方案下严格要求包可见性恰为 `public`，`private`/未知/空值全部失败，CI 不改可见性；空 `DOCKER_CONFIG` 匿名 pull 与 manifest inspect 验证保留，summary 固定输出 public 与匿名拉取结论。(2) `docs/deploy.md` 公开/私有改为各自完整的显式命令（不再用 shell 变量，也不用会因显式 `-f` 失效的 `COMPOSE_FILE`），`docker-compose.private.yaml` 注释与 spec/子 prd/implement 同步。PR #6 当时描述为「最终实现 + Pending explicit GHCR public approval」；该等待现已答复并合入，后续按回收规则处理工作树。
+- 本地 npm test 9/9 + smoke 120/120、`bash -n`、YAML 结构校验通过；PR run `47228703794` 与 push run `47228691690` 的 `test`/`docker-smoke` success，`image`/`release` skipped。当时尚未合 main、未改任何可见性设置；后续合并记录为 `05441d7`。

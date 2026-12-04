@@ -32,7 +32,6 @@ services:
       WATCHTOWER_CLEANUP: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - "${DOCKER_CONFIG_DIR:-~/.docker}/config.json:/config.json:ro"
     labels:
       com.centurylinklabs.watchtower.enable: "false"
       com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"

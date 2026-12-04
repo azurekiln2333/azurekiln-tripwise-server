@@ -55,5 +55,5 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 
 ## 可见性与外部操作
 
-- GitHub 仓库已按用户 2026-12-04 指令改为**公开**；GHCR 镜像包独立保持私有，公开镜像须经用户明确授权。不得新增协作者或 Deploy Key。
+- GitHub 仓库与 GHCR 镜像包均为公开。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
 - 远端删除只限：已合并的 `feat/*`、`fix/*` 分支，以及发布验证用的 rc 标签与对应 Release；其它远端删除、仓库设置修改须先征得用户同意。
