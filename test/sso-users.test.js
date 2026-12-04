@@ -90,8 +90,14 @@ test('同 email 的本地账号不会被 SSO 接管', () => {
   );
   assert.notEqual(user.id, local.id);
   assert.equal(user.source, 'sso');
-  assert.equal(local.ssoSubject, undefined);
-  assert.equal(local.ssoIssuer, undefined);
+  // 本地账号保持无 SSO 绑定：C2 的 createUser 默认写入 null（旧数据可能是 undefined），
+  // 因此断言“没有绑定”而不是某个具体空值。
+  assert.ok(!local.ssoIssuer, 'local user must not be bound to an issuer');
+  assert.ok(!local.ssoSubject, 'local user must not be bound to a subject');
+  assert.notEqual(local.ssoIssuer, ISSUER);
+  assert.notEqual(local.ssoSubject, 'subject-bob');
+  assert.equal(ssoUsers.findUserBySso(ISSUER, 'subject-bob').id, user.id);
+  assert.notEqual(ssoUsers.findUserBySso(ISSUER, 'subject-bob').id, local.id);
   assert.equal(db.findUserByAccount('bob@corp.test').id, local.id);
 
   // 之后仍按 subject 匹配，不因为 email 相同而落到本地账号上。
