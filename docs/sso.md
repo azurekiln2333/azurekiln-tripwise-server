@@ -53,7 +53,7 @@ OIDC_ADMIN_EMAILS=                # 逗号分隔的邮箱，需要 IdP 返回 em
 ```
 
 `SETTINGS_ENCRYPTION_KEY` 与 `DATA_DIR/master.key` 一旦丢失，已保存的 clientSecret 无法解密，
-登录会返回 `discovery_failed` 并在日志提示恢复密钥。请与数据库一起备份。
+登录会返回 `discovery_failed` 并在日志提示恢复密钥（服务本身不崩溃，其它登录方式照常）。请与数据库一起备份。
 
 ## 4. 用户匹配规则
 
@@ -110,3 +110,13 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 - clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
 - 令牌不进入 URL：URL 里只有一次性 `sso_code`。
 - `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
+- 启动播种、登录路由、管理端路由共用同一份 `settings.sso` 视图（`sso-config.sharedSsoConfig()`），
+  不会出现「管理面板显示已启用、登录路由却判定未配置」的分叉。
+
+## 9. 回归验证
+
+以下场景都有端到端用例（`test/oidc.test.js`，本地 mock IdP，零外部依赖）：
+失效/重放的 `state` 与事务 cookie、`nonce`/`aud`/`iss`/过期/签名篡改、缺失授权码、
+一次性码重放与 60 秒过期、未验证邮箱与不在白名单的域名、本地同邮箱账号不被接管、
+停用账号、未启用 SSO、关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
+响应/审计/`db.json` 不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
