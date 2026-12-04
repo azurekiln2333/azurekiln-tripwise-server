@@ -9,7 +9,14 @@
   <link rel="stylesheet" href="assets/admin.css">
 </head>
 <body class="admin-page">
-  <div class="admin-shell">
+  <div class="admin-boot" id="admin-boot" role="status" aria-live="polite">
+    <span class="admin-boot-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="4" style="fill:var(--accent)"/><path d="M8 22.5c2.5-5 7-1.5 9.5-6S21 9 24 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="0.1 4.2"/><circle cx="8" cy="22.5" r="2.4" fill="#fff"/><path d="M24 6.5a3.2 3.2 0 0 1 3.2 3.2c0 2.4-3.2 5.3-3.2 5.3s-3.2-2.9-3.2-5.3A3.2 3.2 0 0 1 24 6.5z" fill="#fff"/></svg>
+    </span>
+    <p>正在连接服务…</p>
+  </div>
+  <div class="admin-auth" id="admin-auth" hidden></div>
+  <div class="admin-shell" id="admin-shell" hidden>
     <aside class="admin-sidebar" id="admin-sidebar" data-open="false">
       <div class="admin-brand-row">
         <a class="admin-brand" href="index.html" aria-label="行程有谱，返回旅行前台">
@@ -21,21 +28,22 @@
       <nav class="admin-nav" id="admin-nav" aria-label="管理导航"></nav>
       <div class="admin-side-foot">
         <label class="field" for="admin-theme"><span class="label">外观</span><select class="select" id="admin-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
-        <p>演示数据仅保存在当前浏览器。</p>
+        <p id="admin-side-note"></p>
       </div>
     </aside>
     <div class="admin-content">
       <header class="admin-topbar">
-        <div class="admin-crumb"><span>管理后台</span><span aria-hidden="true">/</span><strong id="admin-crumb">工作概览</strong></div>
-        <div class="admin-top-actions"><span class="badge">本地演示</span><a class="btn btn-ghost" href="index.html">返回前台<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+        <div class="admin-crumb"><span>管理后台</span><span aria-hidden="true">/</span><strong id="admin-crumb">工作概览</strong><span id="admin-me" data-role="me"></span></div>
+        <div class="admin-top-actions"><span class="badge" id="admin-mode-badge" hidden>本地演示</span><button type="button" class="btn btn-quiet" id="admin-sign-out" data-action="sign-out" hidden>退出登录</button><a class="btn btn-ghost" href="index.html">返回前台<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
       </header>
-      <main class="admin-main" id="admin-main" tabindex="-1"><p role="status">正在读取本地演示数据…</p></main>
+      <main class="admin-main" id="admin-main" tabindex="-1"><p role="status">正在连接服务…</p></main>
     </div>
   </div>
   <dialog class="dlg admin-dialog" id="admin-dialog" aria-labelledby="admin-dialog-title"></dialog>
   <div class="toast" id="admin-toast" role="status" aria-live="polite"></div>
-  <noscript>管理面板需要启用 JavaScript 才能读取和编辑本地演示数据。</noscript>
+  <noscript>管理面板需要启用 JavaScript 才能登录和管理数据。</noscript>
   <script src="assets/api.js"></script>
+  <script src="assets/admin-api.js"></script>
   <script src="assets/admin.js"></script>
 </body>
 </html>

@@ -22,5 +22,8 @@
   "parent": "12-02-tripwise-web-platform",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "worktree_path": "E:/MyNewProjects/Temp/azurekiln-tripwise-server-admin-panel-20261204",
+    "start_commit": "3aba060"
+  }
 }
