@@ -18,15 +18,21 @@
 
 ## Acceptance Criteria
 
-- [ ] 旧格式 db.json（无新字段）启动后自动迁移；连续启动两次 `destinations` 数量不变。
-- [ ] 非管理员访问任一 `/api/admin/*` → 403 `forbidden`；未登录 → 401。
-- [ ] 管理员可：列出/搜索/新增/编辑/停用/重置密码/设角色/删除用户；列出/查看/编辑/转移/删除行程；增删改目的地并切换发布；读设置；改登录方式；读审计。
-- [ ] 任何响应中都不出现 `passwordHash`、`huaweiUnionId`、`huaweiOpenId`、`clientSecretEnc`。
-- [ ] 不能停用/降级/删除自己；不能移除最后一个可用管理员（409）。
-- [ ] 关闭 `password` 后 `POST /api/auth/login` → 403 `login_method_disabled`；关闭 `register` → 注册 403；关闭 `huawei` → 华为登录 403；`/api/auth/config` 的 `methods` 同步变化。
-- [ ] 在没有“SSO 有效开启 + 带 `ssoSubject` 的管理员”时关闭 `password` → 409 `lockout_risk`；`password` 与 `sso` 不能同时为关。
-- [ ] `FORCE_PASSWORD_LOGIN=1` 时即使设置关闭，`password` 仍有效。
-- [ ] 停用用户：现有 access token 立即 401；refresh 403 `account_disabled`。
-- [ ] 草稿目的地不出现在 `/api/destinations`，也不能被收藏（404 现有文案）。
-- [ ] `npm test` 全绿；`gh run list --branch feat/tw-backend-platform --limit 1` success。
-- [ ] 所有提交为 Conventional Commits、无署名。
+- [x] 旧格式 db.json（无新字段）启动后自动迁移；连续启动两次 `destinations` 数量不变。
+- [x] 非管理员访问任一 `/api/admin/*` → 403 `forbidden`；未登录 → 401。
+- [x] 管理员可：列出/搜索/新增/编辑/停用/重置密码/设角色/删除用户；列出/查看/编辑/转移/删除行程；增删改目的地并切换发布；读设置；改登录方式；读审计。
+- [x] 任何响应中都不出现 `passwordHash`、`huaweiUnionId`、`huaweiOpenId`、`clientSecretEnc`。
+- [x] 不能停用/降级/删除自己；不能移除最后一个可用管理员（409）。
+- [x] 关闭 `password` 后 `POST /api/auth/login` → 403 `login_method_disabled`；关闭 `register` → 注册 403；关闭 `huawei` → 华为登录 403；`/api/auth/config` 的 `methods` 同步变化。
+- [x] 在没有“SSO 有效开启 + 带 `ssoSubject` 的管理员”时关闭 `password` → 409 `lockout_risk`；`password` 与 `sso` 不能同时为关。
+- [x] `FORCE_PASSWORD_LOGIN=1` 时即使设置关闭，`password` 仍有效。
+- [x] 停用用户：现有 access token 立即 401；refresh 403 `account_disabled`。
+- [x] 草稿目的地不出现在 `/api/destinations`，也不能被收藏（404 现有文案）。
+- [x] `npm test` 全绿；`gh run list --branch feat/tw-backend-platform --limit 1` success。
+- [x] 所有提交为 Conventional Commits、无署名。
+
+### 2026-12-04 主 agent 验收证据
+
+- 最终分支 `9c7cd92`，push `47276082274` / PR `47276088666` success；独立审查检查 26 个分支提交，Conventional 格式、72 字符限制与无署名通过。
+- 合入 `main@69dc169` 后重新执行 `npm test`：46/46 单元/HTTP 集成、120/120 smoke。迁移见 `test/migration.test.js`，权限/管理/安全形状见 `test/admin.test.js`，登录方式与应急见 `test/login-methods.test.js`，会话失效见 `test/auth-platform.test.js` 和 `test/auth-gateway-sessions.test.js`，目录/收藏见 `test/catalog.test.js`。
+- PR #2 已为 MERGED。main CI `47307162808` 的 test/docker-smoke success，image 因既有 GHCR 包 public 与 private 断言冲突而 failure；发布门未通过，分支/worktree 保留待后续全绿再回收，任务尚未归档。

@@ -108,6 +108,7 @@ async function api(base, method, p, body, token) {
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
     await page.waitForSelector(`text=${member.nickname}`, { timeout: 10000 });
     record('users', '新增用户出现在列表', await page.isVisible(`text=${member.nickname}`));
+    const serverAccount = member.account;
 
     // 搜索
     await page.fill('#admin-search', '成员');
@@ -116,29 +117,73 @@ async function api(base, method, p, body, token) {
     await page.click('[data-action="clear-filters"]');
     await page.waitForSelector('#admin-records tbody tr');
 
-    // 编辑：改名 + 重置密码 + 停用
-    await page.click(`#admin-records tbody tr:has-text("${member.nickname}") [data-action="edit"]`);
+    // 编辑：已有账号改名、改账号（不是创建时填 account）
+    const editTrigger = `#admin-records tbody tr:has-text("${member.nickname}") [data-action="edit"]`;
+    await page.click(editTrigger);
     await page.waitForSelector('#edit-nickname');
     record('users', '编辑器打开时焦点落在首个输入框', await page.evaluate(() => document.activeElement && document.activeElement.id === 'edit-nickname'),
       `activeElement=${await page.evaluate(() => (document.activeElement || {}).id)}`);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
-    record('users', 'Esc 可关闭弹窗且不保存', true);
+    const focusBack = await page.evaluate(() => {
+      const el = document.activeElement;
+      return el ? { action: el.dataset && el.dataset.action, text: (el.textContent || '').trim() } : null;
+    });
+    record('users', 'Esc 关闭后焦点回到触发按钮', Boolean(focusBack) && focusBack.action === 'edit',
+      `activeElement=${JSON.stringify(focusBack)}`);
 
-    await page.click(`#admin-records tbody tr:has-text("${member.nickname}") [data-action="edit"]`);
+    await page.click(editTrigger);
     await page.waitForSelector('#edit-nickname');
     await page.fill('#edit-nickname', '成员乙');
-    // 重置密码 + 停用：两者必须真实落库。
+    const renamedAccount = `c5-renamed-${Date.now()}@example.test`;
+    await page.fill('#edit-account', renamedAccount);
     await page.fill('#edit-password', 'Testing-654321');
-    await page.check('#edit-disabled');
     await page.click('[data-action="save-user"]');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
     await page.waitForSelector('text=成员乙', { timeout: 10000 });
-    record('users', '编辑昵称并停用', await page.isVisible('text=成员乙'));
+    record('users', '已有账号可改名改账号', await page.isVisible('text=成员乙') && await page.isVisible(`text=${renamedAccount}`),
+      `${member.account} → ${renamedAccount}`);
+    member.account = renamedAccount;
+    const renamedLogin = await api(web.base, 'POST', '/api/auth/login', { account: renamedAccount, password: 'Testing-654321' });
+    const oldAccountLogin = await api(web.base, 'POST', '/api/auth/login', { account: serverAccount, password: 'Testing-654321' });
+    record('users', '改账号后新账号可登录、旧账号失效', renamedLogin.status === 200 && oldAccountLogin.status === 401,
+      `new=${renamedLogin.status} old=${oldAccountLogin.status}`);
+
+    // 创建即停用：新建时直接勾选停用，登录应 403。
+    const bornDisabled = { account: `c5-born-disabled-${Date.now()}@example.test`, nickname: '生来停用' };
+    await page.click('[data-nav="users"]');
+    await page.waitForSelector('#admin-records table, #admin-records .admin-empty', { timeout: 10000 });
+    await page.click('[data-action="new"][data-kind="users"]');
+    await page.waitForSelector('#edit-nickname');
+    await page.fill('#edit-nickname', bornDisabled.nickname);
+    await page.fill('#edit-account', bornDisabled.account);
+    await page.fill('#edit-password', OWNER_PASSWORD);
+    await page.check('#edit-disabled');
+    await page.click('[data-action="save-user"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForTimeout(600);
+    const bornDisabledRow = await api(web.base, 'GET', '/api/admin/users?q=' + encodeURIComponent(bornDisabled.account), undefined, adminToken);
+    const bornRow = (bornDisabledRow.data.items || [])[0];
+    record('users', '创建时勾选停用即落库 disabled=true', Boolean(bornRow) && bornRow.disabled === true,
+      bornRow ? `disabled=${bornRow.disabled}` : 'not found');
+    const bornLogin = await api(web.base, 'POST', '/api/auth/login', { account: bornDisabled.account, password: OWNER_PASSWORD });
+    record('users', '创建即停用的账号无法登录', bornLogin.status === 403, `status=${bornLogin.status}`);
+    await page.click(`#admin-records tbody tr:has-text("${bornDisabled.nickname}") [data-action="remove"]`);
+    await page.waitForSelector('#admin-dialog[open]');
+    await page.click('[data-action="confirm-remove"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForTimeout(600);
+
+    // 停用 → 重新启用：两条路径都需真实生效。
+    await page.click(`#admin-records tbody tr:has-text("成员乙") [data-action="edit"]`);
+    await page.waitForSelector('#edit-nickname');
+    await page.check('#edit-disabled');
+    await page.click('[data-action="save-user"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.waitForTimeout(600);
     const disabledLogin = await api(web.base, 'POST', '/api/auth/login', { account: member.account, password: 'Testing-654321' });
     record('users', '停用账号登录返回 403', disabledLogin.status === 403, `status=${disabledLogin.status}`);
 
-    // 重新启用 + 在同一个弹窗里再改一次密码
     await page.click(`#admin-records tbody tr:has-text("成员乙") [data-action="edit"]`);
     await page.waitForSelector('#edit-nickname');
     await page.fill('#edit-password', 'Testing-777888');
@@ -158,7 +203,6 @@ async function api(base, method, p, body, token) {
     await page.waitForSelector('#admin-dialog[open]');
     const userDetail = await page.textContent('#admin-dialog');
     record('users', '用户详情显示来源/角色/状态', /来源/.test(userDetail) && /角色/.test(userDetail) && /状态/.test(userDetail), userDetail.replace(/\s+/g, ' ').slice(0, 90));
-    record('users', '用户详情列出关联行程区域', /关联行程|行程/.test(userDetail), '含行程区块标题');
     await page.click('[data-action="close-dialog"]');
     await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
     await shot('users-1280-light');
@@ -228,12 +272,37 @@ async function api(base, method, p, body, token) {
     await page.waitForSelector(`text=${tripTitle}`, { timeout: 10000 });
     record('trips', '为指定归属新建行程', await page.isVisible(`text=${tripTitle}`));
 
+    // 用原拥有者令牌写入真实每日活动，让后续详情断言有内容可查（管理 API 只建行程骨架）。
+    const ownerSeedLogin = await api(web.base, 'POST', '/api/auth/login', { account: ownerAccount, password: OWNER_PASSWORD });
+    const ownerSeedToken = ownerSeedLogin.data && ownerSeedLogin.data.access_token;
+    const ownerTripsSeed = await api(web.base, 'GET', '/api/trips', undefined, ownerSeedToken);
+    const seededTrip = ((ownerTripsSeed.data && ownerTripsSeed.data.trips) || []).find((t) => t.title === tripTitle);
+    record('trips', '原拥有者令牌可读到刚建的行程', Boolean(seededTrip), seededTrip ? `id=${seededTrip.id}` : 'not found');
+    const activitySpecs = [
+      { dayIndex: 0, title: '清水寺参拜', time: '09:30', note: '提前买票，避开人流' },
+      { dayIndex: 1, title: '岗山竹林小火车', time: '14:00' },
+    ];
+    const createdActivities = [];
+    for (const spec of activitySpecs) {
+      const made = await api(web.base, 'POST', `/api/trips/${seededTrip.id}/activities`, spec, ownerSeedToken);
+      createdActivities.push({ spec, status: made.status });
+    }
+    record('trips', '原拥有者写入两条真实每日活动', createdActivities.every((a) => a.status === 201),
+      createdActivities.map((a) => `${a.spec.title}:${a.status}`).join(', '));
+
     await page.click(`#admin-records tbody tr:has-text("${tripTitle}") [data-action="details"]`);
     await page.waitForSelector('#admin-dialog[open]');
     const tripDetail = await page.textContent('#admin-dialog');
     record('trips', '行程详情显示归属用户', /归属用户/.test(tripDetail) && tripDetail.includes(ownerAccount), `归属=${ownerAccount}`);
     record('trips', '行程详情显示每日安排与备注',
       /每日安排|行程安排/.test(tripDetail) && tripDetail.includes('指定的归属用户应能在前台读到这段行程。'), '含备注原文与每日安排分组');
+    record('trips', '行程详情列出真实的每日活动标题与时间',
+      tripDetail.includes('清水寺参拜') && tripDetail.includes('岗山竹林小火车') && tripDetail.includes('09:30') && tripDetail.includes('14:00'),
+      '两条活动标题与时间均在详情内');
+    record('trips', '行程详情显示活动按天分组与活动备注',
+      /第 1 天/.test(tripDetail) && /第 2 天/.test(tripDetail) && tripDetail.includes('提前买票，避开人流'),
+      '第 1 天 / 第 2 天 分组 + 活动备注原文');
+    record('trips', '行程详情不再显示空安排占位', !/尚未添加安排/.test(tripDetail));
     record('trips', '行程详情显示预算与日期区间', /1[,，]?200/.test(tripDetail) && tripDetail.includes(start) && tripDetail.includes(end), `${start}~${end} 预算 ¥1,200`);
     await shot('trip-details-1280-light');
     await page.click('[data-action="close-dialog"]');
@@ -270,6 +339,38 @@ async function api(base, method, p, body, token) {
       record('trips', '转移后原拥有者读不到该行程', !ownerHas, `${ownerAccount} 行程数=${titlesOf(ownerTrips).length}`);
       record('trips', '转移后原拥有者列表 200 但不含该行程', ownerTrips.status === 200 && !ownerHas, `status=${ownerTrips.status}`);
     }
+
+    // 用户详情关联行程：用真正持有该行程的目标用户查，断言真实标题/目的地/日期。
+    await page.click('[data-nav="users"]');
+    await page.waitForSelector('#admin-records table, #admin-records .admin-empty', { timeout: 10000 });
+    await page.fill('#admin-search', targetAccount);
+    await page.waitForFunction(() => document.querySelectorAll('#admin-records tbody tr').length === 1, null, { timeout: 10000 });
+    await page.click('#admin-records tbody tr [data-action="details"]');
+    await page.waitForSelector('#admin-dialog[open]');
+    const targetDetail = await page.textContent('#admin-dialog');
+    record('users', '目标用户详情关联行程显示真实标题', /关联行程/.test(targetDetail) && targetDetail.includes(tripTitle),
+      '标题=' + tripTitle);
+    record('users', '目标用户详情关联行程显示目的地与起止日期',
+      targetDetail.includes('京都') && targetDetail.includes(start) && targetDetail.includes(end),
+      '京都 · ' + start + ' 至 ' + end);
+    record('users', '目标用户详情不再显示空行程占位', !/该用户还没有行程/.test(targetDetail));
+    await shot('user-trip-link-1280-light');
+    await page.click('[data-action="close-dialog"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.click('[data-action="clear-filters"]');
+    await page.waitForTimeout(600);
+
+    // 反向：原拥有者已无行程，详情应显示空行程占位。
+    await page.fill('#admin-search', ownerAccount);
+    await page.waitForFunction(() => document.querySelectorAll('#admin-records tbody tr').length === 1, null, { timeout: 10000 });
+    await page.click('#admin-records tbody tr [data-action="details"]');
+    await page.waitForSelector('#admin-dialog[open]');
+    const ownerDetailText = await page.textContent('#admin-dialog');
+    record('users', '原拥有者用户详情显示空行程占位', /该用户还没有行程/.test(ownerDetailText) && !ownerDetailText.includes(tripTitle));
+    await page.click('[data-action="close-dialog"]');
+    await page.waitForFunction(() => !document.getElementById('admin-dialog').open, null, { timeout: 10000 });
+    await page.click('[data-action="clear-filters"]');
+    await page.waitForTimeout(600);
 
     // ---------- 目的地：默认草稿 → 发布 ----------
     await page.click('[data-nav="destinations"]');
@@ -339,13 +440,26 @@ async function api(base, method, p, body, token) {
     record('settings', '只保留 SSO 清单四步', (await page.$$('.admin-steps li')).length === 4);
     record('settings', '应急恢复说明', (await page.textContent('#admin-main')).includes('FORCE_PASSWORD_LOGIN'));
     record('settings', 'AI 服务状态来自设置', (await page.textContent('#admin-main')).includes('AI 服务状态'));
-    // AI 刷新：点击后重新拉取设置，页面保持可用（未配置模型时显示不可用而非报错）。
-    const aiBefore = await page.textContent('#admin-main');
+    // AI 刷新：必须真实重拉设置接口，而不是只重绘。
+    const settingsHits = [];
+    page.on('response', (res) => {
+      if (/\/api\/admin\/settings$/.test(new URL(res.url()).pathname)) settingsHits.push({ status: res.status(), at: Date.now() });
+    });
+    const beforeReload = settingsHits.length;
     await page.click('[data-action="reload-settings"]');
-    await page.waitForTimeout(1200);
-    const aiAfter = await page.textContent('#admin-main');
-    record('settings', 'AI 刷新按钮重新拉取设置', /未配置|不可用|可用/.test(aiAfter) && aiAfter.length > 0,
-      '刷新后仍为状态面板，长度 ' + aiBefore.length + '→' + aiAfter.length);
+    await page.waitForFunction((n) => true, null, { timeout: 1000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const newHits = settingsHits.slice(beforeReload);
+    const ocrStatus = await page.evaluate(async () => {
+      const s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('tw.session.'))) || '{}');
+      const res = await fetch('/api/admin/settings', { headers: { Authorization: 'Bearer ' + s.access_token } });
+      return { status: res.status, body: await res.json() };
+    });
+    record('settings', 'AI 刷新真实重拉 /api/admin/settings', newHits.length >= 1 && newHits.every((h) => h.status === 200),
+      `新请求 ${newHits.length} 次，状态 ${newHits.map((h) => h.status).join(',') || '无'}`);
+    record('settings', '刷新后的 AI 状态与服务端返回一致',
+      ocrStatus.status === 200 && Boolean(ocrStatus.body.ai) && (await page.textContent('#admin-main')).includes(ocrStatus.body.ai.configured ? '可用' : '不可用'),
+      `服务端 ai.configured=${ocrStatus.body.ai && ocrStatus.body.ai.configured} model=${ocrStatus.body.ai && ocrStatus.body.ai.model}`);
     await shot('settings-1280-light');
 
     // 关闭账号密码（无 SSO 管理员）应先被面板叔住，服务端 409 作为兼底
@@ -419,7 +533,13 @@ async function api(base, method, p, body, token) {
 
     const summary = { at: new Date().toISOString(), base: web.base, total: results.length, passed: results.filter((r) => r.ok).length, results };
     fs.writeFileSync(path.join(OUT, 'c5-acceptance-result.json'), JSON.stringify(summary, null, 2));
-    console.log(`\n${summary.passed}/${summary.total} 通过`);
+    const failed = summary.total - summary.passed;
+    console.log(`\n${summary.passed}/${summary.total} 通过${failed ? `，${failed} 项失败` : ''}`);
+    // 任一用例失败必须让命令返回非零，否则 CI/脚本链无法拦住回归。
+    if (failed > 0) {
+      process.exitCode = 1;
+      console.error('FAILED: ' + summary.results.filter((r) => !r.ok).map((r) => `[${r.view}] ${r.label}`).join(' | '));
+    }
     await ctx.close();
   } finally {
     await browser.close();

@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-04T10:03:51.264Z",
-  "base": "http://127.0.0.1:36041",
-  "total": 56,
-  "passed": 56,
+  "at": "2026-12-04T10:46:41.042Z",
+  "base": "http://127.0.0.1:60065",
+  "total": 68,
+  "passed": 68,
   "results": [
     {
       "view": "setup",
@@ -72,15 +72,33 @@
     },
     {
       "view": "users",
-      "label": "Esc 可关闭弹窗且不保存",
+      "label": "Esc 关闭后焦点回到触发按钮",
       "ok": true,
-      "detail": ""
+      "detail": "activeElement={\"action\":\"edit\",\"text\":\"编辑\"}"
     },
     {
       "view": "users",
-      "label": "编辑昵称并停用",
+      "label": "已有账号可改名改账号",
       "ok": true,
-      "detail": ""
+      "detail": "c5-member-1796381177135@example.test → c5-renamed-1796381178122@example.test"
+    },
+    {
+      "view": "users",
+      "label": "改账号后新账号可登录、旧账号失效",
+      "ok": true,
+      "detail": "new=200 old=401"
+    },
+    {
+      "view": "users",
+      "label": "创建时勾选停用即落库 disabled=true",
+      "ok": true,
+      "detail": "disabled=true"
+    },
+    {
+      "view": "users",
+      "label": "创建即停用的账号无法登录",
+      "ok": true,
+      "detail": "status=403"
     },
     {
       "view": "users",
@@ -104,13 +122,7 @@
       "view": "users",
       "label": "用户详情显示来源/角色/状态",
       "ok": true,
-      "detail": "用户详情昵称成员乙账号c5-member-1796378613361@example.test来源账号密码角色管理员状态正常最近登录2026/12/4 18:03:35创建时间20"
-    },
-    {
-      "view": "users",
-      "label": "用户详情列出关联行程区域",
-      "ok": true,
-      "detail": "含行程区块标题"
+      "detail": "用户详情昵称成员乙账号c5-renamed-1796381178122@example.test来源账号密码角色管理员状态正常最近登录2026/12/4 18:46:22创建时间2"
     },
     {
       "view": "users",
@@ -122,7 +134,7 @@
       "view": "users",
       "label": "新建两个账号用于归属验证",
       "ok": true,
-      "detail": "c5-owner-1796378613361@example.test + 目标用户"
+      "detail": "c5-owner-1796381177135@example.test + 目标用户"
     },
     {
       "view": "users",
@@ -138,15 +150,45 @@
     },
     {
       "view": "trips",
+      "label": "原拥有者令牌可读到刚建的行程",
+      "ok": true,
+      "detail": "id=59b1732e-4dab-4c2c-b147-43a0e7a24512"
+    },
+    {
+      "view": "trips",
+      "label": "原拥有者写入两条真实每日活动",
+      "ok": true,
+      "detail": "清水寺参拜:201, 岗山竹林小火车:201"
+    },
+    {
+      "view": "trips",
       "label": "行程详情显示归属用户",
       "ok": true,
-      "detail": "归属=c5-owner-1796378613361@example.test"
+      "detail": "归属=c5-owner-1796381177135@example.test"
     },
     {
       "view": "trips",
       "label": "行程详情显示每日安排与备注",
       "ok": true,
       "detail": "含备注原文与每日安排分组"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情列出真实的每日活动标题与时间",
+      "ok": true,
+      "detail": "两条活动标题与时间均在详情内"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示活动按天分组与活动备注",
+      "ok": true,
+      "detail": "第 1 天 / 第 2 天 分组 + 活动备注原文"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情不再显示空安排占位",
+      "ok": true,
+      "detail": ""
     },
     {
       "view": "trips",
@@ -158,7 +200,7 @@
       "view": "trips",
       "label": "编辑器归属选项包含新建目标用户",
       "ok": true,
-      "detail": "c5-target-1796378613361@example.test"
+      "detail": "c5-target-1796381177135@example.test"
     },
     {
       "view": "trips",
@@ -170,19 +212,43 @@
       "view": "trips",
       "label": "转移后目标用户在前台能读到该行程",
       "ok": true,
-      "detail": "c5-target-1796378613361@example.test 行程数=1"
+      "detail": "c5-target-1796381177135@example.test 行程数=1"
     },
     {
       "view": "trips",
       "label": "转移后原拥有者读不到该行程",
       "ok": true,
-      "detail": "c5-owner-1796378613361@example.test 行程数=0"
+      "detail": "c5-owner-1796381177135@example.test 行程数=0"
     },
     {
       "view": "trips",
       "label": "转移后原拥有者列表 200 但不含该行程",
       "ok": true,
       "detail": "status=200"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情关联行程显示真实标题",
+      "ok": true,
+      "detail": "标题=C5 验收行程 1796381185538"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情关联行程显示目的地与起止日期",
+      "ok": true,
+      "detail": "京都 · 2026-12-11 至 2026-12-13"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情不再显示空行程占位",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "原拥有者用户详情显示空行程占位",
+      "ok": true,
+      "detail": ""
     },
     {
       "view": "destinations",
@@ -224,7 +290,7 @@
       "view": "destinations",
       "label": "目的地详情展示已发布状态",
       "ok": true,
-      "detail": "目的地详情目的地验收目的地19763所属地区日本 · 京都介绍管理面板真实接口创建的草稿目的地。最佳季节未填写建议天数2 天标签验收、草稿、"
+      "detail": "目的地详情目的地验收目的地89325所属地区日本 · 京都介绍管理面板真实接口创建的草稿目的地。最佳季节未填写建议天数2 天标签验收、草稿、"
     },
     {
       "view": "destinations",
@@ -270,9 +336,15 @@
     },
     {
       "view": "settings",
-      "label": "AI 刷新按钮重新拉取设置",
+      "label": "AI 刷新真实重拉 /api/admin/settings",
       "ok": true,
-      "detail": "刷新后仍为状态面板，长度 733→733"
+      "detail": "新请求 1 次，状态 200"
+    },
+    {
+      "view": "settings",
+      "label": "刷新后的 AI 状态与服务端返回一致",
+      "ok": true,
+      "detail": "服务端 ai.configured=false model=null"
     },
     {
       "view": "settings",

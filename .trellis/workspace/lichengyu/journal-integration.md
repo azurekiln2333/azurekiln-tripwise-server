@@ -38,3 +38,19 @@
 - C3获主agent调度授权直接merge C2分支，`e6e8aa9`、null断言`1e809b6`、真实adapter`c3f1d33`；完整OIDC路由和mock测试在制。C5将按同样方式使用已验证C2/C4开始独立开发，以免外部GHCR决策阻塞所有实现；正式main合并顺序不变。
 - GHCR公开草稿PR6 `ea7df0f` 的push47229265340/PR47229273945成功，独立review重新派发。原reviewers遭429，未把失败当通过。用户明确选项仍待回复，main发布失败仍为既有public/private断言。
 - C2最终限定复查再次复现：delete→同account重建→新密码登录后，旧未登记legacy access恢复200并能读新行程；旧已登记access仍401。已完整派Pi1修复，无新增功能。Pi1/Pi2于04:59 UTC新会话DeepSeek/max轮换，分别`01a23f6c-67b1-73b7-aa65-273852688c51`、`01a23f6c-67c2-76bc-a53b-47bd48be1b61`。Pi2已先提交至`4b11785`，新会话须按git实际状态接续。
+
+## 2026-12-04 06:00 UTC — C2 审查完成与 C5 接续
+
+- 主面板核实 Astra ultra；C2 最终 `9c7cd92`，独立 reviewer 验证 `3e44efe` 删除/重建身份边界通过，主 agent 重跑 46/46 + smoke 120/120，push `47276082274` / PR `47276088666` success。旧 lastLoginAt 失败来自已替换的固定等待，当前状态轮询未复现，无证据不扩范围。
+- C3 `063214b` 两 CI `47275680323` / `47275687261` success；修复 SSO 关闭时在途颁发及坏 cookie，撤回 singleton 范围外重构，限定独立复查中。同步最终 C2 已派 Pi2，feature 合入不改变 main 的全绿门。
+- C5 已创建 PR #7，`3aba060` 合入 C2/C4，管理 API 适配器与测试在制；保留原面板全部入口、默认值、交互与功能。C4 `f7cdbfc` 最终远端/CI 已确认，Pi3 旧远端阻塞报告已由新证据替代。
+- PR #6 `73c45f6` push `47273857741` / PR `47273863889` success，公开方案已完成供用户选择；没有更改 GHCR 可见性。main `31ca6f4` 发布仍因 public/private 断言失败，普通 continue 不代替明确选项。
+- 四 Pi 按旧会话新连接错误轮换到 05:59:59 UTC 新会话，全部 DeepSeek/max；快照与完整派发保存在 Temp 调度目录。Pi1/Pi3 完成后待合并，Pi2/Pi4 继续依赖同步与管理 UI。原生 reviewer 429 后未记通过，必要限定复查退避重派。
+
+## 2026-12-04 09:35 UTC — C2 合并与 C5 联调接续
+
+- 恢复核对主面板 Astra ultra、四 Pi DeepSeek/max、主树干净。只读审查确认 C2/C3/C4/C5 26/61/27/68 个分支提交均为 Conventional、<=72字符、无署名。
+- C2 `9c7cd92` 已合入并推送 `main@69dc169`，46/46 + smoke120/120；PR #2 MERGED。`gh run watch 47307162808 --exit-status` failure，test/docker-smoke success，image 返回 `Expected GHCR package visibility=private, got: public`。C6 发布门未恢复时合入 C2 不符合逐次全绿顺序，保留事实、不改写 main；C3/C4/C5 及分支回收继续受发布门约束。
+- 官方包可见性文档证实 public 不能转回 private。交接摘要建议 gh auth refresh 后恢复私有不可行，不执行无效授权流程。已向用户提出新私有包名 `azurekiln-tripwise-server-private` 或明确授权现有公开镜像的选择；普通 continue 未选方案，PR #6继续draft。
+- C3 最终代码 `0a28fbb`、114/114 + smoke120、push47282430709/PR47282438735 success；Pi2只补子任务验收记录。
+- C5 `cc65e1e`、97/97+smoke120、push47296365516/PR47296373642 success；其32/32浏览器证据未验证真实SSO，转移仅断言匿名401。Pi4合入C3后补SSO设置/测试/登录/SSO-only和新旧拥有者访问断言、原需求功能操作证据；只解决config的splitList与parseWebApiOrigins并存冲突，不增加范围。

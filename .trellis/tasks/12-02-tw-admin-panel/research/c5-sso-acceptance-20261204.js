@@ -51,7 +51,10 @@ async function api(base, method, p, body, token) {
     const page = await context.newPage();
     page.on('console', (msg) => {
       const text = msg.text();
-      if (msg.type() === 'error' && !/favicon|status of 404/i.test(text)) consoleErrors.push(text);
+      // 负向用例会主动触发 409，这类网络日志不算前端错误。
+      if (msg.type() !== 'error') return;
+      if (/favicon|status of 404|status of 409/i.test(text)) return;
+      consoleErrors.push(text);
     });
     page.on('pageerror', (err) => consoleErrors.push(String(err && err.message)));
 
@@ -95,7 +98,16 @@ async function api(base, method, p, body, token) {
     const saved = await api(web.base, 'GET', '/api/admin/settings', undefined, await tokenFromPage(page));
     record('sso', '保存 SSO 设置成功', saved.status === 200 && Boolean(saved.data.sso && saved.data.sso.configured),
       saved.status === 200 ? `configured=${saved.data.sso && saved.data.sso.configured} provider=${saved.data.sso && saved.data.sso.providerName}` : `status=${saved.status}`);
-    record('sso', '密钥不回显到页面', !(await page.textContent('#admin-main')).includes(CLIENT_SECRET));
+    record('sso', '设置响应标记已保存密钥且不回传密钥',
+      saved.data.sso.hasClientSecret === true && !JSON.stringify(saved.data).includes(CLIENT_SECRET),
+      `hasClientSecret=${saved.data.sso && saved.data.sso.hasClientSecret} 响应含密钥=${JSON.stringify(saved.data).includes(CLIENT_SECRET)}`);
+    await page.waitForTimeout(800);
+    const secretInput = await page.inputValue('#sso-client-secret');
+    const placeholder = await page.getAttribute('#sso-client-secret', 'placeholder');
+    record('sso', '保存后密钥输入框为空且提示已保存',
+      secretInput === '' && /已保存/.test(placeholder || ''),
+      `input.value=${JSON.stringify(secretInput)} placeholder=${placeholder}`);
+    record('sso', '页面文本不含测试密钥', !(await page.textContent('#admin-main')).includes(CLIENT_SECRET));
 
     // ---------- 测试连接 ----------
     await page.click('[data-action="test-sso"]');
@@ -137,35 +149,76 @@ async function api(base, method, p, body, token) {
       `method=${authorize.code_challenge_method} nonce=${Boolean(authorize.nonce)} state=${Boolean(authorize.state)}`);
     await shot('sso-admin-1280-light');
 
-    // ---------- 仅 SSO 登录：关闭账号密码 ----------
+    // ---------- 仅 SSO 登录：password / register / huawei 三项全关 ----------
     await page.click('[data-nav="settings"]');
     await page.waitForSelector('#login-password', { timeout: 20000 });
     await page.uncheck('#login-password');
+    if (await page.isChecked('#login-register')) await page.uncheck('#login-register');
+    if (await page.isChecked('#login-huawei')) await page.uncheck('#login-huawei');
     await page.click('[data-action="save-login-methods"]');
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(2000);
     const afterOff = await api(web.base, 'GET', '/api/auth/config');
-    record('sso', '已有 SSO 管理员后可关闭账号密码登录',
-      afterOff.data.methods.password === false && afterOff.data.methods.sso === true,
+    const persisted = await api(web.base, 'GET', '/api/admin/settings', undefined, await tokenFromPage(page));
+    const persistedMethods = (persisted.data && persisted.data.loginMethods) || {};
+    const effectiveMethods = (persisted.data && persisted.data.effectiveMethods) || {};
+    record('sso', '持久设置三项均为 false',
+      persistedMethods.password === false && persistedMethods.register === false && persistedMethods.huawei === false,
+      JSON.stringify(persistedMethods));
+    record('sso', 'effective methods 只剩 sso',
+      effectiveMethods.sso === true && effectiveMethods.password === false && effectiveMethods.register === false && effectiveMethods.huawei === false,
+      JSON.stringify(effectiveMethods));
+    record('sso', '登录配置只暴露 sso',
+      afterOff.data.methods.sso === true && afterOff.data.methods.password === false
+      && afterOff.data.methods.register === false && afterOff.data.methods.huawei === false,
       JSON.stringify(afterOff.data.methods || {}));
     const passwordLogin = await api(web.base, 'POST', '/api/auth/login', { account: admin.account, password: admin.password });
-    record('sso', '关闭后账号密码登录被拒绝', passwordLogin.status === 403 || passwordLogin.status === 400, `status=${passwordLogin.status}`);
+    record('sso', '关闭后密码登录返回 403 login_method_disabled',
+      passwordLogin.status === 403 && passwordLogin.data && passwordLogin.data.error === 'login_method_disabled',
+      `status=${passwordLogin.status} error=${passwordLogin.data && passwordLogin.data.error}`);
     const settingsText = await page.textContent('#admin-main');
     await page.waitForTimeout(800);
     const doneSteps = (await page.$$('.admin-steps li.is-done')).length;
-    record('sso', '设置页四步清单随状态推进', doneSteps >= 3, `done=${doneSteps}/4（第 4 步需重新加载后重新计算）`);
+    record('sso', '三项全关后四步清单全部完成', doneSteps === 4, `done=${doneSteps}/4`);
     record('sso', '设置页提示仅保留 SSO 登录', /只保留 SSO 登录/.test(settingsText));
     await shot('sso-only-1280-light');
 
-    // ---------- 登录页只显示 SSO ----------
+    // ---------- 锁死防护：密码已关时再关 SSO → 409 lockout_risk（不可接受 400/200） ----------
+    const lockout = await page.evaluate(async () => {
+      const s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('tw.session.'))) || '{}');
+      const res = await fetch('/api/admin/settings/sso', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.access_token },
+        body: JSON.stringify({ enabled: false }),
+      });
+      return { status: res.status, body: await res.json() };
+    });
+    record('sso', '密码已关时关闭 SSO 返回 409 lockout_risk',
+      lockout.status === 409 && lockout.body.error === 'lockout_risk', `status=${lockout.status} error=${lockout.body.error}`);
+    const stillSso = await api(web.base, 'GET', '/api/auth/config');
+    record('sso', '409 拒绝后 SSO 仍可用、系统仍可登录',
+      stillSso.data.methods.sso === true && stillSso.data.methods.password === false,
+      JSON.stringify(stillSso.data.methods || {}));
+
+    // ---------- /admin 与前台 / 的登录页都只剩 SSO ----------
     await page.click('#admin-sign-out');
     await page.waitForSelector('[data-action="login-sso"]', { timeout: 20000 });
     await page.waitForTimeout(600);
     const hasPasswordField = await page.isVisible('#admin-pw');
     const hasSsoButton = await page.isVisible('[data-action="login-sso"]');
     const loginText = await page.textContent('#admin-auth');
-    record('sso', '仅 SSO 模式登录页隐藏账号密码表单', !hasPasswordField && hasSsoButton, `passwordField=${hasPasswordField} ssoButton=${hasSsoButton}`);
-    record('sso', '仅 SSO 模式登录页说明文字', /统一身份认证|使用.*登录/.test(loginText), loginText.trim().slice(0, 80));
+    record('sso', '/admin 登录页隐藏账号密码表单', !hasPasswordField && hasSsoButton, `passwordField=${hasPasswordField} ssoButton=${hasSsoButton}`);
+    record('sso', '/admin 登录页说明文字', /统一身份认证|使用.*登录/.test(loginText), loginText.trim().slice(0, 80));
     await shot('login-sso-only-1280-light');
+
+    await page.goto(web.base + '/');
+    await page.waitForTimeout(1500);
+    const frontHasPassword = await page.$('#login input[type="password"], #lf-pw');
+    const frontSso = await page.$('#login [data-act="sso-login"]');
+    const frontText = await page.textContent('body');
+    record('sso', '前台 / 登录入口同样只剩 SSO', Boolean(frontSso) && !frontHasPassword,
+      `sso入口=${Boolean(frontSso)} 密码输入=${Boolean(frontHasPassword)}`);
+    record('sso', '前台说明文字提到统一身份认证', /统一身份认证|使用.*登录/.test(frontText), frontText.replace(/\s+/g, ' ').slice(0, 80));
+    await shot('front-sso-only-1280-light');
 
     // ---------- 390 宽窄屏 ----------
     await page.setViewportSize({ width: 390, height: 844 });
@@ -190,6 +243,10 @@ async function api(base, method, p, body, token) {
     results,
   }, null, 2) + '\n');
   console.log(`\n${passed}/${results.length} 通过`);
+  if (passed !== results.length) {
+    process.exitCode = 1;
+    console.error('FAILED: ' + results.filter((item) => !item.ok).map((item) => `[${item.view}] ${item.label}`).join(' | '));
+  }
   process.exit(passed === results.length ? 0 : 1);
 })().catch((error) => {
   console.error(error);
