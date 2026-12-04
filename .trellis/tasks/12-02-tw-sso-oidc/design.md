@@ -41,9 +41,9 @@ src/routes/oidc.js   registerRoutes(router)：login、callback、exchange（阶�
 
 - identity = `{ issuer, subject: sub, email, emailVerified, name: name || preferred_username || email 前缀, username: preferred_username }`。
 - 查 `ssoIssuer === issuer && ssoSubject === subject`；存在 → 更新 `email`、`lastLoginAt`、（命中管理员列表时）`role = 'admin'`。
-- 不存在：`autoCreateUsers === false` → `not_allowed`；`allowedEmailDomains` 非空且（无 email / `email_verified === false` / 域名不匹配）→ `not_allowed`；否则 `db.createUser({ account, nickname, source: 'sso' })` 后 `Object.assign(user, { email, ssoIssuer, ssoSubject, role })` 并 `db.scheduleSave()`（**不改 db.js 的 createUser 签名**，减少与 C2 冲突）。
+- 不存在：`autoCreateUsers === false` → `not_allowed`；`allowedEmailDomains` 非空且（无 email / `email_verified !== true` / 域名不匹配）→ `not_allowed`；否则 `db.createUser({ account, nickname, source: 'sso' })` 后 `Object.assign(user, { email, ssoIssuer, ssoSubject, role })` 并 `db.scheduleSave()`（**不改 db.js 的 createUser 签名**，减少与 C2 冲突）。
 - account 生成：`sso:<规范化 preferred_username 或 email 本地部分>`，只保留 `[a-z0-9._-]`，截断 32；冲突追加 `-2`、`-3`…；仍需满足现有账号查找（小写）。
-- `adminSubjects` 命中 `sub`，或 `adminEmails` 命中且 `email_verified !== false` → admin。
+- `adminSubjects` 命中 `sub`，或 `adminEmails` 命中且 `email_verified === true` → admin；缺省不视为已验证，严格遵循父 design §7。
 
 ## 5. 设置保存校验（阶段二）
 

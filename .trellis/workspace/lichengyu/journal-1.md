@@ -47,6 +47,61 @@ Repository main established under the former private planning assumption (supers
 
 [OK] **Completed**
 
+## Session 2: C3 SSO resume — confirm phase-1 core and hold for C2
+
+<!-- trellis-session: v=2 fp=9c3d1a7e55b2f0c4 -->
+
+**Date**: 2026-12-04
+**Task**: 12-02-tw-sso-oidc (C3 OIDC SSO)
+**Branch**: `feat/tw-sso-oidc`
+
+### Summary
+
+Resumed after a connection-reset rotation. Active-task pointer had been lost and was restored via `task.py start`. Confirmed the previously "uncommitted" sso-config draft was in fact already delivered as `1c915c4` and pushed; no unpushed commits existed. Re-verified the C2 boundary: every C2 interface is guarded by `typeof` so nothing is faked, and `assertNotLockout` uses `{ password, ssoEnabled }`. Local `npm test` green (38/38 node + 120/120 smoke). PR #5 CI all success. `origin/main` still lacks C2 (PR #2 open), so users/routes/admin work stays blocked pending the main agent's merge SHA.
+
+### Verification
+
+| Check | Result |
+|-------|--------|
+| `npm test` | 38/38 node tests, smoke 120/120 |
+| PR #5 CI | runs 47200685217, 47200695575 both success |
+| Branch state | clean, HEAD == origin/feat/tw-sso-oidc |
+| C2 dependency | not merged into origin/main |
+
+### Status
+
+[WAIT] Phase 1 core complete; blocked on C2 merge for phase 2.
+
+## 2026-12-04 — core review fix (session 01a23dc9)
+
+- Context: branch `feat/tw-sso-oidc`, clean tree, no unpushed commits; `origin/main` still without C2 (PR #2 OPEN).
+- Fixed review finding: `verifyIdToken` threw `TypeError` (surfaced as `internal_error` in callback) when a correctly signed ID token carried a non-object payload. `decodeSegment` now rejects `null`/array/scalar as `OidcError('invalid_id_token')`; added regression covering null, array, string, number, boolean with real RS256 signatures.
+- Commit `91a51f1 fix(oidc): reject non-object id token payloads as invalid`, pushed; CI run `47208140227` success.
+- `npm test`: 39/39 node tests, smoke 120/120.
+- `src/sso-users.js` written but intentionally left uncommitted until C2 merges, so routes and its integration tests land with real C2 interfaces.
+- Remaining: phase 2 waits for the main agent's C2 merge SHA notification.
+
+## 2026-12-04 — rotation resume (session 01a23613)
+
+- Previous session died with `UND_ERR_SOCKET`; resumed in worktree `tw-sso-oidc` / branch `feat/tw-sso-oidc` on `newapi/deepseek-v4.1-flash` thinking `max`.
+- Verified inherited state: HEAD `91a51f1`, eight commits ahead of `main`, tree only carries `implement.md`, `journal-1.md` edits plus untracked `src/sso-users.js` — nothing lost.
+- Dependency still unmet: `origin/main=e21950b` has no C2; PR #2 open, PR #5 open/draft with `test` check success on `91a51f1`. `git merge-tree` against main is clean but the settings contract still needs the real C2 storage to land.
+- Baseline re-run (`TEST_TMP_DIR=...-20261204`): `node --test` 39/39, smoke 120/120.
+- Next: commit the S3 user mapping with its own tests (pure parent-design §7 contract, independent of C2), push, then keep the settings/routes work blocked.
+
+### Delivered: identity → user mapping
+
+- `812bfbb feat(sso): map oidc identities to local users` adds `src/sso-users.js` and `test/sso-users.test.js` (9 cases).
+- Review fixes folded in before committing: `autoCreateUsers === false` now rejects unknown identities *before* the domain checks so existing SSO users can still sign in with auto-creation off; removed a redundant per-domain verified loop; guarded `findUserBySso` against a non-array `listUsers()`.
+- Contract pinned by tests: match on `(issuer, subject)` only, a local account with the same email is never taken over, same subject under a different issuer is a different user, `allowedEmailDomains` and `adminEmails` both require `email_verified === true`, `adminSubjects` needs no email.
+- `npm test`: 48/48 node tests, smoke 120/120. CI run `47215169076` success on `812bfbb`; PR #5 head is `812bfbb`.
+- Still blocked on C2 (`origin/main=e21950b`, PR #2 open) for `src/routes/oidc.js`, the `server.js` registration, and `test/oidc.test.js`.
+
+### Pre-review follow-up (main agent, 2026-12-04)
+
+- Review flagged `isSsoAdmin` using a truthy check on `emailVerified`, so a string `'false'` from an IdP was treated as verified. Fixed in `d6c57ac fix(sso): require strict verified email for admin promotion` — now `!== true` short-circuits, matching `upsertSsoUser`. Regression covers `'true'`, `'false'`, `1`, `{}`, `[]`, `'yes'`, `undefined` plus the `adminSubjects` bypass.
+- `npm test`: 49/49 node tests, smoke 120/120. CI run `47226205428` success on `d6c57ac`.
+- Two review items stay parked until C2 merges: (1) the `createSsoConfig` adapter must bind real `db.load().settings.sso`, a saving `setSso`, `getLoginMethods` and `settings.assertNotLockout`, audit via `db.addEvent`, with `applySeed` on startup — the 409 pristine-store lockout case gets an integration test then; (2) the same-email local user assertions in `sso-users.test.js` must move off `undefined` to the C2 `null` defaults.
 ## 2026-12-02 — C6 tw-pi-4 会话轮换与接续
 
 - 上个 pi 会话出现 `UND_ERR_SOCKET`，主 agent 按父 implement.md §3 轮换；本会话模型 newapi/gpt-6.1-sol、thinking max，已核实 cwd 为独占 tw-deploy-cicd 工作树、分支 feat/tw-deploy-cicd。
@@ -86,6 +141,34 @@ Repository main established under the former private planning assumption (supers
 - CI（同 HEAD 2276a65）：PR #2 run 47245477742 completed success（test 21s、docker-smoke 18s，image/release 按设计仅 main）；push run 47245471693 长时间 queued，平台排队非代码问题，未循环轮询。
 - 余项（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt，首次失败即此例 flaky，未改。
 
+## 2026-12-04 — C3 OIDC 轮换接续（tw-pi-2，newapi/deepseek-v4.1-flash / max）
+
+- 上个会话 `UND_ERR_SOCKET` 断流后按父 implement §3 轮换。核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`4b11785`、`git status` 干净，无丢失改动；保留他人所有修改。
+- 依赖已按主 agent 专项调度授权提前并入：`e6e8aa9`（merge C2 分支 `359d1fb`）。C2 的「同账号删除后重建 legacy token 复活」修复等主 agent 通知新 SHA 再 merge，不阻塞 OIDC 工作。
+- 基线复跑：`TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204`，`npm test` 全绿（node 单测 + smoke 120/120），`node --test test/oidc.test.js` 8/8。
+- 本会话待修：`src/routes/oidc.js`、`src/routes/admin-sso.js` 各自模块级 `createSsoConfig(db, settings)` 造成同一进程两份存储视图，且 login 的启用/已配置判断取自 `settings.getSsoStatus()`。统一为 `sso-config.sharedSsoConfig()` 单例，判定与读取同源。
+- `49f8f16 refactor(sso): share one sso config store across routes`：`sso-config.sharedSsoConfig()` 单例（启动播种/登录路由/管理端路由同一视图），`status()` 与读取同源，login 不再走 `settings.getSsoStatus()`；新增单例回归用例。
+- `a141497 test(sso): cover oidc token tampering and account lockouts`：nonce/aud/iss/expired/badSignature 五类篡改都断言 `invalid_id_token` 且不下发 sso_code、`missing_code`、事务重放 `transaction_expired`、未验证邮箱 `not_allowed`、本地同邮箱账号不被接管、停用账号 `account_disabled`。
+- `f168d39 test(sso): assert secret redaction and lost key recovery`：真实服务进程断言 PUT/GET settings、审计、`db.json` 均无 secret 明文，磁盘只有 `clientSecretEnc`；覆盖 master.key 被替换后 login 返回 `discovery_failed` 且 `/api/health` 仍 200。
+- 反证：临时把 `sso-users.js` 的 `allowedEmailDomains` 置空后，两条 not_allowed 用例真实失败（pass 19 / fail 2），恢复后 21/21；确认拒绝确由 admin 保存的域名白名单驱动，不是改名掩盖。
+- `2886228 docs(sso): record shared store and regression coverage`：docs/sso.md 补单例视图说明、丢钥不崩溃与回归清单。
+- 全量验证：`npm test` → 110/110 node tests + smoke 120/120；`node --test test/oidc.test.js` 21/21。implement.md 阶段一/二勾选除第 13 项（回报）外全部完成。
+
+## 2026-12-04 — C3 审查缺陷修复与范围回收（tw-pi-2，deepseek-v4.1-flash / max）
+
+- 上会话 UND_ERR_SOCKET 后轮换；核对 cwd、feat/tw-sso-oidc、HEAD=69a7f15，工作树干净，保留他人全部改动。
+- 两个真实缺陷按“先写回归、确认红、再修”的次序处理：
+  1. 关闭 SSO 后 callback 仍发 sso_code、exchange 仍 200 → callback 签发一次性码前、exchange 下发站内令牌前各自复核实时 enabled && configured；回调安全重定向 sso_disabled，exchange 403 sso_disabled 不带令牌；已建立会话不受影响。
+  2. parseCookies 对 %E0%A4%A 抛 URIError → 500 → 解码失败按缺失 cookie 处理，返回 transaction_expired 安全重定向。
+  三条新端到端用例先 3/3 红，修复后 24/24 绿；提交 0608828 并推送。
+- 独立审查确认 createSsoConfig 每轮读写都取 db.load().settings.sso，getSsoStatus 实时读同一 DB，两实例不会分叉。按指令限定反向提交 bdf18a2，只撤回 49f8f16 的 sharedSsoConfig 单例、store.status、对象同一性测试和“两份视图”问题说明，判定统一回 settings.getSsoStatus；保留真实 C2 适配、a141497/f168d39 有效回归与上面的缺陷修复。未做其它重构。
+- 验证：npm test 112/112 node tests + smoke 120/120；无新增 npm 依赖。最终 HEAD bdf18a2 已推送，等 PR #5 CI。
+
+## 2026-12-04 — C3 UND_ERR_SOCKET 再次轮换接续（tw-pi-2，deepseek-v4.1-flash / max）
+
+- 上会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换。核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`063214b`、`git status --porcelain` 空；`main..HEAD` 52 提交，无丢失改动，未回滚任何人修改。
+- 已完成并推送，不重做：`0608828`（callback 签发 sso_code 前、exchange 下发站内令牌前各自复核实时 enabled && configured；坏 cookie 解码失败按缺失处理）、`bdf18a2`（按限定撤回 `49f8f16` 单例与对象同一性测试，保留真实 C2 适配与 a141497/f168d39 回归）、`063214b`（记录）。
+- 下一步：合入主 agent 已独立审查通过的 C2 最终 SHA `9c7cd92`（push run 47276082274、PR run 47276088666 success；npm 46/46 + 120/120），同步 `3e44efe` 同账号删除重建后旧网关令牌隔离。
 ## 2026-12-04 — C2 删除后重建旧令牌复活修复（tw-pi-1，newapi/deepseek-v4.1-flash / max）
 
 - 轮换续接：上个会话 UND_ERR_SOCKET 后按 §3 轮换。核实两处路径（ServerProjects 与 Temp）指向同一工作树，分支 feat/tw-backend-platform，仅 implement.md 有未提交改动（勾选 16），HEAD 3e44efe。
@@ -107,3 +190,27 @@ Repository main established under the former private planning assumption (supers
 - 合入门禁已答复：用户明确保留现有 public 镜像，PR #6 已经审查并以 `05441d7` 合入 main；后续由主 agent 跟踪 main CI 和回收分支工作树。
 - 主检两项修复（同一分支）：`b3872db fix(ci): require public ghcr visibility in publication check`。(1) 发布体检在「公开镜像」方案下严格要求包可见性恰为 `public`，`private`/未知/空值全部失败，CI 不改可见性；空 `DOCKER_CONFIG` 匿名 pull 与 manifest inspect 验证保留，summary 固定输出 public 与匿名拉取结论。(2) `docs/deploy.md` 公开/私有改为各自完整的显式命令（不再用 shell 变量，也不用会因显式 `-f` 失效的 `COMPOSE_FILE`），`docker-compose.private.yaml` 注释与 spec/子 prd/implement 同步。PR #6 当时描述为「最终实现 + Pending explicit GHCR public approval」；该等待现已答复并合入，后续按回收规则处理工作树。
 - 本地 npm test 9/9 + smoke 120/120、`bash -n`、YAML 结构校验通过；PR run `47228703794` 与 push run `47228691690` 的 `test`/`docker-smoke` success，`image`/`release` skipped。当时尚未合 main、未改任何可见性设置；后续合并记录为 `05441d7`。
+
+## 2026-12-04 — C2 9c7cd92 合入本分支（tw-pi-2）
+
+- 合入前基线：npm test 112/112 + smoke 120/120。
+- git merge --no-ff --no-commit 9c7cd92 自动合并无冲突。差集复核双方增量均在：C2 的 gatewayIdentityRecreated、墓碑新增 userId+at、findGatewayTombstone 与 test/auth-gateway-sessions.test.js 到位；本分支 src/routes/oidc.js、admin-sso.js、sso-config.js、sso-users.js、oidc.js、secretbox.js 未被合入触碰。全树无冲突标记。
+- 合入后 npm test 113/113 + smoke 120/120（112 本分支 + C2 新增 1 例 gateway 回归）。
+- 2ca52d9 chore(merge): merge feat/tw-backend-platform into feat/tw-sso-oidc；父 5ab8861 + 9c7cd92；main..HEAD 无任何署名尾部。
+- 推送阻塞（非代码）：schannel 握手失败、openssl 变体 unexpected eof；而 gh api 与 microsoft.com 正常，无 proxy、ProxyEnable=0。两次均连接期失败，远端仍 5ab8861，无部分推送。已按要求停止重试，未改任何 TLS 配置。
+- 待 HTTPS 恢复后：push 2ca52d9 → 核对 PR #5 headRefOid → 等 push/PR run success。
+- 更正：上述 TLS 为间歇性故障非硬阻塞。重试后 git push 成功 5ab8861..fc4e5a7（含 2ca52d9 与 fc4e5a7），未改任何 git TLS/全局配置。
+- PR #5 headRefOid=fc4e5a7，OPEN、draft=true（转正由主 agent 处理）、MERGEABLE。
+- CI 同 HEAD fc4e5a7：push run 47278560460 success；pull_request run 47278567001 success；test 20s/25s、docker-smoke 18s/22s，image/release 按设计 skip。
+- 本任务可验证部分完成，等主 agent 决定正式 main 合并顺序、PR #5 转正与 GHCR。
+
+## 2026-12-04 — 主 agent 审查新缺陷：上游 await 后开关过期（tw-pi-2）
+
+- 缺陷（review_backend 实证，对 2ca52d9 成立）：真实 HTTP 让 callback 进入上游 /token 等待，管理员 PUT 关闭 SSO 返回 200，释放 token 响应后 callback 仍 302 且 mintedSsoCode=true（exchange 侧正确 403 sso_disabled）。
+- 根因：src/routes/oidc.js 入口 168 行 getSsoStatus() 之后，180 discover、188 exchangeCode、200 verifyIdToken、212 fetchUserInfo 均为异步等待；227 upsertSsoUser 建/提用户、238 发一次性码，均未再复核开关。
+- 修复 42b1d12 fix(sso): recheck sso switch after upstream awaits：在 identityFromClaims 之后、upsertSsoUser 与发码之前重新读实时 settings.getSsoStatus()，disabled/unconfigured 直接 failure(sso_disabled)。用户同步映射与发码之间无 await，故未过度抽象。
+- 回归测试先红后绿：mock-idp 新增 blockTokenEndpoint()（挂起 /token 响应 + tokenPending 标记），测试 beginLogin→block→waitFor(tokenPending)→PUT enabled=false→release→断言 302 /admin?auth_error=sso_disabled、无 sso_code、上游 token 确实被调用、db.json 内无任何带 ssoIssuer/ssoSubject 的用户。移除修复后该例 1/1 红，恢复后绿。
+- 验证：npm test 114/114 node tests + smoke 120/120（原 113 + 本回归）。仅改 routes/oidc.js、test/helpers/mock-idp.js、test/oidc.test.js，未重构其它模块；bad-cookie 与 singleton 撤回未重做，C2 未重合。
+- 推送与 CI：TLS 间歇故障，重试后 git push 成功 94379d1..4dccae9；PR #5 headRefOid=4dccae9，OPEN、draft=true、MERGEABLE。
+- 读 CI 时 GitHub API 连续 EOF（gh auth status 也 X Failed to log in，属本机到 api.github.com 的网络故障，非 token 失效）。未提前宣布 C3 完成；待 API 恢复后需复核 4dccae9 的 push/pull_request 两个 run。
+- 本地最终确认：HEAD=4dccae9，工作树干净，main..HEAD 无任何署名尾部，npm test 114/114 + smoke 120/120。
