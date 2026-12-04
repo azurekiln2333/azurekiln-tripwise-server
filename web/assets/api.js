@@ -245,7 +245,7 @@
     if (refreshing && refreshing.sessionGeneration === expectedSessionGeneration
         && refreshing.connectionGeneration === expectedConnectionGeneration
         && refreshing.authGeneration === expectedAuthGeneration
-        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration)) {
+        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {
       return refreshing.promise.then((ok) => ok
         && sameIdentity(session, sessionGeneration, expectedConnectionGeneration, expectedAuthGeneration));
     }
