@@ -306,3 +306,14 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 推送与 CI：TLS 间歇故障，重试后 git push 成功 94379d1..4dccae9；PR #5 headRefOid=4dccae9，OPEN、draft=true、MERGEABLE。
 - 读 CI 时 GitHub API 连续 EOF（gh auth status 也 X Failed to log in，属本机到 api.github.com 的网络故障，非 token 失效）。未提前宣布 C3 完成；待 API 恢复后需复核 4dccae9 的 push/pull_request 两个 run。
 - 本地最终确认：HEAD=4dccae9，工作树干净，main..HEAD 无任何署名尾部，npm test 114/114 + smoke 120/120。
+
+## 2026-12-04 — C5 合入 C3 并补真实 SSO/归属验收证据（tw-pi-4）
+
+- 合并：`git merge --no-commit --no-ff origin/feat/tw-sso-oidc`（0a28fbb）→ `327852e`。唯一冲突 `src/config.js` 两侧都保留：C3 的 `splitList` 与 C4 的 `parseWebApiOrigins`/`webApiOrigins`，无偏选。合并后 npm test 165/165 + smoke 120/120。
+- 修复 `29472f1` fix(admin-web): refresh login methods after sign out：`TW.authConfig()` 有缓存，登出后登录卡片沿用页面加载时的配置，设置页刚开启的 SSO 登录按钮不出现；登出改为 `authConfig({ force: true })`。
+- 真实 SSO 验收（新增 `research/c5-sso-acceptance-20261204.js`，mock-idp + 真实服务 + Edge headless）：21/21 通过。关键断言：保存后 `configured=true` 且密钥不回显；测试连接命中发现文档；复制按钮写入剪贴板的地址与实际传给 IdP 的 `redirect_uri` 一致；SSO 管理员登录后会话 `source=sso`/`role=admin` 且授权请求含 S256+nonce+state；关闭账号密码后 `/api/auth/config` 为 `password:false, sso:true`，密码登录 403，登录页隐藏密码表单（390 宽溢出 0px）。
+- 归属转移改为真实数据断言：转移后分别用目标用户与原拥有者令牌读 `/api/trips`（响应字段是 `trips` 非 `items`），目标用户命中该行程 1 条、原拥有者 0 条且列表 200。此前脚本只断言匿名 401，不能证明转移。
+- 主验收扩充到 56/56：密码重置后旧密码 401/新密码 200 且 `disabled=false`、删除用户后列表命中 0、弹窗焦点 `edit-nickname` 与 Esc 关闭、行程详情显示归属/备注/每日安排/`¥1,200`、目的地详情亮点与 `。、,，` 标签拆分、清除筛选、AI 刷新、三态主题、hash 直达 `aria-current=page`、窄屏菜单展开。
+- 证据：`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json` 与截图；逐项操作/断言/截图列在任务 `implement.md`。
+- 推送与 CI：`327852e`→`7ef6382`；run 47307989127（merge）、47312811162（test）、47313584562（docs）均 completed success。PR #7 保持 OPEN 未合并（mergeable=CONFLICTING，因未纳入 C3 主集成）。
+- 未勾选：`implement.md` 第 13 项（主线合并门）保留 `[ ]`，等主线发布门变绿。
