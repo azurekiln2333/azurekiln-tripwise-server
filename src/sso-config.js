@@ -381,7 +381,33 @@ function createSsoConfig(db, settings) {
     return { ...draft, hasClientSecret: Boolean(draft.clientSecretEnc) };
   }
 
-  return { getStored, getDecrypted, getSanitized, applySeed, save, verifyDraft, callbackUrlFor: (req) => computeCallbackUrl(req, readStored()) };
+  /**
+   * 启用判断与读取同源：enabled 布尔、configured 按 issuer + clientId。
+   * 不再单独走 settings.getSsoStatus()，否则出现两份视图时判定与读取可能不一致。
+   */
+  function status() {
+    const stored = readStored();
+    return { enabled: stored.enabled === true, configured: configured(stored), providerName: stored.providerName };
+  }
+
+  return {
+    getStored, getDecrypted, getSanitized, applySeed, save, verifyDraft, status,
+    callbackUrlFor: (req) => computeCallbackUrl(req, readStored()),
+  };
+}
+
+let shared = null;
+
+/**
+ * 进程内单例：server 启动播种、登录路由、管理端路由共用同一份存储视图。
+ * 仅在 server 侧使用；纯逻辑测试请照旧用 `createSsoConfig(fakeDb, fakeSettings)`。
+ */
+function sharedSsoConfig() {
+  if (!shared) {
+    // eslint-disable-next-line global-require
+    shared = createSsoConfig(require('./db'), require('./settings'));
+  }
+  return shared;
 }
 
 module.exports = {
@@ -400,6 +426,7 @@ module.exports = {
   seedFromEnv,
   envSeed,
   createSsoConfig,
+  sharedSsoConfig,
   CALLBACK_PATH,
   DEFAULT_PROVIDER_NAME,
   DEFAULT_SCOPE,

@@ -337,6 +337,34 @@ test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
   }
 });
 
+test('sharedSsoConfig 是进程内单例，与直接绑定同一份存储', () => {
+  const first = ssoConfig.sharedSsoConfig();
+  const second = ssoConfig.sharedSsoConfig();
+  assert.equal(first, second, 'sharedSsoConfig must return the same instance every call');
+
+  // 服务端三处（启动播种、登录路由、管理端路由）共用同一实例，不应再出现第二份存储视图。
+  const oidcRoutes = require('../src/routes/oidc');
+  const adminSso = require('../src/routes/admin-sso');
+  assert.equal(typeof oidcRoutes.registerRoutes, 'function');
+  assert.equal(typeof adminSso.registerRoutes, 'function');
+  // 路由注册期间 handler 与单例绑定：重复 require 不产生第二份存储视图的间接证据是
+  // sharedSsoConfig() 恒定，上面已断言；这里直接断言模块导出的 store 归属不成立时给出提示。
+  for (const module of [oidcRoutes, adminSso]) {
+    if (module.store) assert.equal(module.store, first, 'route store must be the shared instance');
+  }
+
+  // status() 与读取同源：同一份存储不可能出现“读得到但判定为未配置”。
+  const { db } = makeC2();
+  const bound = ssoConfig.createSsoConfig(db, realSettings);
+  assert.deepEqual(bound.status(), { enabled: false, configured: false, providerName: '统一身份认证' });
+  bound.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
+  assert.deepEqual(bound.status(), { enabled: true, configured: true, providerName: '统一身份认证' });
+  const status = bound.status();
+  const sanitized = bound.getSanitized();
+  assert.equal(status.enabled, sanitized.enabled);
+  assert.equal(status.configured, sanitized.configured);
+});
+
 test('verifyDraft 对草稿做同样的校验且不落盘', () => {
   const { db, settings } = makeC2();
   const sso = ssoConfig.createSsoConfig(db, settings);

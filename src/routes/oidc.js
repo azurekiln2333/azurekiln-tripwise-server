@@ -3,7 +3,6 @@
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
-const settings = require('../settings');
 const auth = require('../auth');
 const oidc = require('../oidc');
 const ssoConfig = require('../sso-config');
@@ -31,7 +30,8 @@ const COOKIE_PATH = '/api/auth/oidc';
 const transactions = new Map();
 const codes = new Map();
 
-const store = ssoConfig.createSsoConfig(db, settings);
+// 与管理端路由、启动播种共用同一份存储视图。
+const store = ssoConfig.sharedSsoConfig();
 
 // ---------- 工具 ----------
 
@@ -100,7 +100,7 @@ function failure(ctx, next, reason, secure) {
 async function login(ctx) {
   const next = safeNext(ctx.query.next);
   const secure = ssoConfig.requestIsSecure(ctx.req);
-  const status = settings.getSsoStatus();
+  const status = store.status();
   if (!status.enabled || !status.configured) return failure(ctx, next, 'sso_disabled', secure);
 
   let stored;
