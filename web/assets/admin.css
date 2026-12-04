@@ -1,5 +1,20 @@
 .admin-page { --admin-side: 224px; --admin-space: 32px; }
-.admin-shell { display: grid; grid-template-columns: var(--admin-side) minmax(0, 1fr); min-height: 100dvh; }
+.admin-boot { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 100dvh; padding: 24px; color: var(--muted); font-size: 14px; text-align: center; }
+.admin-boot-mark svg { width: 40px; height: 40px; display: block; }
+.admin-auth { display: grid; place-items: center; min-height: 100dvh; padding: 32px 16px; }
+.admin-auth-card { width: 100%; max-width: 400px; display: grid; gap: 20px; padding: 32px 28px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); }
+.admin-auth-head h1 { font-size: 22px; font-weight: 600; }
+.admin-auth-head p { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.admin-auth-fields { --od-gap: 16px; }
+.admin-auth-fields .input { width: 100%; }
+.admin-auth-demo { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); color: var(--ink-2); font-size: 13px; line-height: 1.6; }
+.admin-auth-demo .od-icon { --od-icon-size: 18px; margin-top: 1px; flex: none; }
+.admin-auth-or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.admin-auth-or::before, .admin-auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.admin-auth-foot { font-size: 13px; text-align: center; }
+#admin-me { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.admin-panel-warn { display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--line); color: var(--warn); font-size: 13px; line-height: 1.7; }
+.admin-panel-warn .od-icon { --od-icon-size: 18px; margin-top: 2px; flex: none; }.admin-shell { display: grid; grid-template-columns: var(--admin-side) minmax(0, 1fr); min-height: 100dvh; }
 .admin-sidebar { position: sticky; top: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; gap: 32px; padding: 24px 16px; border-right: 1px solid var(--line); background: var(--surface); }
 .admin-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .admin-brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; color: var(--ink); text-decoration: none; }
