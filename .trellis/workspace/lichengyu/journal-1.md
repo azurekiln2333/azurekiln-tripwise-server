@@ -176,3 +176,12 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
   4. grant-admin 须停服离线：scripts/grant-admin.js 明确警告先停服务，docs/deploy.md 同步要求。
 - 探针脚本与临时目录仅置于 Temp/azurekiln-tripwise-server-tw-backend-platform-20261204，回收不删。
 - 余项不变（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt 的 flaky 仍待 reviewer 具体证据。
+
+## 2026-12-04 — C2 9c7cd92 合入本分支（tw-pi-2）
+
+- 合入前基线：npm test 112/112 + smoke 120/120。
+- git merge --no-ff --no-commit 9c7cd92 自动合并无冲突。差集复核双方增量均在：C2 的 gatewayIdentityRecreated、墓碑新增 userId+at、findGatewayTombstone 与 test/auth-gateway-sessions.test.js 到位；本分支 src/routes/oidc.js、admin-sso.js、sso-config.js、sso-users.js、oidc.js、secretbox.js 未被合入触碰。全树无冲突标记。
+- 合入后 npm test 113/113 + smoke 120/120（112 本分支 + C2 新增 1 例 gateway 回归）。
+- 2ca52d9 chore(merge): merge feat/tw-backend-platform into feat/tw-sso-oidc；父 5ab8861 + 9c7cd92；main..HEAD 无任何署名尾部。
+- 推送阻塞（非代码）：schannel 握手失败、openssl 变体 unexpected eof；而 gh api 与 microsoft.com 正常，无 proxy、ProxyEnable=0。两次均连接期失败，远端仍 5ab8861，无部分推送。已按要求停止重试，未改任何 TLS 配置。
+- 待 HTTPS 恢复后：push 2ca52d9 → 核对 PR #5 headRefOid → 等 push/PR run success。

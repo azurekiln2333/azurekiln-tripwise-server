@@ -102,6 +102,16 @@
 - C2 最终 SHA `9c7cd92` 已由主 agent 独立审查通过（npm 46/46 + 120/120；push run `47276082274`、PR run `47276088666` 均 success），并入本 feature 同步 `3e44efe` 同账号重建后旧网关令牌隔离。
 - 剩余：合入 `9c7cd92` → `npm test` 全绿 → 提交 merge → 推送 PR #5 → 固定最终 HEAD 等 CI success。正式 main 合并顺序与 GHCR 决策由主 agent 处理。
 
+### 合入结果与推送阻塞（2026-12-04 本会话）
+
+- `5ab8861 docs(sso): record socket rotation session resume` 已推送（`origin/feat/tw-sso-oidc` 含）。
+- 合入前基线：`npm test` → 112/112 node tests + smoke 120/120。
+- `git merge --no-ff --no-commit 9c7cd92` 自动合并无冲突；差集复核：C2 的 `gatewayIdentityRecreated`/墓碑 `userId+at`/`findGatewayTombstone` 全部到位，`src/routes/oidc.js`、`admin-sso.js`、`sso-config.js`、`sso-users.js`、`oidc.js`、`secretbox.js` 均未被合并触碰（双方增量保留），无冲突标记。
+- 合入后 `npm test` → 113/113 node tests + smoke 120/120（112 本分支 + C2 新增 gateway 回归）。
+- `2ca52d9 chore(merge): merge feat/tw-backend-platform into feat/tw-sso-oidc`，父提交 `5ab8861` + `9c7cd92`，无署名尾部；`main..HEAD` 全文扫描无 co-authored-by/signed-off-by/generated with。
+- **推送阻塞（非代码问题）**：`git push` 失败。直接 `git push`（schannel）→ `failed to receive handshake`；`-c http.sslBackend=openssl` → `unexpected eof while reading`；`git ls-remote` 同错。而 `gh api user` 与 `microsoft.com` 均成功，无 proxy 环境变量、`ProxyEnable=0`。两次失败均为连接期失败，远端仍停在 `5ab8861`，**无部分推送**。按“禁止 20 次自动重试”停止重试，未修改任何 git 全局/仓库 TLS 配置（`http.sslBackend=schannel` 保持原样）。
+- 待主 agent 恢复 HTTPS 可达后执行：`git push origin feat/tw-sso-oidc`（推 `2ca52d9`）→ 确认 PR #5 `headRefOid=2ca52d9` → 等 push/PR 两个 run success。
+
 ## 验证命令
 
 ```bash
