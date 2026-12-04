@@ -320,3 +320,14 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 推送与 CI：TLS 间歇故障，重试后 git push 成功 94379d1..4dccae9；PR #5 headRefOid=4dccae9，OPEN、draft=true、MERGEABLE。
 - 读 CI 时 GitHub API 连续 EOF（gh auth status 也 X Failed to log in，属本机到 api.github.com 的网络故障，非 token 失效）。未提前宣布 C3 完成；待 API 恢复后需复核 4dccae9 的 push/pull_request 两个 run。
 - 本地最终确认：HEAD=4dccae9，工作树干净，main..HEAD 无任何署名尾部，npm test 114/114 + smoke 120/120。
+
+## 2026-12-04 — C4 分支同步已验收依赖（tw-pi-3）
+
+- 主 agent 授权在 `feat/tw-web-frontend` 上提前解决集成冲突；未在 main 做任何操作。
+- 会话轮换：上一会话 `UND_ERR_SOCKET`，本会话重派；模型 newapi/deepseek-v4.1-flash、thinking max。
+- 快进合并 `origin/main` = b466296（含 PR #6 公开 GHCR 修复 05441d7、用户更正文档），无冲突；默认 merge 标题改写为 `chore(merge): merge origin/main into feat/tw-web-frontend`（commit-tree 重建，tree 不变）→ 1287cb0。
+- 合并 `feat/tw-sso-oidc` = b124cdd（核实远端头一致），唯一冲突 `src/config.js`：同时保留 C3 的 `splitList` + `publicUrl`/`trustProxy`/`sso` 字段与 C4 的 `parseWebApiOrigins` + `webApiOrigins` 导出；两处均未删改语义。提交 023c803（同样用 commit-tree 修正 title）。
+- 验证：`npm test` 151/151 node tests + smoke 120/120；`test/web-api-origins.test.js` 4/4；`node --check` 全部 `web/assets/*.js` 通过；`git diff f7cdbfc -- web/ test/web-api.test.js test/web-api-origins.test.js test/static.test.js` 为空 → C4 的 refresh 隔离、页面与 CSP 行为零改动。
+- 无署名尾注（`git log --format=%B f7cdbfc..HEAD` 无命中）。
+- 推送快进 f7cdbfc..023c803；CI push run 47365835211 success、PR run 47365850365 success；PR #3 headRefOid=023c803，OPEN。
+- 未改变主线 C3→C4→C5 顺序；不改 main、不改仓库可见性、不回收他人工作文件。
