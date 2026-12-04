@@ -13,7 +13,7 @@
 2. `src/secretbox.js`：AES-256-GCM 加解密，密钥取 `SETTINGS_ENCRYPTION_KEY`（hex 64 位或 base64 32 字节）或 `DATA_DIR/master.key`（首次生成，权限 0600）。格式 `v1:<iv>:<tag>:<ct>`（base64url）。
 3. `src/sso-config.js`：读取/校验/保存 `settings.sso`（父 design §3 形状）、`sanitize()` 输出 SanitizedSso、env 首次播种（仅当 issuer 为空时）、`callbackUrl` 计算（`PUBLIC_URL` / `TRUST_PROXY` / Host）。
 4. `src/routes/oidc.js`：`GET /api/auth/oidc/login`、`GET /api/auth/oidc/callback`、`POST /api/auth/sso/exchange`（父 design §6、§7）。失败原因码与前端约定一致：`sso_disabled | transaction_expired | state_mismatch | missing_code | provider_error | not_allowed | account_disabled | discovery_failed | token_exchange_failed | invalid_id_token | internal_error`。
-5. 用户匹配与创建（父 design §7）：按 `(ssoIssuer, ssoSubject)`；`autoCreateUsers`；`allowedEmailDomains`（需 `email_verified !== false`）；**绝不按 email 关联已有本地账号**；`adminSubjects`/`adminEmails` 提升为 admin；更新 `email`、`lastLoginAt`；写审计 `auth.sso_login`。
+5. 用户匹配与创建（父 design §7）：按 `(ssoIssuer, ssoSubject)`；`autoCreateUsers`；`allowedEmailDomains`（需 `email_verified === true`，缺省不视为已验证）；**绝不按 email 关联已有本地账号**；`adminSubjects`/`adminEmails` 提升为 admin；更新 `email`、`lastLoginAt`；写审计 `auth.sso_login`。
 6. 测试：`test/helpers/mock-idp.js`（本地 `http.createServer`，RS256 密钥对用 `crypto.generateKeyPairSync`，实现 discovery/jwks/authorize/token，可配置返回错误 nonce/错误 aud/过期等）；`test/oidc.test.js` 覆盖完整流程与每个失败码。
 
 阶段二（C2 合并进 main 后 `git merge main`）：

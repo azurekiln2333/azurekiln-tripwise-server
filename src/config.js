@@ -30,6 +30,10 @@ function boundedTimeoutMs(value) {
   return Math.max(1000, Math.min(parsed, 120000));
 }
 
+function splitList(value) {
+  return String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
+}
+
 // 仅信任部署者显式配置的 HTTP(S) origin；拒绝凭据、路径、query/hash、通配符与无效协议。
 // 错误信息不回显原值，避免把疑似密钥写进日志。
 function parseWebApiOrigins(value) {
@@ -53,6 +57,19 @@ function parseWebApiOrigins(value) {
 const webApiOrigins = parseWebApiOrigins(process.env.WEB_API_ORIGINS);
 const llmBaseUrl = (process.env.LLM_API_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
 
+// PUBLIC_URL 用于计算 SSO 回调地址;写法错误时不阻断启动,只是不生效。
+function resolvePublicUrl() {
+  const raw = (process.env.PUBLIC_URL || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.origin;
+  } catch (_) {
+    return '';
+  }
+}
+
 module.exports = {
   port: parseInt(process.env.PORT || '8787', 10),
   host: process.env.HOST || '0.0.0.0',
@@ -63,6 +80,7 @@ module.exports = {
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   dataDir,
   dbFile: path.join(dataDir, 'db.json'),
+  settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
 
   accessTokenTtlSeconds: parseInt(process.env.ACCESS_TOKEN_TTL || '7200', 10), // 2h
   refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
@@ -104,4 +122,24 @@ module.exports = {
 
   // 自省结果短缓存,避免每个请求都打网关。
   introspectionCacheTtlMs: parseInt(process.env.INTROSPECTION_CACHE_MS || '30000', 10),
+
+  // ---- 反向代理 / SSO 回调地址（C3） ----
+  // PUBLIC_URL 优先;未设置时只有 TRUST_PROXY=1 才信任 X-Forwarded-Proto/Host。
+  publicUrl: resolvePublicUrl(),
+  trustProxy: process.env.TRUST_PROXY === '1',
+  // 仅开发/测试:允许 http://localhost 与 http://127.0.0.1 作为 issuer。
+  oidcAllowInsecureHttp: process.env.OIDC_ALLOW_INSECURE_HTTP === '1',
+
+  // ---- SSO 首次播种（仅当 db.settings.sso.issuer 为空时生效） ----
+  // 面板保存的配置优先,这里只负责容器化部署时不进面板也能用环境变量打开 SSO。
+  sso: {
+    enabled: process.env.SSO_ENABLED === '1',
+    providerName: (process.env.SSO_PROVIDER_NAME || '').trim(),
+    issuer: (process.env.OIDC_ISSUER || '').trim(),
+    clientId: (process.env.OIDC_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.OIDC_CLIENT_SECRET || '').trim(),
+    scopes: (process.env.OIDC_SCOPES || '').trim(),
+    adminSubjects: splitList(process.env.OIDC_ADMIN_SUBJECTS),
+    adminEmails: splitList(process.env.OIDC_ADMIN_EMAILS).map((item) => item.toLowerCase()),
+  },
 };
