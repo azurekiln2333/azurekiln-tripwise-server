@@ -142,3 +142,9 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 依赖已按主 agent 专项调度授权提前并入：`e6e8aa9`（merge C2 分支 `359d1fb`）。C2 的「同账号删除后重建 legacy token 复活」修复等主 agent 通知新 SHA 再 merge，不阻塞 OIDC 工作。
 - 基线复跑：`TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204`，`npm test` 全绿（node 单测 + smoke 120/120），`node --test test/oidc.test.js` 8/8。
 - 本会话待修：`src/routes/oidc.js`、`src/routes/admin-sso.js` 各自模块级 `createSsoConfig(db, settings)` 造成同一进程两份存储视图，且 login 的启用/已配置判断取自 `settings.getSsoStatus()`。统一为 `sso-config.sharedSsoConfig()` 单例，判定与读取同源。
+- `49f8f16 refactor(sso): share one sso config store across routes`：`sso-config.sharedSsoConfig()` 单例（启动播种/登录路由/管理端路由同一视图），`status()` 与读取同源，login 不再走 `settings.getSsoStatus()`；新增单例回归用例。
+- `a141497 test(sso): cover oidc token tampering and account lockouts`：nonce/aud/iss/expired/badSignature 五类篡改都断言 `invalid_id_token` 且不下发 sso_code、`missing_code`、事务重放 `transaction_expired`、未验证邮箱 `not_allowed`、本地同邮箱账号不被接管、停用账号 `account_disabled`。
+- `f168d39 test(sso): assert secret redaction and lost key recovery`：真实服务进程断言 PUT/GET settings、审计、`db.json` 均无 secret 明文，磁盘只有 `clientSecretEnc`；覆盖 master.key 被替换后 login 返回 `discovery_failed` 且 `/api/health` 仍 200。
+- 反证：临时把 `sso-users.js` 的 `allowedEmailDomains` 置空后，两条 not_allowed 用例真实失败（pass 19 / fail 2），恢复后 21/21；确认拒绝确由 admin 保存的域名白名单驱动，不是改名掩盖。
+- `2886228 docs(sso): record shared store and regression coverage`：docs/sso.md 补单例视图说明、丢钥不崩溃与回归清单。
+- 全量验证：`npm test` → 110/110 node tests + smoke 120/120；`node --test test/oidc.test.js` 21/21。implement.md 阶段一/二勾选除第 13 项（回报）外全部完成。

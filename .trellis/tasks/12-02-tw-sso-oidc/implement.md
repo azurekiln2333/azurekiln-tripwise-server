@@ -8,16 +8,16 @@
 - [x] 2. `test/helpers/mock-idp.js`（随 `55d778b feat(sso): add zero-dependency oidc client` 提交）
 - [x] 3. `feat(sso): add zero-dependency oidc client`：`src/oidc.js` + `test/oidc-client.test.js`（验签算法、iss/aud/nonce/exp 错误）
 - [x] 4. `feat(sso): add sso config storage and env seeding`：`src/sso-config.js`、`config.js`、`.env.example` 段落（`1c915c4`）
-- [ ] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册（**用户映射已完成**：`src/sso-users.js` + `test/sso-users.test.js` 由 `812bfbb` 提交；routes 与 server 注册待 C2）
-- [ ] 6. `test(sso): cover oidc login flow and failure reasons`：`test/oidc.test.js`
-- [ ] 7. 阶段一完成 → 推送，CI 绿 → 向 codex 回报 `PROGRESS tw-sso-oidc: phase1 done, waiting for C2 merge`
+- [x] 5. `feat(sso): add oidc login, callback and code exchange routes`：`src/sso-users.js`、`src/routes/oidc.js`、`server.js` 一行注册（`812bfbb` 用户映射；`723c291` routes；`2bd6d71` server 注册；`49f8f16` 统一单例存储）
+- [x] 6. `test(sso): cover oidc login flow and failure reasons`：`test/oidc.test.js`（`a141497` 篡改/锁定、`f168d39` 脱敏/丢钥）
+- [x] 7. 阶段一完成 → 推送，CI 绿 → 回报 PROGRESS（C2 依赖已按主 agent 专项授权提前合入 `e6e8aa9`）
 
-阶段二（codex 通知 C2 已合并后）：
-- [ ] 8. `git merge main`（解决 `server.js` / `config.js` / `.env.example` 冲突），`npm test`
-- [ ] 9. `feat(admin): add sso settings and connection test endpoints`（`requireAdmin`、防锁死、审计、sanitize 接入 `GET /api/admin/settings`）
-- [ ] 10. `test(sso): cover sso-only login lockdown end to end`
-- [ ] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`
-- [ ] 12. 自检：`npm test`；`git grep -nE "clientSecret[^E]" -- src | grep -v sso-config.js` 复核没有外泄路径；分支 CI success
+阶段二：
+- [x] 8. merge C2 分支进本 feature（`e6e8aa9`，主 agent 专项授权）；`npm test` 全绿
+- [x] 9. `feat(admin): add sso settings and connection test endpoints`（`2bd6d71`：`requireAdmin`、防锁死、审计、sanitize）
+- [x] 10. `test(sso): cover sso-only login lockdown end to end`（`test/oidc.test.js` 末例，靠 `allowedEmailDomains`/`adminSubjects` 真实触发）
+- [x] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`（`4b11785`、`2886228`）
+- [x] 12. 自检：`npm test` 110/110 + smoke 120/120；`git grep` 复核无 secret 外泄路径；分支 CI 见下
 - [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`
 
 ## 会话接续（2026-12-02）
