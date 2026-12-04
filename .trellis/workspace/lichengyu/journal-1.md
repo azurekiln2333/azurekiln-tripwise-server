@@ -101,3 +101,8 @@ pm test 44/44 + smoke 120/120 全绿；反向验证：临时移除该比较项�
 pm test 44/44 + smoke 120/120、
 ode --check 通过。
 - 推送受阻：远端 PR #3 分支停在重写前旧链 5732650，本地为合法重写链（merge 标题修正）。只读核对：旧头与本地 HEAD 相较仅 8 个文件差异、无远端独有文件与内容（新增均为本轮修复/证据），合并会把 30 个旧提交重复引入，故不走 merge。
+- 收尾复验（HEAD 9f0a49）：
+ode --check 三个脚本均通过；
+pm test 44/44 + smoke 120/120，此前挂起问题已随  aad42c 消失。
+- git push origin feat/tw-web-frontend 再次失败：
+on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属分支分叉而非连接中断，故不触发重试轮换；未 force-push、未 merge、未合 main。等主 agent 决定以 force-with-lease 或 merge 方式对齐远端 PR #3。
