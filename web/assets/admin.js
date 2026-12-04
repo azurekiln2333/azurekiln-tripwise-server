@@ -114,9 +114,10 @@
       + '</div></div>';
   }
 
-  function renderAuth() {
+  function renderAuth(phase) {
+    const state = phase || S.phase;
     const el = $('#admin-auth');
-    el.innerHTML = S.phase === 'login' ? loginCard() : S.phase === 'offline' ? offlineCard() : forbiddenCard();
+    el.innerHTML = state === 'login' ? loginCard() : state === 'offline' ? offlineCard() : forbiddenCard();
   }
 
   // ---------- 引导 ----------
@@ -131,17 +132,20 @@
     try { S.conn = await TW.connect(); } catch (e) { S.conn = TW.conn(); }
     const returned = await TW.finishSsoReturn();
     if (returned && !returned.ok) S.notice = returned.message;
-    if (S.conn.mode === 'offline') { S.notice = '连不上服务，请稍后重试。'; renderAuth(); return show('offline'); }
+    if (S.conn.mode === 'offline') { S.notice = '连不上服务，请稍后重试。'; show('offline'); return renderAuth('offline'); }
     try { S.auth = await TW.authConfig(); } catch (e) { S.auth = null; if (!S.notice) S.notice = e.message; }
-    if (!TW.session() && !(returned && returned.ok)) { renderAuth(); return show('login'); }
+    if (!TW.session() && !(returned && returned.ok)) { show('login'); return renderAuth('login'); }
     try {
       const me = await readMe();
-      if (me.role !== 'admin') { renderAuth(); return show('forbidden'); }
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
     } catch (e) {
-      if (e && e.status === 403) { renderAuth(); return show('forbidden'); }
+      if (e && e.status === 403) { show('forbidden'); return renderAuth('forbidden'); }
+      // 本地残留的无效会话（如缺少用户信息的旧记录）：清掉再登录，不能当成“无权限”。
+      if (e && (e.status === 401 || e.code === 'invalid_token' || e.code === 'session_expired')) await TW.logout();
+      S.me = null;
       S.notice = '登录已过期，请重新登录。';
-      renderAuth();
-      return show('login');
+      show('login');
+      return renderAuth('login');
     }
     S.notice = null;
     await enter();
@@ -1056,13 +1060,19 @@
     const next = { password: S.loginDraft.password, register: S.loginDraft.register, huawei: S.loginDraft.huawei };
     const admins = S.ssoAdmins || { count: 0 };
     S.loginError = null;
+    // 被拦下时界面必须回到服务端真实状态，不能停在“已关闭”的假象上。
+    const restore = () => {
+      const saved = S.settings && S.settings.loginMethods ? S.settings.loginMethods : {};
+      S.loginDraft = { password: saved.password === true, register: saved.register === true, huawei: saved.huawei === true };
+      S.body = settingsHTML(); renderMain();
+    };
     if (!next.password && !(S.ssoDraft && S.ssoDraft.enabled)) {
       S.loginError = '关闭账号密码登录前请先开启 SSO 登录，否则将无法登录。';
-      S.body = settingsHTML(); renderMain(); return;
+      restore(); return;
     }
     if (!next.password && !admins.count) {
       S.loginError = '还没有管理员通过 SSO 登录过，关闭账号密码登录会被服务端拒绝。请先用 SSO 登录一个管理员账号。';
-      S.body = settingsHTML(); renderMain(); return;
+      restore(); return;
     }
     S.saving = true;
     const button = $('[data-action="save-login-methods"]');
@@ -1183,7 +1193,7 @@
       await TW.login(account.trim(), password);
       S.notice = null;
       const me = await readMe();
-      if (me.role !== 'admin') { renderAuth(); return show('forbidden'); }
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
       await enter();
     } catch (e) {
       loginError(e.message || '登录失败，请重试');
@@ -1203,8 +1213,8 @@
     await TW.logout();
     S.me = null;
     S.notice = '已退出登录。';
-    renderAuth();
     show('login');
+    renderAuth('login');
   }
 
   function applyTheme(value) {
@@ -1335,11 +1345,9 @@
     if (S.phase !== 'ready') return;
     S.notice = '登录已过期，请重新登录。';
     S.me = null;
-    renderAuth();
     show('login');
+    renderAuth('login');
   });
 
-  applyTheme(TW.store.get('tw.theme'));
-  renderAuth();
-  boot();
+  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });
 })();
