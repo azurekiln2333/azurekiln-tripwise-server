@@ -1,0 +1,112 @@
+# OIDC SSO 登录配置
+
+行程有谱支持标准 OIDC（授权码 + PKCE）登录，可用于 Keycloak / Casdoor / Authentik / azurekiln-oauth2 等提供方。
+SSO 默认关闭，开启后与账号密码登录并存，也可以在面板里把密码登录关掉、只保留 SSO。
+
+## 1. 在 IdP 侧注册客户端
+
+| 项目 | 值 |
+|---|---|
+| 回调地址（Redirect URI） | `https://<你的域名>/api/auth/oidc/callback` |
+| 授权类型 | Authorization Code |
+| PKCE | 必须支持 `S256` |
+| Scope | `openid profile email`（至少 `openid`） |
+| 客户端认证 | `client_secret_basic`；公共客户端可留空 secret |
+
+回调地址必须与服务端计算出来的一致。服务端按下列顺序决定回调地址：
+
+1. 面板里保存的 `callbackUrl`；
+2. 环境变量 `PUBLIC_URL` + `/api/auth/oidc/callback`；
+3. 请求头推导（只有 `TRUST_PROXY=1` 才信任 `X-Forwarded-Proto` / `X-Forwarded-Host`）。
+
+反代部署时推荐显式设置 `PUBLIC_URL=https://<域名>`，避免推导错误。
+
+## 2. 通过面板配置（推荐）
+
+管理员在管理面板填写 issuer、clientId、clientSecret 等并保存：
+
+```text
+PUT  /api/admin/settings/sso        保存设置（clientSecret 留空 = 保持原值，null = 清除）
+POST /api/admin/settings/sso/test   对草稿做 discovery + JWKS 连通性测试
+GET  /api/admin/settings            读取设置（只返回 hasClientSecret，绝不回显明文）
+```
+
+保存时若关闭 SSO，会先经过防锁死护栏：如果密码登录已关闭、且没有任何 SSO 管理员，返回 `409 lockout_risk`，存储保持原样。
+
+## 3. 通过环境变量首次播种
+
+只有在 `db.settings.sso.issuer` 为空时才会播种；一旦在面板保存过，环境变量不再覆盖。
+
+```bash
+SETTINGS_ENCRYPTION_KEY=          # 64 位 hex 或 32 字节 base64；留空则用 DATA_DIR/master.key
+PUBLIC_URL=https://tripwise.example.com
+TRUST_PROXY=1
+OIDC_ALLOW_INSECURE_HTTP=0        # 仅本地调试允许 http://localhost
+SSO_ENABLED=1
+SSO_PROVIDER_NAME=统一身份认证
+OIDC_ISSUER=https://id.example.com/realms/tripwise
+OIDC_CLIENT_ID=tripwise-web
+OIDC_CLIENT_SECRET=
+OIDC_SCOPES=openid profile email
+OIDC_ADMIN_SUBJECTS=              # 逗号分隔的 sub，直接视为管理员
+OIDC_ADMIN_EMAILS=                # 逗号分隔的邮箱，需要 IdP 返回 email_verified=true
+```
+
+`SETTINGS_ENCRYPTION_KEY` 与 `DATA_DIR/master.key` 一旦丢失，已保存的 clientSecret 无法解密，
+登录会返回 `discovery_failed` 并在日志提示恢复密钥。请与数据库一起备份。
+
+## 4. 用户匹配规则
+
+- 只按 `(issuer, sub)` 匹配已有账号，**绝不按 email 关联本地账号**，防止同一邮箱被 IdP 账号接管。
+- `autoCreateUsers=false` 时，未匹配到的身份返回 `not_allowed`。
+- `allowedEmailDomains` 非空时，要求 IdP 返回 `email_verified === true` 且域名命中，否则 `not_allowed`。
+- `adminSubjects` 命中的 `sub` 直接成为管理员；`adminEmails` 命中的邮箱**必须** `email_verified === true`。
+
+## 5. 只保留 SSO 登录
+
+1. 先在面板确认 SSO 已启用且 `configured` 为 true；
+2. 用 SSO 登录一个会被提升为管理员的账号（`adminSubjects` / `adminEmails` 命中）；
+3. 在面板关闭「账号密码登录」「注册」「华为账号登录」。
+
+第 3 步的护栏要求存在一个 SSO 管理员，否则返回 `409 lockout_risk`。
+完成后 `GET /api/auth/config` 只会返回 `sso`，`POST /api/auth/login` 返回 `403 login_method_disabled`。
+
+## 6. 应急恢复
+
+- 临时开启密码登录：设置 `FORCE_PASSWORD_LOGIN=1` 并重启。它只影响「有效」开关，不会改写持久设置，
+  也不能用来绕过防锁死护栏关闭 SSO；处理完请尽快移除。
+- 忘记管理员密码：用 `node scripts/grant-admin.js <account>` 提权。
+- 需要彻底停用 SSO：设置 `FORCE_PASSWORD_LOGIN=1` 进入面板后，先开启密码登录，再关闭 SSO。
+
+## 7. 失败原因码
+
+回调失败时会 302 到 `/?auth_error=<reason>`（`next=/admin` 时为 `/admin?auth_error=<reason>`）：
+
+| reason | 含义 |
+|---|---|
+| `sso_disabled` | SSO 未启用或未配置 |
+| `transaction_expired` | 登录事务超过 10 分钟或 cookie 缺失 |
+| `state_mismatch` | `state` 与事务不符 |
+| `missing_code` | 回调缺少授权码 |
+| `provider_error` | IdP 返回了 `error` |
+| `discovery_failed` | 无法获取 discovery 文档 / 解密 clientSecret 失败 |
+| `token_exchange_failed` | 授权码换令牌失败 |
+| `invalid_id_token` | ID Token 验签或 claims 校验失败 |
+| `not_allowed` | 域名不在白名单、未验证邮箱或不允许自动创建 |
+| `account_disabled` | 本地账号已停用 |
+| `internal_error` | 其它内部错误（详见服务端日志） |
+
+回调成功时 302 到 `/#sso_code=<code>`（或 `/admin#sso_code=<code>`），随后前端用一次性码换令牌：
+
+```text
+POST /api/auth/sso/exchange   {"code": "<sso_code>"}
+→ { access_token, refresh_token, token_type, expires_in, user }
+```
+
+该码 60 秒过期且只能用一次。
+
+## 8. 安全说明
+
+- clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
+- 令牌不进入 URL：URL 里只有一次性 `sso_code`。
+- `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
