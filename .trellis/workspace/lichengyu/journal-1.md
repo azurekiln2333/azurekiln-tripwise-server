@@ -186,3 +186,16 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 用户授权后执行 git push --force-with-lease（显式 lease 锁定旧头 5732650）：5732650...e0a406b (forced update) 成功，仅在 eat/tw-web-frontend，origin/main 仍  233bab 未动。
 - 推送前遇一次 schannel SSL 握手失败，等 20s 后 ls-remote 恢复即继续，未无限重试。
 - PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/elease skipped（符合 PR 触发预期）。
+
+## 2026-12-04 — C2 删除后重建旧令牌复活修复（tw-pi-1，newapi/deepseek-v4.1-flash / max）
+
+- 轮换续接：上个会话 UND_ERR_SOCKET 后按 §3 轮换。核实两处路径（ServerProjects 与 Temp）指向同一工作树，分支 feat/tw-backend-platform，仅 implement.md 有未提交改动（勾选 16），HEAD 3e44efe。
+- 起点复核：359d1fb 之后 3e44efe `fix(auth): block recreated accounts from reviving old gateway tokens` 已落地删除→重建不再复活旧未登记 access/refresh 的守卫（墓碑带 userId+at、findGatewayTombstone、gatewayIdentityRecreated 接入 gatewayAccessAllowed/gatewayRefreshAllowed 与 refresh 路由）；新增真实 HTTP 回归 recreate 用例覆盖 delete→recreate→new login→new trip→旧 legacy access/refresh 全拒且读不到新行程、新会话与真正未映射 legacy 均正常。
+- 本轮仅做限定复查（不重做已通过范围）：npm test 46/46 + smoke 120/120，HEAD 3e44efe CI（push run 47272705977、PR run 47272715467）均 success。
+- 四项额外审查意见经实测确认已被现有代码满足，无需改动：
+  1. 原 payload.sub 名下行程/收藏保留：ownerIds() 同时跨 user.id 与 gatewaySub，离线探针（probe-a-ownership.js）证明两侧行程/收藏互通、getTrip 跨 id 可取；deleteUser 级联按 ownerIds 清理，管理归属一致。
+  2. gateway 模式本地 SSO 令牌登出不送上游：logout 仅对非本地解析令牌调 gatewayRevoke；已有测试 auth-gateway-compat.test.js:91 覆盖。
+  3. FORCE_PASSWORD_LOGIN 不夺走持久登录方式：getEffectiveMethods 仅覆盖有效状态，持久 settings 不变；updateLoginMethods 恒调 assertNotLockout。
+  4. grant-admin 须停服离线：scripts/grant-admin.js 明确警告先停服务，docs/deploy.md 同步要求。
+- 探针脚本与临时目录仅置于 Temp/azurekiln-tripwise-server-tw-backend-platform-20261204，回收不删。
+- 余项不变（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt 的 flaky 仍待 reviewer 具体证据。

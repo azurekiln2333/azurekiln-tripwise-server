@@ -675,3 +675,78 @@ test('gateway users never registered locally keep working after a mapped user is
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, 'legacy-unseen-access')).status, 404);
   assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: 'legacy-unseen-access' })).body.active, true);
 });
+
+test('recreating a deleted account never revives unregistered tokens issued before the delete', async (t) => {
+  const directory = makeTempDir('gateway-delete-recreate-');
+  t.after(() => recycleTempDir(directory));
+  const dbFile = path.join(directory, 'db.json');
+  writeDb(dbFile, seedUser());
+  const LEGACY_ACCESS = 'legacy-old-access';
+  const LEGACY_REFRESH = 'legacy-old-refresh';
+  const state = {
+    tokenCalls: 0, issued: new Map(), revocations: 0,
+    sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
+    // 上游始终认可删除前签发的旧令牌，并继续把它们自省成同一 sub/username。
+    introspectOverride: (token) => {
+      if (token === ADMIN_TOKEN) return { active: true, sub: 'gateway-admin-7', username: 'admin@example.com' };
+      if (token === LEGACY_ACCESS || token === LEGACY_REFRESH || state.issued.has(token)) {
+        return { active: true, sub: 'gateway-user-42', username: 'user@example.com' };
+      }
+      return undefined;
+    },
+  };
+  const mock = await gatewayMock(state);
+  t.after(() => mock.server.close());
+  const server = await startGateway(t, { directory, mock });
+
+  // 删除前：从未登记过的旧 legacy access 按兼容规则可用。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, LEGACY_ACCESS)).status, 200);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: LEGACY_ACCESS })).body.active, true);
+
+  // 用新密码登录一次，登记当前会话，再删除该用户。
+  const oldLogin = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
+  assert.equal(oldLogin.status, 200);
+  assert.equal((await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, ADMIN_TOKEN)).status, 200);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, oldLogin.body.access_token)).status, 401);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, LEGACY_ACCESS)).status, 401);
+
+  // 管理员重建同一 account（新 id），再用新密码登录。
+  const recreated = await jsonRequest(server.base, 'POST', '/api/admin/users', {
+    account: 'user@example.com', nickname: '重建用户', password: '654321',
+  }, ADMIN_TOKEN);
+  assert.equal(recreated.status, 201);
+  assert.notEqual(recreated.body.user.id, 'user-local');
+  const newLogin = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '654321' });
+  assert.equal(newLogin.status, 200, 'new login ' + JSON.stringify(newLogin.body));
+  const freshAccess = newLogin.body.access_token;
+
+  // 新会话正常可用：能建行程、能读回自己的数据、能刷新。
+  const newTrip = await jsonRequest(server.base, 'POST', '/api/trips', {
+    title: '新用户行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, freshAccess);
+  assert.equal(newTrip.status, 201);
+  const newTrips = await jsonRequest(server.base, 'GET', '/api/trips', undefined, freshAccess);
+  assert.equal(newTrips.status, 200);
+  assert.equal(JSON.stringify(newTrips.body).includes('新用户行程'), true);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, freshAccess)).status, 200);
+  const newRefresh = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: newLogin.body.refresh_token });
+  assert.equal(newRefresh.status, 200);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, newRefresh.body.access_token)).status, 200);
+
+  // 删除前的旧凭据一律拒绝，且不能读到新用户的数据。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, LEGACY_ACCESS)).status, 401);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: LEGACY_ACCESS })).body.active, false);
+  assert.notEqual((await jsonRequest(server.base, 'GET', '/api/trips', undefined, LEGACY_ACCESS)).status, 200);
+  const oldTrips = await jsonRequest(server.base, 'GET', '/api/trips', undefined, LEGACY_ACCESS);
+  assert.equal(JSON.stringify(oldTrips.body).includes('新用户行程'), false);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/favorites/kyoto', {}, LEGACY_ACCESS)).status, 401);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: LEGACY_REFRESH })).status, 401);
+
+  // 真正从未映射过的旧网关身份仍兼容（不受本次删除影响）。
+  const unseenState = state.introspectOverride;
+  state.introspectOverride = (token) => (token === 'legacy-unseen-other'
+    ? { active: true, sub: 'gateway-legacy-elsewhere' }
+    : unseenState(token));
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: 'legacy-unseen-other' })).body.active, true);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, 'legacy-unseen-other')).status, 404);
+});

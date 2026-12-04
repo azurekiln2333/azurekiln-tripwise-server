@@ -27,6 +27,8 @@
 - [x] F. 补齐原管理功能（父 design 2026-12-04 C2/C5 补充）：`POST /api/admin/trips` 指定 userId + `trip.create` 审计；`PUT /api/admin/users/:id` 本地账号规范唯一/保持 id 与关联并吊销旧会话；`POST /api/admin/users` 支持 `disabled` 布尔；`/api/admin/trips?q=` 含归属昵称、`/api/admin/destinations?q=` 含标签与 `published=true|false` 筛选
 - [x] 14. 合并提交标题改为 `chore(merge): merge origin/main into feat/tw-backend-platform`（60dfb85 后 rebase 重写，仅本 feature 分支，未推历史原样复用）
 - [x] 15. 网关孤儿身份（父 design §13 C2 审查 P1/P2）：本地映射用户删除后，`authenticate` 与 `/api/introspect` 一律拒绝（含 access 读写 401），仅放宽真正未映射过的旧网关令牌；`deleteUser` 保留登记行并置 `revoked`，写入 `gatewayTombstones`（账号/sub）。`2276a65`；测试 11/11，反证摘掉孤儿判断即 2 例失败；`settle()` 固定 150ms 已全部换成 `waitForPersisted`（5s 有界轮询）
+- [x] 16. 删除后重建同账号不得复活旧令牌（复查阻塞）：墓碑改由 `deleteUser` 写入 `userId` + 删除时间 `at`，新增 `db.findGatewayTombstone()`；`auth.gatewayIdentityRecreated(user, payload)` 判定「当前用户创建于墓碑之后」，`gatewayAccessAllowed` / `gatewayRefreshAllowed` 对**未登记**令牌据此拒绝，`refresh` 路由把自省 payload 传入。已登记令牌仍走原版本/状态校验。`3e44efe`；新增真实 HTTP 回归 delete→recreate→new login→new trip→旧 legacy access/refresh 全拒且读不到新行程，新旧会话与真正未映射 legacy 均正常；反证摘掉守卫即新 1 例失败。全量 46/46 + smoke 120/120
+- [x] 17. 四项额外审查意见复查（不改动，现有实现已满足）：①原 `payload.sub` 名下行程/收藏保留——`ownerIds()` 跨 `user.id` 与 `gatewaySub`，离线探针证明两侧互通且 `getTrip` 跨 id 可取，`deleteUser` 级联按 `ownerIds` 清理；②gateway 模式本地 SSO 登出不送上游——`logout` 仅对非本地令牌 `gatewayRevoke`，`auth-gateway-compat.test.js` 覆盖；③`FORCE_PASSWORD_LOGIN` 不夺走持久登录方式——`getEffectiveMethods` 仅覆盖有效状态、`updateLoginMethods` 恒调 `assertNotLockout`；④`grant-admin` 须停服离线——脚本警告与 `docs/deploy.md` 一致。HEAD `3e44efe`，CI（push 47272705977/PR 47272715467）success
 
 ## 验证命令
 
