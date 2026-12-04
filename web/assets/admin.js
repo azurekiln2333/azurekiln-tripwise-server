@@ -1213,6 +1213,8 @@
     await TW.logout();
     S.me = null;
     S.notice = '已退出登录。';
+    // 登出后重读登录方式：期间可能在设置页开启或关闭了 SSO/华为登录（authConfig 有缓存，必须强制刷新）。
+    try { S.auth = await TW.authConfig({ force: true }); } catch (_) { /* 保留旧快照，至少不阻断登录 */ }
     show('login');
     renderAuth('login');
   }
