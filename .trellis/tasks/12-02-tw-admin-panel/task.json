@@ -3,7 +3,7 @@
   "name": "tw-admin-panel",
   "title": "C5 管理面板接入真实管理 API",
   "description": "管理面板接 /api/admin/*：登录门、概览/用户/行程/目的地/操作记录、登录方式开关与防锁死提示、SSO 配置与测试连接、只留 SSO 引导",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
