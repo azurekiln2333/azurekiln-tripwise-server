@@ -44,11 +44,6 @@ async function waitFor(predicate, timeoutMs = 5000) {
   }
 }
 
-async function settle() {
-  // db.scheduleSave 防抖 50ms；等落盘后再读文件断言。
-  await new Promise((resolve) => setTimeout(resolve, 150));
-}
-
 /**
  * 模拟网关：password grant 发递增令牌；refresh 换一对新令牌；introspect 按当前令牌表回显 sub/username/iat。
  * 故意不感知本地吊销，用来证明本地登记能挡住服务外换票。
@@ -213,8 +208,7 @@ test('gateway rotation, password reset and disable-reenable invalidate old sessi
   assert.equal(state.revocations, 2);
 
   // 只存 SHA-256 哈希，无明文令牌。
-  await settle();
-  const stored = readDb(dbFile);
+  const stored = await waitForPersisted(dbFile, (data) => (data.gatewaySessions || []).length > 0);
   const sessions = stored.gatewaySessions;
   assert.ok(sessions.length > 0, 'gatewaySessions should record issued sessions');
   assert.doesNotMatch(JSON.stringify(stored), /"(access|refresh)-\d+"/, 'plaintext gateway tokens must not be persisted');
@@ -288,8 +282,8 @@ test('gateway refresh revalidates the user after awaiting upstream during reset 
   assert.notEqual(deleteResult.status, 200);
   assert.equal(deleteResult.body.access_token, undefined);
 
-  // 被删除用户不再拥有任何登记会话。
-  await settle();
+  // 被删除用户已从库中消失（有界轮询，不用固定 sleep）。
+  await waitForPersisted(dbFile, (data) => !data.users.some((user) => user.id === 'user-local'));
   assert.equal(readDb(dbFile).users.some((user) => user.id === 'user-local'), false);
 });
 
@@ -317,7 +311,7 @@ test('gateway sessions stay compatible for users without a reset version', async
   const legacyRefresh = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: 'unregistered-legacy-refresh' });
   assert.equal(legacyRefresh.status, 200, 'legacy ' + JSON.stringify(legacyRefresh.body));
   assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, legacyRefresh.body.access_token)).status, 200);
-  await settle();
+  await waitForPersisted(path.join(directory, 'db.json'), (data) => (data.gatewaySessions || []).length > 0);
   const sessions = readDb(path.join(directory, 'db.json')).gatewaySessions;
   assert.ok(sessions.every((entry) => entry.version === null));
 
@@ -405,8 +399,7 @@ test('gateway login revalidates the snapshot after awaiting upstream during dele
   const resetDuringLogin = await jsonRequest(restarted.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(resetDuringLogin.status, 401);
   assert.equal(resetDuringLogin.body.access_token, undefined);
-  await settle();
-  const afterReset = readDb(dbFile);
+  const afterReset = await waitForPersisted(dbFile, (data) => (data.gatewaySessions || []).length === 0);
   assert.equal(afterReset.gatewaySessions.length, 0, 'no session may be registered under the reset version');
   // 重置前上游已经发出的令牌也不可用。
   assert.equal((await jsonRequest(restarted.base, 'GET', '/api/me', undefined, 'access-4')).status, 401);
@@ -430,8 +423,8 @@ test('gateway refresh never returns tokens for a deleted or unregistered local u
   // 删除用户：登记会话同时清理，旧 refresh 在申请上游前就被拒绝。
   const removed = await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, ADMIN_TOKEN);
   assert.equal(removed.status, 200);
-  await settle();
-  const removedEntry = readDb(dbFile);
+  const removedEntry = await waitForPersisted(dbFile, (data) =>
+    !(data.gatewaySessions || []).some((entry) => entry.status === 'active'));
   assert.equal((removedEntry.gatewaySessions || []).some((entry) => entry.status === 'active'), false);
   const refreshAfterDelete = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token });
   assert.equal(refreshAfterDelete.status, 401);
@@ -551,8 +544,8 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   const legacy = await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: 'legacy-refresh-old' });
   assert.equal(legacy.status, 200, 'legacy ' + JSON.stringify(legacy.body));
   assert.ok(legacy.body.access_token);
-  await settle();
-  const stored = readDb(dbFile);
+  const stored = await waitForPersisted(dbFile, (data) =>
+    (data.gatewaySessions || []).some((entry) => entry.status === 'active'));
   const entries = stored.gatewaySessions.filter((entry) => entry.status === 'active');
   assert.ok(entries.length > 0);
   assert.ok(entries.every((entry) => entry.userId === 'user-local'), 'sessions are bound to the mapped local user');
@@ -578,8 +571,8 @@ test('legacy unregistered refresh maps to a user and keeps working, and never cr
   assert.equal(crossed.body.refresh_token, undefined);
   assert.equal(crossed.body.error, 'invalid_grant');
   // 换票过程中发出的新 access 不得被错登为另一用户：拒绝的刷新不得留下任何 new-version 登记。
-  await settle();
-  const afterCross = readDb(dbFile);
+  const afterCross = await waitForPersisted(dbFile, (data) =>
+    (data.gatewaySessions || []).every((entry) => entry.userId !== 'user-other' || entry.status !== 'active'));
   assert.equal(afterCross.gatewaySessions.some((entry) => entry.userId === 'user-other' && entry.status === 'active'), false);
   assert.equal(afterCross.gatewaySessions.some((entry) => entry.status === 'active' &&
     !['user-local', 'user-other'].includes(entry.userId)), false);
@@ -600,10 +593,85 @@ test('gateway refresh refuses when upstream introspection is unavailable', async
 
   const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
   assert.equal(login.status, 200);
-  await settle();
+  // 停服前确认本次登录的 refresh 已登记落盘，避免 shutdown 快照覆盖。
+  await waitForRecordedSessions(path.join(directory, 'db.json'), [login.body.refresh_token]);
   await server.stop();
   const restarted = await startGateway(t, { directory, mock });
   const refreshed = await jsonRequest(restarted.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token });
   assert.equal(refreshed.status, 401);
   assert.equal(refreshed.body.access_token, undefined);
+});
+test('deleting a mapped gateway user revokes every protected read and write', async (t) => {
+  const directory = makeTempDir('gateway-deleted-access-');
+  t.after(() => recycleTempDir(directory));
+  const dbFile = path.join(directory, 'db.json');
+  writeDb(dbFile, seedUser());
+  const state = {
+    tokenCalls: 0, issued: new Map(), revocations: 0,
+    sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
+  };
+  const mock = await gatewayMock(state);
+  t.after(() => mock.server.close());
+  const server = await startGateway(t, { directory, mock });
+
+  const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
+  assert.equal(login.status, 200);
+  const access = login.body.access_token;
+  // 删除前：读、写、自省均可用。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, access)).status, 200);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/trips', {
+    title: '删除前行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, access)).status, 201);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/trips', undefined, access)).status, 200);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: access })).body.active, true);
+
+  const removed = await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, ADMIN_TOKEN);
+  assert.equal(removed.status, 200);
+
+  // 删除后：上游仍认这个令牌，但本地映射用户已不存在 → 所有受保护读写与自省一律拒绝。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, access)).status, 401);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: access })).body.active, false);
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/trips', undefined, access)).status, 401);
+  const created = await jsonRequest(server.base, 'POST', '/api/trips', {
+    title: '删除后创建', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, access);
+  assert.equal(created.status, 401);
+  assert.equal(created.body.trip, undefined);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/favorites/kyoto', {}, access)).status, 401);
+  // 刷新也不得复活该身份。
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token })).status, 401);
+});
+
+test('gateway users never registered locally keep working after a mapped user is deleted', async (t) => {
+  const directory = makeTempDir('gateway-unregistered-after-delete-');
+  t.after(() => recycleTempDir(directory));
+  const dbFile = path.join(directory, 'db.json');
+  writeDb(dbFile, seedUser());
+  const state = {
+    tokenCalls: 0, issued: new Map(), revocations: 0,
+    sub: 'gateway-user-42', username: 'user@example.com', adminAccount: 'admin@example.com',
+    // 上游仍认一条本地从未映射过的旧令牌（无 username，避免与已删除账号混同）。
+    // 管理员令牌须继续可用，否则删除动作本身会被自己的 override 挡住。
+    introspectOverride: (token) => {
+      if (token === ADMIN_TOKEN) return { active: true, sub: 'gateway-admin-7', username: 'admin@example.com' };
+      if (token === 'legacy-unseen-access') return { active: true, sub: 'gateway-legacy-99' };
+      if (/^(access|refresh)-\d+$/.test(token)) return { active: true, sub: 'gateway-user-42', username: 'user@example.com' };
+      return undefined;
+    },
+  };
+  const mock = await gatewayMock(state);
+  t.after(() => mock.server.close());
+  const server = await startGateway(t, { directory, mock });
+
+  const login = await jsonRequest(server.base, 'POST', '/api/auth/login', { account: 'user@example.com', password: '123456' });
+  assert.equal(login.status, 200);
+  assert.equal((await jsonRequest(server.base, 'DELETE', '/api/admin/users/user-local', undefined, ADMIN_TOKEN)).status, 200);
+  // 已删除身份的令牌被拒…
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, login.body.access_token)).status, 401);
+  // …受保护读写同样 401（不只在 /api/me 生效）。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/trips', undefined, login.body.access_token)).status, 401);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/favorites/kyoto', {}, login.body.access_token)).status, 401);
+  // …但从未映射过的旧网关用户仍按兼容规则放行：能通过鉴权（身份无本地行时按既有语义 404）。
+  assert.equal((await jsonRequest(server.base, 'GET', '/api/me', undefined, 'legacy-unseen-access')).status, 404);
+  assert.equal((await jsonRequest(server.base, 'POST', '/api/introspect', { token: 'legacy-unseen-access' })).body.active, true);
 });

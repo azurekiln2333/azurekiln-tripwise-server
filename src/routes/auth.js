@@ -107,8 +107,8 @@ function login(ctx) {
         // 登记网关会话（只存哈希），以便重置/停用后旧 refresh 不能绕过本地吊销。
         const version = user.tokensValidAfter || null;
         const expiresAt = typeof tokens.expires_in === 'number' ? Date.now() + tokens.expires_in * 1000 : null;
-        if (tokens.access_token) auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: user.id, version, expiresAt });
-        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: user.id, version });
+        if (tokens.access_token) auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: user.id, version, expiresAt, gatewaySub: user.gatewaySub || accountKey });
+        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: user.id, version, gatewaySub: user.gatewaySub || accountKey });
         ctx.json(200, { ...tokens, user: auth.publicUser(db.findUserById(user.id) || user) });
       } catch (err) {
         ctx.json(err.status || 502, {
@@ -235,8 +235,8 @@ function refresh(ctx) {
         // 轮转：旧 refresh 登记失效，按当前版本登记新令牌。
         db.revokeGatewaySession(refreshToken);
         const expiresAt = typeof tokens.expires_in === 'number' ? Date.now() + tokens.expires_in * 1000 : null;
-        auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: fresh.id, version: expectedVersion, expiresAt });
-        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: fresh.id, version: expectedVersion });
+        auth.registerGatewaySession({ token: tokens.access_token, tokenType: 'access', userId: fresh.id, version: expectedVersion, expiresAt, gatewaySub: fresh.gatewaySub || identityUser.gatewaySub || null });
+        if (tokens.refresh_token) auth.registerGatewaySession({ token: tokens.refresh_token, tokenType: 'refresh', userId: fresh.id, version: expectedVersion, gatewaySub: fresh.gatewaySub || identityUser.gatewaySub || null });
         ctx.json(200, tokens);
       } catch (err) {
         ctx.json(err.status || 502, { error: err.code || 'invalid_grant', error_description: err.message });
@@ -297,7 +297,9 @@ function introspectRoute(ctx) {
     if (!payload && oauth2.gatewayEnabled()) {
       const identity = await oauth2.introspect(token);
       const user = identity && auth.gatewayUser(identity);
-      return ctx.json(200, identity && !(user && (user.disabled || !auth.gatewayAccessAllowed(token, identity, user)))
+      // 与 authenticate 一致：映射用户已不存在（孤儿令牌）时必须 active:false，不能回显上游身份。
+      const orphaned = identity && !user && auth.gatewayIdentityOrphaned(token, identity);
+      return ctx.json(200, identity && !orphaned && !(user && (user.disabled || !auth.gatewayAccessAllowed(token, identity, user)))
         ? identity : { active: false });
     }
     const user = payload && db.findUserById(payload.sub);

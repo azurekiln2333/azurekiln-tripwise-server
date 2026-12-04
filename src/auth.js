@@ -66,6 +66,10 @@ async function authenticate(request) {
     if (!payload) return null;
     const user = gatewayUser(payload);
     if (user && user.disabled) return null;
+    // 曾映射到本地用户（登记过会话，或该 sub 被记为 gatewaySub）但用户已不存在：必须拒绝，
+    // 不得返回 user=null 的可用身份——下游按 payload.sub 查库会落到已删用户遗留的历史数据上。
+    // 仅保留真正未注册过的旧网关用户兼容（迁移前签发、本地从未映射）。
+    if (!user && gatewayIdentityOrphaned(token, payload)) return null;
     // 网关侧 iat 不可靠（可能缺省或来自另一签发方）：登记会话的版本是权威，不再用 iat 二次判定。
     if (user && !gatewayAccessAllowed(token, payload, user)) return null;
     return {
@@ -88,6 +92,21 @@ function gatewayUser(payload) {
     db.saveUser(user);
   }
   return user;
+}
+
+/**
+ * 该网关令牌是否属于「曾映射、现已无本地用户」的身份（父 design §13 C2 审查补充）。
+ * 只有两种真实场景会走到这里（gatewayUser 已返回 null）：
+ * 1. 这个令牌在本地登记过：登记行带 userId，用户删除后会成为孤儿；
+ * 2. 同一上游 sub 仍有其它登记行（含已吊销），说明它曾映射到本地用户。
+ * 其余（本地从未见过的旧令牌）保持兼容，返回 false。
+ */
+function gatewayIdentityOrphaned(token, payload) {
+  const entry = db.findGatewaySession(token);
+  if (entry && entry.userId !== undefined && entry.userId !== null) return true;
+  const sub = typeof payload.sub === 'string' ? payload.sub : '';
+  if (db.isGatewayTombstoned(payload.username, sub)) return true;
+  return sub ? db.hasGatewaySessionsForSub(sub) : false;
 }
 
 function tokenIsCurrent(payload, user, local = true) {
@@ -162,9 +181,9 @@ function registeredSessionUser(token, tokenType = 'refresh') {
 }
 
 /** 登记网关 access/refresh 会话（db 层包 SHA-256，不存明文）。version 由调用方在换票后按当前用户状态给出。 */
-function registerGatewaySession({ token, tokenType, userId, version = null, expiresAt = null }) {
+function registerGatewaySession({ token, tokenType, userId, version = null, expiresAt = null, gatewaySub = null }) {
   if (!token || !userId) return null;
-  return db.recordGatewaySession({ token, tokenType, userId, version: version || null, expiresAt });
+  return db.recordGatewaySession({ token, tokenType, userId, version: version || null, expiresAt, gatewaySub });
 }
 
 function recordLogin(user) {
@@ -201,4 +220,5 @@ module.exports = {
   issueLocalTokens, publicUser, authenticate, requireAuth, requireAdmin, isAdmin,
   tokenIsCurrent, invalidateSessions, recordLogin, gatewayUser,
   gatewayAccessAllowed, gatewayRefreshAllowed, registerGatewaySession, registeredSessionUser,
+  gatewayIdentityOrphaned,
 };

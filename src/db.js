@@ -14,6 +14,8 @@ const EMPTY = {
   users: [], trips: [], favorites: {}, revokedJti: [],
   destinations: [], settings: {}, events: [],
   gatewaySessions: [],
+  // 已删除网关身份的墓碑（只存账号/sub 与时间）：用于拒绝上游仍认可的孤儿令牌。
+  gatewayTombstones: [],
 };
 
 const SSO_DEFAULTS = {
@@ -174,13 +176,32 @@ function deleteUser(id) {
   const data = load();
   const before = data.users.length;
   const ids = ownerIds(id);
+  const removed = data.users.filter((user) => user.id === id);
   data.users = data.users.filter((user) => user.id !== id);
   data.trips = data.trips.filter((trip) => !ids.includes(trip.userId));
   for (const key of ids) delete data.favorites[key];
-  // 删除的用户不得再拥有可用的网关会话登记（含迁移前未登记的旧 identity 复活路径）。
-  data.gatewaySessions = data.gatewaySessions.filter((entry) => !ids.includes(entry.userId));
+  // 删除用户的网关会话一律作废；保留登记行（只存哈希）作为审计痕迹。
+  for (const entry of data.gatewaySessions) {
+    if (ids.includes(entry.userId)) entry.status = 'revoked';
+  }
+  // 记录墓碑：上游仍可能认可该账号/sub 的旧令牌，必须能识别为「曾映射、已删除」。
+  for (const user of removed) {
+    const keys = [String(user.account || '').toLowerCase(), user.gatewaySub].filter(Boolean);
+    for (const key of keys) {
+      if (!data.gatewayTombstones.some((item) => item.key === key)) {
+        data.gatewayTombstones.push({ key, at: new Date().toISOString() });
+      }
+    }
+  }
   scheduleSave();
   return data.users.length < before;
+}
+
+/** 该账号/sub 是否属于已删除的网关身份（墓碑命中）。 */
+function isGatewayTombstoned(...keys) {
+  const normalized = keys.filter(Boolean).map((key) => String(key).trim().toLowerCase());
+  if (!normalized.length) return false;
+  return load().gatewayTombstones.some((item) => normalized.includes(String(item.key).toLowerCase()));
 }
 
 // ---------- trips ----------
@@ -307,14 +328,14 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
-/** 记录一次网关会话（access/refresh）。version 为用户当时的 tokensValidAfter。 */
-function recordGatewaySession({ token, tokenType, userId, version, expiresAt = null }) {
+/** 记录一次网关会话（access/refresh）。version 为用户当时的 tokensValidAfter；gatewaySub 为上游 sub（用于用户删除后识别孤儿令牌）。 */
+function recordGatewaySession({ token, tokenType, userId, version, expiresAt = null, gatewaySub = null }) {
   if (!token || !userId) return null;
   const db = load();
   const digest = hashToken(token);
   const existing = db.gatewaySessions.find((item) => item.digest === digest);
   const entry = {
-    digest, tokenType, userId, version: version || null, expiresAt,
+    digest, tokenType, userId, version: version || null, expiresAt, gatewaySub: gatewaySub || null,
     status: 'active', createdAt: new Date().toISOString(),
   };
   if (existing) {
@@ -345,6 +366,12 @@ function findGatewaySession(token) {
   if (!token) return null;
   const digest = hashToken(token);
   return load().gatewaySessions.find((item) => item.digest === digest) || null;
+}
+
+/** 是否有该上游 sub 的登记痕迹（含已吊销/已删除用户的孤儿行）。 */
+function hasGatewaySessionsForSub(sub) {
+  if (!sub) return false;
+  return load().gatewaySessions.some((item) => item.gatewaySub === sub);
 }
 
 function revokeGatewaySession(token) {
@@ -390,6 +417,8 @@ module.exports = {
   hashToken,
   recordGatewaySession,
   findGatewaySession,
+  hasGatewaySessionsForSub,
+  isGatewayTombstoned,
   revokeGatewaySession,
   revokeGatewaySessionsForUser,
 };
