@@ -604,13 +604,213 @@
     }
   }
 
-  // ---------- 占位：后续小步填充 ----------
-  async function showTripDetails() { toast('行程详情尚未接入', true); }
-  async function showTripEditor() { toast('行程编辑尚未接入', true); }
-  async function showDestinationDetails() { toast('目的地详情尚未接入', true); }
-  async function showDestinationEditor() { toast('目的地编辑尚未接入', true); }
-  async function loadSettings() { S.settingsBody = loadingBox(); renderMain(); }
-  async function loadEvents() { S.body = errorBox('操作记录尚未接入', false); renderMain(); }
+  // ---------- 行程 ----------
+  async function showTripDetails(id) {
+    let trip = null;
+    try { trip = (await TW.admin.trips.get(id)).trip; } catch (e) { trip = null; }
+    if (!trip) return toast('记录已不存在，请刷新列表', true);
+    S.dialog = { mode: 'details', kind: 'trips', id };
+    const pair = (label, value) => '<li><small>' + esc(label) + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
+    const counts = trip.counts || {};
+    let body = '<ul class="admin-detail-list">' + pair('行程', trip.title) + pair('目的地', trip.destination)
+      + pair('归属用户', (trip.owner && (trip.owner.nickname + ' · ' + trip.owner.account)) || '未知用户')
+      + pair('出行日期', String(trip.startDate).slice(0, 10) + ' 至 ' + String(trip.endDate).slice(0, 10))
+      + pair('预算', money(trip.budget)) + pair('备注', trip.note) + '</ul>';
+    body += '<h3 class="h3">每日安排</h3>';
+    const activities = (trip.activities || []).slice().sort((a, b) => (a.dayIndex || 0) - (b.dayIndex || 0) || String(a.time || '').localeCompare(String(b.time || '')));
+    if (!activities.length) body += '<p class="small muted">尚未添加安排。</p>';
+    else {
+      const days = new Map();
+      for (const item of activities) {
+        const key = item.dayIndex || 0;
+        if (!days.has(key)) days.set(key, []);
+        days.get(key).push(item);
+      }
+      body += [...days.entries()].map(([day, rows]) => '<h4 class="admin-day-head">第 ' + (day + 1) + ' 天</h4><ul class="admin-detail-list">' + rows.map((a) => '<li><small>' + esc([a.date, a.time].filter(Boolean).join(' · ') || '未定时间') + (a.done ? ' · 已完成' : '') + '</small><span>' + esc(a.title) + '</span>' + (a.note ? '<span class="admin-detail-copy">' + esc(a.note) + '</span>' : '') + '</li>').join('') + '</ul>').join('');
+    }
+    body += '<h3 class="h3">关联内容</h3><ul class="admin-detail-list">'
+      + pair('行程子项', '安排 ' + (counts.activities || 0) + ' · 待办 ' + (counts.todos || 0) + ' · 行李 ' + (counts.packing || 0) + ' · 花费 ' + (counts.expenses || 0) + ' · 预订 ' + (counts.bookings || 0) + ' · 日记 ' + (counts.journal || 0) + ' · 成员 ' + (counts.members || 0))
+      + '</ul>';
+    showDialog('行程详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="trips" data-id="' + esc(id) + '">编辑行程</button>');
+  }
+
+  async function userChoices(selected) {
+    const data = await TW.admin.users.list({ page: 1, pageSize: 100 });
+    const options = (data.items || []).map((user) => ({ value: user.id, label: user.nickname + ' · ' + user.account + (user.disabled ? '（已停用）' : '') }));
+    if (selected && !options.some((option) => option.value === selected)) options.unshift({ value: selected, label: '当前归属（不在前 100 个账号中）' });
+    return options;
+  }
+
+  async function showTripEditor(id) {
+    let trip = {};
+    if (id) {
+      try { trip = (await TW.admin.trips.get(id)).trip; } catch (e) { trip = null; }
+      if (!trip) return toast('记录已不存在，请刷新列表', true);
+    }
+    let owners = [];
+    try { owners = await userChoices(trip.owner && trip.owner.id); } catch (e) { owners = []; }
+    if (!owners.length) return toast('请先在用户管理中创建至少一个账号', true);
+    S.dialog = { mode: 'edit', kind: 'trips', id: id || null };
+    S.dialog.userIds = owners.map((option) => option.value);
+    const fields = field('edit-title', '行程名称', trip.title, { attrs: 'maxlength="100"' })
+      + field('edit-user', '归属用户', (trip.owner && trip.owner.id) || owners[0].value, { options: owners, hint: '选择其他账号即把这段行程转移给该用户。' })
+      + field('edit-destination', '目的地', trip.destination, { attrs: 'maxlength="80"' })
+      + '<div class="form-grid">' + field('edit-start', '出发日期', String(trip.startDate || today()).slice(0, 10), { type: 'date' }) + field('edit-end', '返回日期', String(trip.endDate || today()).slice(0, 10), { type: 'date' }) + '</div>'
+      + field('edit-budget', '预算（元）', trip.budget == null ? '' : trip.budget, { optional: true, type: 'number', attrs: 'min="0.01" step="0.01" inputmode="decimal"' })
+      + field('edit-note', '行程备注', trip.note, { optional: true, textarea: true, attrs: 'maxlength="2000"' });
+    showDialog((id ? '编辑行程' : '新建行程'), '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields,
+      cancelButton + '<button type="button" class="btn btn-primary" data-action="save-trip">保存</button>', id ? '可修改基础字段或转移归属' : '为指定用户创建一段新行程');
+  }
+
+  function collectTrip() {
+    const value = {
+      title: inputValue('edit-title'), userId: inputValue('edit-user'), destination: inputValue('edit-destination'),
+      startDate: inputValue('edit-start'), endDate: inputValue('edit-end'), note: inputValue('edit-note'),
+    };
+    const budget = inputValue('edit-budget');
+    value.budget = budget === '' ? null : Number(budget);
+    const errors = {};
+    if (!value.title) errors['edit-title'] = '请填写行程名称';
+    else if (value.title.length > 100) errors['edit-title'] = '行程名称不能超过 100 个字';
+    if (!value.destination) errors['edit-destination'] = '请填写目的地';
+    if (!isDate(value.startDate)) errors['edit-start'] = '请选择有效的出发日期';
+    if (!isDate(value.endDate)) errors['edit-end'] = '请选择有效的返回日期';
+    else if (isDate(value.startDate) && value.endDate < value.startDate) errors['edit-end'] = '返回日期不能早于出发日期';
+    if (!(S.dialog.userIds || []).includes(value.userId)) errors['edit-user'] = '请选择归属用户';
+    if (value.budget !== null && (!Number.isFinite(value.budget) || value.budget <= 0)) errors['edit-budget'] = '预算需为大于 0 的数字';
+    return { value, errors };
+  }
+
+  async function saveTrip() {
+    if (S.saving || !S.dialog) return;
+    const form = collectTrip();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-trip"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      if (S.dialog.id) await TW.admin.trips.update(S.dialog.id, form.value);
+      else await TW.admin.trips.create(form.value);
+      closeDialog();
+      toast('已保存');
+      await loadList();
+    } catch (e) {
+      showErrors({}, e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-trip"]');
+      if (again) { again.disabled = false; again.textContent = '保存'; }
+    }
+  }
+
+  // ---------- 目的地 ----------
+  async function findDestination(id) {
+    const data = await TW.admin.destinations.list({ page: 1, pageSize: 100 });
+    return (data.items || []).find((item) => item.id === id) || null;
+  }
+
+  async function showDestinationDetails(id) {
+    let item = null;
+    try { item = await findDestination(id); } catch (e) { item = null; }
+    if (!item) return toast('记录已不存在，请刷新列表', true);
+    S.dialog = { mode: 'details', kind: 'destinations', id };
+    const pair = (label, value) => '<li><small>' + esc(label) + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
+    let body = '<ul class="admin-detail-list">' + pair('目的地', item.name) + pair('所属地区', item.region)
+      + pair('介绍', item.summary) + pair('最佳季节', item.bestSeason) + pair('建议天数', (item.suggestedDays == null ? '未填写' : item.suggestedDays + ' 天'))
+      + pair('标签', (item.tags || []).join('、')) + pair('发布状态', item.published === false ? '草稿' : '已发布') + '</ul>';
+    const highlights = item.highlights || [];
+    body += '<h3 class="h3">推荐亮点</h3>' + (highlights.length ? '<ul class="admin-detail-list">' + highlights.map((h) => '<li><span>' + esc(h) + '</span></li>').join('') + '</ul>' : '<p class="small muted">尚未填写亮点。</p>');
+    const plan = item.dailyPlan || [];
+    body += '<h3 class="h3">每日安排</h3>' + (plan.length ? plan.map((day, index) => '<h4 class="admin-day-head">第 ' + (index + 1) + ' 天</h4><p class="admin-detail-copy">' + esc((day || []).join('；')) + '</p>').join('') : '<p class="small muted">尚未填写每日安排。</p>');
+    showDialog('目的地详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="destinations" data-id="' + esc(id) + '">编辑目的地</button>');
+  }
+
+  async function showDestinationEditor(id) {
+    let item = {};
+    if (id) {
+      try { item = await findDestination(id); } catch (e) { item = null; }
+      if (!item) return toast('记录已不存在，请刷新列表', true);
+    }
+    S.dialog = { mode: 'edit', kind: 'destinations', id: id || null };
+    const fields = (id ? '' : '<div class="form-grid">' + field('edit-id', '目的地 id', '', { optional: true, attrs: 'maxlength="40" placeholder="例如 kyoto"', hint: '2–40 位小写字母、数字或连字符，留空由服务端生成。' }) + '</div>')
+      + '<div class="form-grid">' + field('edit-name', '目的地名称', item.name, { attrs: 'maxlength="40"' }) + field('edit-region', '所属地区', item.region, { attrs: 'maxlength="80"' }) + '</div>'
+      + field('edit-summary', '目的地介绍', item.summary, { textarea: true, attrs: 'maxlength="1000"' })
+      + '<div class="form-grid">' + field('edit-season', '最佳季节', item.bestSeason, { optional: true, attrs: 'maxlength="100"' }) + field('edit-days', '建议天数', item.suggestedDays || 3, { type: 'number', attrs: 'min="1" max="14" step="1"' }) + '</div>'
+      + field('edit-tags', '标签', (item.tags || []).join('、'), { optional: true, attrs: 'maxlength="120"', hint: '用顿号或中英文逗号分隔，最多 8 个。' })
+      + field('edit-highlights', '推荐亮点', (item.highlights || []).join('\n'), { optional: true, textarea: true, rows: 4, hint: '每行一条。' })
+      + field('edit-plan', '每日安排', (item.dailyPlan || []).map((day) => (day || []).join('；')).join('\n'), { optional: true, textarea: true, rows: 5, hint: '每行一天，同一天的活动用“；”分隔。' })
+      + check('edit-published', '发布到目的地目录', '关闭时为草稿，前台目录与生成行程不展示。', id ? item.published !== false : false);
+    showDialog((id ? '编辑目的地' : '添加目的地'), '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields,
+      cancelButton + '<button type="button" class="btn btn-primary" data-action="save-destination">保存</button>', id ? '修改介绍、标签与发布状态' : '新建默认保存为草稿');
+  }
+
+  const splitTags = (text) => text.split(/[、,，]/).map((v) => v.trim()).filter(Boolean);
+  const lines = (text) => text.split(/\r?\n/).map((v) => v.trim()).filter(Boolean);
+
+  function collectDestination() {
+    const value = {
+      name: inputValue('edit-name'), region: inputValue('edit-region'), summary: inputValue('edit-summary'),
+      bestSeason: inputValue('edit-season'), suggestedDays: Number(inputValue('edit-days')),
+      tags: splitTags(inputValue('edit-tags')),
+      highlights: lines(inputValue('edit-highlights')),
+      dailyPlan: lines(inputValue('edit-plan')).map((day) => day.split(/[；;]/).map((v) => v.trim()).filter(Boolean)),
+      published: $('#edit-published').checked,
+    };
+    if (!S.dialog.id) {
+      const custom = inputValue('edit-id');
+      if (custom) value.id = custom;
+    }
+    const errors = {};
+    if (value.id && !/^[a-z0-9-]{2,40}$/.test(value.id)) errors['edit-id'] = '目的地 id 需为 2–40 位小写字母、数字或连字符';
+    if (!value.name) errors['edit-name'] = '请填写目的地名称';
+    else if (value.name.length > 40) errors['edit-name'] = '名称不能超过 40 个字';
+    if (!value.region) errors['edit-region'] = '请填写所属地区';
+    if (!value.summary) errors['edit-summary'] = '请填写目的地介绍';
+    if (!Number.isInteger(value.suggestedDays) || value.suggestedDays < 1 || value.suggestedDays > 14) errors['edit-days'] = '建议天数需为 1 至 14 的整数';
+    if (value.tags.length > 8) errors['edit-tags'] = '最多填写 8 个标签';
+    return { value, errors };
+  }
+
+  async function saveDestination() {
+    if (S.saving || !S.dialog) return;
+    const form = collectDestination();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-destination"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      if (S.dialog.id) await TW.admin.destinations.update(S.dialog.id, form.value);
+      else await TW.admin.destinations.create(form.value);
+      closeDialog();
+      toast(form.value.published ? '已保存并发布' : '已保存为草稿');
+      await loadList();
+    } catch (e) {
+      const fieldMap = /名称|id|标签|亮点|天数|同一天/.test(e.message || '') ? 'edit-' + (/名称/.test(e.message) ? 'name' : /id/.test(e.message) ? 'id' : /标签/.test(e.message) ? 'tags' : /亮点/.test(e.message) ? 'highlights' : /同一天|dailyPlan/.test(e.message) ? 'plan' : 'days') : null;
+      showErrors(fieldMap && $('#' + fieldMap) ? { [fieldMap]: e.message } : {}, e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-destination"]');
+      if (again) { again.disabled = false; again.textContent = '保存'; }
+    }
+  }
+
+  async function loadSettings(seq) {
+    const taken = seq || ++S.seq;
+    S.settingsBody = loadingBox();
+    renderMain();
+    const data = await TW.admin.settings.get();
+    if (taken !== S.seq) return;
+    S.settings = data;
+    S.settingsBody = '<section class="admin-panel"><div class="admin-panel-body"><p class="admin-settings-note">登录方式与 SSO 表单正在接入。</p></div></section>';
+    renderMain();
+  }
+
+  async function loadEvents(seq) {
+    const taken = seq || ++S.seq;
+    S.body = errorBox('操作记录尚未接入', false);
+    renderMain();
+    if (taken !== S.seq) return;
+  }
 
   function openDetails(kind, id) {
     if (kind === 'users') return showUserDetails(id);
@@ -703,6 +903,8 @@
     else if (action === 'edit') openEditor(button.dataset.kind || S.view, button.dataset.id);
     else if (action === 'remove') askRemove(button.dataset.kind || S.view, button.dataset.id);
     else if (action === 'save-user') saveUser();
+    else if (action === 'save-trip') saveTrip();
+    else if (action === 'save-destination') saveDestination();
     else if (action === 'confirm-remove') removeRecord();
     else if (action === 'close-dialog') closeDialog();
     else if (action === 'focus-field') { const el = $('#' + button.dataset.target); if (el) el.focus(); }
@@ -741,8 +943,13 @@
     if (S.phase === 'login' && (event.target.id === 'admin-acc' || event.target.id === 'admin-pw')) { event.preventDefault(); submitLogin(); return; }
     const dialog = $('#admin-dialog');
     if (dialog.open && S.dialog && S.dialog.mode === 'edit' && /^(INPUT|SELECT)$/.test(event.target.tagName)) {
-      const action = { users: 'save-user' }[S.dialog.kind];
-      if (action && $('[data-action="' + action + '"]')) { event.preventDefault(); saveUser(); }
+      const action = { users: 'save-user', trips: 'save-trip', destinations: 'save-destination' }[S.dialog.kind];
+      if (action && $('[data-action="' + action + '"]')) {
+        event.preventDefault();
+        if (action === 'save-user') saveUser();
+        else if (action === 'save-trip') saveTrip();
+        else saveDestination();
+      }
     }
   });
 
