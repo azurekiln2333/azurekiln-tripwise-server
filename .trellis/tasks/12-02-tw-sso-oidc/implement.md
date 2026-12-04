@@ -78,6 +78,13 @@
 - `d6c57ac fix(sso): require strict verified email for admin promotion`：`src/sso-users.js` 判据收紧 + `test/sso-users.test.js` 新增 truthy 回归（`'true'/'false'/1/{}/[]/'yes'` 全部不提升）。
 - 验证：`npm test` → 49/49 node tests + smoke 120/120；CI run `47226205428` 对 `d6c57ac` 为 `success`；PR #5 headRefOid 已随推送更新。
 
+## 会话接续（2026-12-04，UND_ERR_SOCKET 轮换后）
+
+- 上会话 `UND_ERR_SOCKET` 断流，按父 implement §3 轮换到本会话；cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`4b11785`、工作树干净，无丢失改动。
+- 依赖已按主 agent 专项调度授权提前合入：`e6e8aa9`（merge C2 分支 `359d1fb`）；后续 C2 同账号删除重建 legacy token 修复由主 agent 通知新 SHA 再 merge，不阻塞 OIDC 独立工作。
+- 接续验收：`npm test` 全绿（node 单测 + smoke 120/120），`node --test test/oidc.test.js` 8/8 通过（含 mock IdP 全流程、管理端保存/连通性、域名白名单 `not_allowed`、只留 SSO 端到端）。
+- 本会话发现并需要修复：`src/routes/oidc.js` 与 `src/routes/admin-sso.js` 各自模块级 `createSsoConfig(db, settings)`，同一进程存在两个存储视图；`login` 的启用判断走 `settings.getSsoStatus()` 而非同一个 store，属于双重来源。统一改成 `sso-config.sharedSsoConfig()` 单例。
+
 ## 验证命令
 
 ```bash

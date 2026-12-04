@@ -135,3 +135,10 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 推送遇 schannel TLS 握手失败，只读 ls-remote 确认远端仍 3f6e317 后单次重试成功 3f6e317..2276a65。
 - CI（同 HEAD 2276a65）：PR #2 run 47245477742 completed success（test 21s、docker-smoke 18s，image/release 按设计仅 main）；push run 47245471693 长时间 queued，平台排队非代码问题，未循环轮询。
 - 余项（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt，首次失败即此例 flaky，未改。
+
+## 2026-12-04 — C3 OIDC 轮换接续（tw-pi-2，newapi/deepseek-v4.1-flash / max）
+
+- 上个会话 `UND_ERR_SOCKET` 断流后按父 implement §3 轮换。核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`4b11785`、`git status` 干净，无丢失改动；保留他人所有修改。
+- 依赖已按主 agent 专项调度授权提前并入：`e6e8aa9`（merge C2 分支 `359d1fb`）。C2 的「同账号删除后重建 legacy token 复活」修复等主 agent 通知新 SHA 再 merge，不阻塞 OIDC 工作。
+- 基线复跑：`TEST_TMP_DIR=E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-sso-oidc-20261204`，`npm test` 全绿（node 单测 + smoke 120/120），`node --test test/oidc.test.js` 8/8。
+- 本会话待修：`src/routes/oidc.js`、`src/routes/admin-sso.js` 各自模块级 `createSsoConfig(db, settings)` 造成同一进程两份存储视图，且 login 的启用/已配置判断取自 `settings.getSsoStatus()`。统一为 `sso-config.sharedSsoConfig()` 单例，判定与读取同源。
