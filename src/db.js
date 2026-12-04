@@ -185,11 +185,13 @@ function deleteUser(id) {
     if (ids.includes(entry.userId)) entry.status = 'revoked';
   }
   // 记录墓碑：上游仍可能认可该账号/sub 的旧令牌，必须能识别为「曾映射、已删除」。
+  // 墓碑带 userId 与删除时间：同一账号被重建后，删除前签发的未登记旧令牌仍须被识别并拒绝。
+  const at = new Date().toISOString();
   for (const user of removed) {
     const keys = [String(user.account || '').toLowerCase(), user.gatewaySub].filter(Boolean);
     for (const key of keys) {
       if (!data.gatewayTombstones.some((item) => item.key === key)) {
-        data.gatewayTombstones.push({ key, at: new Date().toISOString() });
+        data.gatewayTombstones.push({ key, at, userId: user.id });
       }
     }
   }
@@ -199,9 +201,23 @@ function deleteUser(id) {
 
 /** 该账号/sub 是否属于已删除的网关身份（墓碑命中）。 */
 function isGatewayTombstoned(...keys) {
+  if (!findGatewayTombstone(...keys)) return false;
+  return true;
+}
+
+/**
+ * 命中账号/sub 的最早墓碑（没有则 null）。返回值含删除时间 at 与当时的 userId，
+ * 供鉴权判断「当前用户在墓碑之后才创建」：重建账号不得复活删除前的旧令牌。
+ */
+function findGatewayTombstone(...keys) {
   const normalized = keys.filter(Boolean).map((key) => String(key).trim().toLowerCase());
-  if (!normalized.length) return false;
-  return load().gatewayTombstones.some((item) => normalized.includes(String(item.key).toLowerCase()));
+  if (!normalized.length) return null;
+  let found = null;
+  for (const item of load().gatewayTombstones) {
+    if (!normalized.includes(String(item.key).toLowerCase())) continue;
+    if (!found || Date.parse(item.at) < Date.parse(found.at)) found = item;
+  }
+  return found;
 }
 
 // ---------- trips ----------
@@ -419,6 +435,7 @@ module.exports = {
   findGatewaySession,
   hasGatewaySessionsForSub,
   isGatewayTombstoned,
+  findGatewayTombstone,
   revokeGatewaySession,
   revokeGatewaySessionsForUser,
 };
