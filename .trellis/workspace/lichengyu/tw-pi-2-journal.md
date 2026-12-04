@@ -48,3 +48,6 @@
 - 踩坑记录：emptyStored() 无 secret 时 exchangeCode 走公共客户端分支，被 mock 以 invalid_client 拒绝、表现为 token_exchange_failed；需用 secretbox.encrypt 写入 clientSecretEnc。这是测试建场必需，不是生产改动。
 - 特意避免的假覆盖：已消费码重放 != 未消费码过期；用未被消费的码推进到过期点才算真过期覆盖。
 - 验证：npm test 116/116 + smoke 120/120 exit 0；运行后 0 孤儿进程。探针按规则只在给定 Temp 目录，不 fs.rmSync 删除。
+- 限定 review 后修正 6eef986：①事务 near-expiry 之前真实 clock += TRANSACTION_TTL_MS - 1 再断言 302 且带 sso_code（原先没有推进就不算边界）；②交换码拒绝时同时断言 refresh_token 为 undefined；③teardown 先 db.saveNow() 清掉 50ms 防抖定时器，再用 finally 恢复 Date.now 并 recycleTempDir，消除“回收后仍写盘”的 ENOENT 报错。
+- 修正后重跑两项反证仍然成立：去掉 grant.expiresAt → 交换码用例红；去掉 transaction.expiresAt → 事务用例红；两次均还原，src/routes/oidc.js diff 为空。
+- 验证：npm test 116/116 + smoke 120/120，exit 0，无 ENOENT；运行后 0 孤儿进程。
