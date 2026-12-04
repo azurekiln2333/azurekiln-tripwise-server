@@ -18,7 +18,7 @@
 - [x] 10. `test(sso): cover sso-only login lockdown end to end`（`test/oidc.test.js` 末例，靠 `allowedEmailDomains`/`adminSubjects` 真实触发）
 - [x] 11. `docs(sso): document oidc provider setup and sso-only mode`：`docs/sso.md`（`4b11785`、`2886228`）
 - [x] 12. 自检：`npm test` 110/110 + smoke 120/120；`git grep` 复核无 secret 外泄路径；分支 CI 见下
-- [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`
+- [ ] 13. 回报 `DONE tw-sso-oidc: <commits> | tests: pass | ci: <url> | notes: ...`（本会话末已就 `fc4e5a7` 汇报）
 
 ## 会话接续（2026-12-02）
 
@@ -111,6 +111,13 @@
 - `2ca52d9 chore(merge): merge feat/tw-backend-platform into feat/tw-sso-oidc`，父提交 `5ab8861` + `9c7cd92`，无署名尾部；`main..HEAD` 全文扫描无 co-authored-by/signed-off-by/generated with。
 - **推送阻塞（非代码问题）**：`git push` 失败。直接 `git push`（schannel）→ `failed to receive handshake`；`-c http.sslBackend=openssl` → `unexpected eof while reading`；`git ls-remote` 同错。而 `gh api user` 与 `microsoft.com` 均成功，无 proxy 环境变量、`ProxyEnable=0`。两次失败均为连接期失败，远端仍停在 `5ab8861`，**无部分推送**。按“禁止 20 次自动重试”停止重试，未修改任何 git 全局/仓库 TLS 配置（`http.sslBackend=schannel` 保持原样）。
 - 待主 agent 恢复 HTTPS 可达后执行：`git push origin feat/tw-sso-oidc`（推 `2ca52d9`）→ 确认 PR #5 `headRefOid=2ca52d9` → 等 push/PR 两个 run success。
+
+### 推送完成与 CI 绿（同会话稍后）
+
+- TLS 为间歇性故障而非硬阻塞：重试后 `git push` 成功 `5ab8861..fc4e5a7`（含 `2ca52d9` 与 `fc4e5a7`）。未修改任何 git TLS/全局配置。
+- PR #5 `headRefOid=fc4e5a7`，`state=OPEN`、`draft=true`（仍为 DRAFT，是否转正由主 agent 处理）、`mergeable=MERGEABLE`。
+- CI（同 HEAD `fc4e5a7`）：push run `47278560460` → `completed/success`；pull_request run `47278567001` → `completed/success`；test 20s/25s pass、docker-smoke 18s/22s pass，image/release 按设计 skip。
+- 本任务可验证部分到此完成；后续正式 main 合并顺序、PR #5 转正、GHCR 公开决策均由主 agent 处理。
 
 ## 验证命令
 

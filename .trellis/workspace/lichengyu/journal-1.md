@@ -185,3 +185,7 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 2ca52d9 chore(merge): merge feat/tw-backend-platform into feat/tw-sso-oidc；父 5ab8861 + 9c7cd92；main..HEAD 无任何署名尾部。
 - 推送阻塞（非代码）：schannel 握手失败、openssl 变体 unexpected eof；而 gh api 与 microsoft.com 正常，无 proxy、ProxyEnable=0。两次均连接期失败，远端仍 5ab8861，无部分推送。已按要求停止重试，未改任何 TLS 配置。
 - 待 HTTPS 恢复后：push 2ca52d9 → 核对 PR #5 headRefOid → 等 push/PR run success。
+- 更正：上述 TLS 为间歇性故障非硬阻塞。重试后 git push 成功 5ab8861..fc4e5a7（含 2ca52d9 与 fc4e5a7），未改任何 git TLS/全局配置。
+- PR #5 headRefOid=fc4e5a7，OPEN、draft=true（转正由主 agent 处理）、MERGEABLE。
+- CI 同 HEAD fc4e5a7：push run 47278560460 success；pull_request run 47278567001 success；test 20s/25s、docker-smoke 18s/22s，image/release 按设计 skip。
+- 本任务可验证部分完成，等主 agent 决定正式 main 合并顺序、PR #5 转正与 GHCR。
