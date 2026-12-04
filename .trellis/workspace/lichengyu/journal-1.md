@@ -287,6 +287,15 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
   4. grant-admin 须停服离线：scripts/grant-admin.js 明确警告先停服务，docs/deploy.md 同步要求。
 - 探针脚本与临时目录仅置于 Temp/azurekiln-tripwise-server-tw-backend-platform-20261204，回收不删。
 - 余项不变（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt 的 flaky 仍待 reviewer 具体证据。
+## 2026-12-04 — GHCR 可见性后续分支 fix/tw-ghcr-visibility（tw-pi-4，deepseek-v4.1-flash / max）
+
+- 背景：C6 已合 main（`38d81b0`）且镜像成功推送，但 main run `47215879871` / `47216660376` 的 `image` 发布体检失败：`Expected GHCR package visibility=private, got: public`（日志实测）。private 断言来自 Claude 的旧规划假设；原「镜像公开 / 改用新私有包名」等待已于 2026-12-04 答复：保留现有 public 包，不创建新私有包。本分支修复已由 PR #6 合入 `05441d7`。
+- 当时分支执行边界：不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合 main、不删除远端。该分支 push/PR CI 只跑 `test` 与 `docker-smoke`（`image`/`release` 按事件 skipped）；后续 main 合并与发布由主 agent 执行。
+- 提交：`2604557`（发布体检接受 public 包，并用空 `DOCKER_CONFIG` 证明匿名拉取，未知可见性值仍失败）、`3a11da6`（默认 compose 的 watchtower 不再强挂 `config.json`，新增 `docker-compose.private.yaml` 可选覆盖，`.env.example` 与冒烟断言同步）、`e20228d`（deploy.md 公开镜像免登录默认路径）、`f049e7a`（container-deployment spec 契约）、`114f59d`（子 prd/implement 当时记录的公开镜像合入等待；现已答复解除）。
+- 每步 `npm test` 9/9 + smoke 120/120、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验（临时脚本在 `E:/MyNewProjects/Temp/tw-ghcr-vis/`，未入仓）通过；本机无 Docker，容器与 Compose 实测交分支 CI。
+- 合入门禁已答复：用户明确保留现有 public 镜像，PR #6 已经审查并以 `05441d7` 合入 main；后续由主 agent 跟踪 main CI 和回收分支工作树。
+- 主检两项修复（同一分支）：`b3872db fix(ci): require public ghcr visibility in publication check`。(1) 发布体检在「公开镜像」方案下严格要求包可见性恰为 `public`，`private`/未知/空值全部失败，CI 不改可见性；空 `DOCKER_CONFIG` 匿名 pull 与 manifest inspect 验证保留，summary 固定输出 public 与匿名拉取结论。(2) `docs/deploy.md` 公开/私有改为各自完整的显式命令（不再用 shell 变量，也不用会因显式 `-f` 失效的 `COMPOSE_FILE`），`docker-compose.private.yaml` 注释与 spec/子 prd/implement 同步。PR #6 当时描述为「最终实现 + Pending explicit GHCR public approval」；该等待现已答复并合入，后续按回收规则处理工作树。
+- 本地 npm test 9/9 + smoke 120/120、`bash -n`、YAML 结构校验通过；PR run `47228703794` 与 push run `47228691690` 的 `test`/`docker-smoke` success，`image`/`release` skipped。当时尚未合 main、未改任何可见性设置；后续合并记录为 `05441d7`。
 
 ## 2026-12-04 — C2 9c7cd92 合入本分支（tw-pi-2）
 
@@ -336,10 +345,13 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 未扩大验收范围；PR #7 保持 OPEN，未动 main / GHCR / 仓库设置。
 ## 2026-12-04 — GHCR 可见性后续分支 fix/tw-ghcr-visibility（tw-pi-4，deepseek-v4.1-flash / max）
 
-- 背景：C6 已合 main（`38d81b0`）且镜像成功推送，但 main run `47215879871` / `47216660376` 的 `image` 发布体检失败：`Expected GHCR package visibility=private, got: public`（日志实测）。private 断言来自 Claude 的旧规划假设；原「镜像公开 / 改用新私有包名」等待已于 2026-12-04 答复：保留现有 public 包，不创建新私有包。本分支修复已由 PR #6 合入 `05441d7`。
-- 当时分支执行边界：不修改任何 GHCR / 仓库可见性设置、不新增权限或密钥、不发布镜像、不合 main、不删除远端。该分支 push/PR CI 只跑 `test` 与 `docker-smoke`（`image`/`release` 按事件 skipped）；后续 main 合并与发布由主 agent 执行。
-- 提交：`2604557`（发布体检接受 public 包，并用空 `DOCKER_CONFIG` 证明匿名拉取，未知可见性值仍失败）、`3a11da6`（默认 compose 的 watchtower 不再强挂 `config.json`，新增 `docker-compose.private.yaml` 可选覆盖，`.env.example` 与冒烟断言同步）、`e20228d`（deploy.md 公开镜像免登录默认路径）、`f049e7a`（container-deployment spec 契约）、`114f59d`（子 prd/implement 当时记录的公开镜像合入等待；现已答复解除）。
-- 每步 `npm test` 9/9 + smoke 120/120、`bash -n scripts/ci-docker-smoke.sh`、YAML 结构校验（临时脚本在 `E:/MyNewProjects/Temp/tw-ghcr-vis/`，未入仓）通过；本机无 Docker，容器与 Compose 实测交分支 CI。
-- 合入门禁已答复：用户明确保留现有 public 镜像，PR #6 已经审查并以 `05441d7` 合入 main；后续由主 agent 跟踪 main CI 和回收分支工作树。
-- 主检两项修复（同一分支）：`b3872db fix(ci): require public ghcr visibility in publication check`。(1) 发布体检在「公开镜像」方案下严格要求包可见性恰为 `public`，`private`/未知/空值全部失败，CI 不改可见性；空 `DOCKER_CONFIG` 匿名 pull 与 manifest inspect 验证保留，summary 固定输出 public 与匿名拉取结论。(2) `docs/deploy.md` 公开/私有改为各自完整的显式命令（不再用 shell 变量，也不用会因显式 `-f` 失效的 `COMPOSE_FILE`），`docker-compose.private.yaml` 注释与 spec/子 prd/implement 同步。PR #6 当时描述为「最终实现 + Pending explicit GHCR public approval」；该等待现已答复并合入，后续按回收规则处理工作树。
-- 本地 npm test 9/9 + smoke 120/120、`bash -n`、YAML 结构校验通过；PR run `47228703794` 与 push run `47228691690` 的 `test`/`docker-smoke` success，`image`/`release` skipped。当时尚未合 main、未改任何可见性设置；后续合并记录为 `05441d7`。
+## 2026-12-04 — C4 分支同步已验收依赖（tw-pi-3）
+
+- 主 agent 授权在 `feat/tw-web-frontend` 上提前解决集成冲突；未在 main 做任何操作。
+- 会话轮换：上一会话 `UND_ERR_SOCKET`，本会话重派；模型 newapi/deepseek-v4.1-flash、thinking max。
+- 快进合并 `origin/main` = b466296（含 PR #6 公开 GHCR 修复 05441d7、用户更正文档），无冲突；默认 merge 标题改写为 `chore(merge): merge origin/main into feat/tw-web-frontend`（commit-tree 重建，tree 不变）→ 1287cb0。
+- 合并 `feat/tw-sso-oidc` = b124cdd（核实远端头一致），唯一冲突 `src/config.js`：同时保留 C3 的 `splitList` + `publicUrl`/`trustProxy`/`sso` 字段与 C4 的 `parseWebApiOrigins` + `webApiOrigins` 导出；两处均未删改语义。提交 023c803（同样用 commit-tree 修正 title）。
+- 验证：`npm test` 151/151 node tests + smoke 120/120；`test/web-api-origins.test.js` 4/4；`node --check` 全部 `web/assets/*.js` 通过；`git diff f7cdbfc -- web/ test/web-api.test.js test/web-api-origins.test.js test/static.test.js` 为空 → C4 的 refresh 隔离、页面与 CSP 行为零改动。
+- 无署名尾注（`git log --format=%B f7cdbfc..HEAD` 无命中）。
+- 推送快进 f7cdbfc..023c803；CI push run 47365835211 success、PR run 47365850365 success；PR #3 headRefOid=023c803，OPEN。
+- 未改变主线 C3→C4→C5 顺序；不改 main、不改仓库可见性、不回收他人工作文件。

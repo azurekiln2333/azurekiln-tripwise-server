@@ -35,6 +35,14 @@
 - [x] PR #3 head 更新为 `e0a406b`，CI run `47251682636`（push run 为 `47251674105`）completed success：`test` 12s、`docker-smoke` 26s 均 success，`image`/`release` 按预期 skipped。
 - [x] 更新 `docs/web.md`、验收证据与本 task PRD 勾选；每个提交前 `npm test` + `git status`，推送并核对 PR/CI。
 
+## 2026-12-04 集成冲突提前消除（主 agent 授权）
+
+- [x] 会话轮换：上一会话 `UND_ERR_SOCKET`；本会话在独占 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-worktrees-20261202/tw-web-frontend` 继续，模型 `newapi/deepseek-v4.1-flash` / `max`。
+- [x] `git fetch --prune` 后快进合并 `origin/main`（b466296），无冲突；merge 标题规范化为 `chore(merge): merge origin/main into feat/tw-web-frontend`（1287cb0）。
+- [x] 合并 `feat/tw-sso-oidc`（核实头 b124cdd），唯一冲突 `src/config.js`：保留 C3 `splitList` / `publicUrl` / `trustProxy` / `sso` 字段与 C4 `parseWebApiOrigins` / `webApiOrigins` 导出（023c803）。
+- [x] 验证：`npm test` 151/151 + smoke 120/120；`test/web-api-origins.test.js` 4/4；`node --check web/assets/*.js` 全通过；`git diff f7cdbfc -- web/ test/web-api.test.js test/web-api-origins.test.js test/static.test.js` 为空（refresh 隔离、页面、CSP 行为未变）；无署名尾注。
+- [x] 推送 `f7cdbfc..023c803`（快进）；CI push 47365835211、PR 47365850365 均 success；PR #3 headRefOid=023c803、OPEN。未触碰 `main`、可见性与他人分支。
+
 ## 验证命令
 
 ```bash
