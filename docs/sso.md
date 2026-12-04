@@ -110,13 +110,19 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 - clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
 - 令牌不进入 URL：URL 里只有一次性 `sso_code`。
 - `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
-- 启动播种、登录路由、管理端路由共用同一份 `settings.sso` 视图（`sso-config.sharedSsoConfig()`），
-  不会出现「管理面板显示已启用、登录路由却判定未配置」的分叉。
+- 启动播种、登录路由、管理端路由的适配器每次都直接读 `db.load().settings.sso` 并把保存写回同一处，
+  因此不存在多份存储，也不会出现「管理面板显示已启用、登录路由却判定未配置」的分叉。
+- 关闭 SSO 后，进行中的回调与已签发的一次性码在下发任何新凭证前重新读取实时开关：
+  回调返回 `sso_disabled` 而不是新 `sso_code`，`/api/auth/sso/exchange` 返回 403 `sso_disabled`。
+  已经建立会话的令牌不受影响（与父契约一致）。
+- 无法 percent-decode 的 `tw_oidc` cookie（如 `%E0%A4%A`）按缺失事务处理，回调返回
+  `transaction_expired` 的安全重定向，不会抛 `URIError` 变成 500。
 
 ## 9. 回归验证
 
 以下场景都有端到端用例（`test/oidc.test.js`，本地 mock IdP，零外部依赖）：
 失效/重放的 `state` 与事务 cookie、`nonce`/`aud`/`iss`/过期/签名篡改、缺失授权码、
 一次性码重放与 60 秒过期、未验证邮箱与不在白名单的域名、本地同邮箱账号不被接管、
-停用账号、未启用 SSO、关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
+停用账号、未启用 SSO、关闭 SSO 后回调/兑换被拒、坏 cookie 走 `transaction_expired`、
+关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
 响应/审计/`db.json` 不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。

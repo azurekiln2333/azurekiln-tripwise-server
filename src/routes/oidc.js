@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
+const settings = require('../settings');
 const auth = require('../auth');
 const oidc = require('../oidc');
 const ssoConfig = require('../sso-config');
@@ -30,8 +31,7 @@ const COOKIE_PATH = '/api/auth/oidc';
 const transactions = new Map();
 const codes = new Map();
 
-// 与管理端路由、启动播种共用同一份存储视图。
-const store = ssoConfig.sharedSsoConfig();
+const store = ssoConfig.createSsoConfig(db, settings);
 
 // ---------- 工具 ----------
 
@@ -107,7 +107,7 @@ function failure(ctx, next, reason, secure) {
 async function login(ctx) {
   const next = safeNext(ctx.query.next);
   const secure = ssoConfig.requestIsSecure(ctx.req);
-  const status = store.status();
+  const status = settings.getSsoStatus();
   if (!status.enabled || !status.configured) return failure(ctx, next, 'sso_disabled', secure);
 
   let stored;
@@ -164,7 +164,8 @@ async function callback(ctx) {
 
   if (!transaction || transaction.expiresAt <= Date.now()) return failure(ctx, next, 'transaction_expired', secure);
   // 事务进行中管理员可能关掉了 SSO：签发 sso_code 前必须复核实时开关。
-  const status = store.status();
+  // getSsoStatus 每次直接读 db.load().settings.sso，与保存路径同源，不存在额外视图。
+  const status = settings.getSsoStatus();
   if (!status.enabled || !status.configured) return failure(ctx, next, 'sso_disabled', secure);
   if (ctx.query.error) return failure(ctx, next, 'provider_error', secure);
   if (!oidc.safeEqual(ctx.query.state, transaction.state)) return failure(ctx, next, 'state_mismatch', secure);
@@ -256,7 +257,7 @@ function exchange(ctx) {
     });
   }
   // 一次性码签发后管理员可能关掉了 SSO：下发站内令牌前复核实时开关。
-  const status = store.status();
+  const status = settings.getSsoStatus();
   if (!status.enabled || !status.configured) {
     console.warn('[sso] exchange rejected:', 'sso_disabled');
     return ctx.json(403, { error: 'sso_disabled', error_description: 'SSO 登录已关闭，请重新登录' });
@@ -284,4 +285,4 @@ function resetState() {
   codes.clear();
 }
 
-module.exports = { registerRoutes, resetState, store };
+module.exports = { registerRoutes, resetState };

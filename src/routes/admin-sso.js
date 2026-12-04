@@ -1,6 +1,8 @@
 'use strict';
 
 const config = require('../config');
+const db = require('../db');
+const settings = require('../settings');
 const auth = require('../auth');
 const oidc = require('../oidc');
 const ssoConfig = require('../sso-config');
@@ -15,7 +17,7 @@ const ssoConfig = require('../sso-config');
  * 形状与本模块的 sanitize() 一致（同一字段集合），因此不需要改 C2 代码。
  */
 
-const store = ssoConfig.sharedSsoConfig();
+const store = ssoConfig.createSsoConfig(db, settings);
 
 function fail(ctx, status, error, message) {
   return ctx.json(status, { error, error_description: message });
