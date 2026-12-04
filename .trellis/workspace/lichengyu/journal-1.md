@@ -69,3 +69,14 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
 - PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
 - `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。
+
+## 2026-12-04 — C2 网关孤儿身份修复（tw-pi-1，newapi/deepseek-v4.1-flash / max）
+
+- 接续：上个会话 UND_ERR_SOCKET 后轮换。核实 cwd 为独占 tw-backend-platform 工作树、分支 feat/tw-backend-platform，保留旧会话 4 个未提交有效文件（src/auth.js、src/db.js、src/routes/auth.js、test/auth-gateway-sessions.test.js），未回滚任何改动。
+- 起点 HEAD 3f6e317；本地 npm test 44/45，唯一失败为「未映射旧网关用户」用例。根因不是业务缺陷而是测试自带缺陷：该用例的 mock introspectOverride 整体接管自省后不再放行 ADMIN_TOKEN，管理员 DELETE 自己就被 401 挡住，后续断言失去意义。
+- 修复 2276a65 `fix(auth): reject gateway tokens of deleted local users`：authenticate 与 /api/introspect 对「曾映射、用户已删」的网关令牌统一拒绝（gatewayIdentityOrphaned）；deleteUser 保留登记行置 revoked 并写入 gatewayTombstones；登记行新增 gatewaySub；测试补真实 HTTP 回归（/api/me、/api/trips 读写、/api/favorites、refresh 全 401）。
+- 反证：摘掉孤儿判断后新 2 例失败，恢复后 11/11；全量 npm test 45/45，node --check 与 git diff --check 干净。
+- 固定 150ms settle() 已删除，8 处调用全部改为按期望状态 waitForPersisted（5s 有界轮询），停服前沿用 waitForRecordedSessions。
+- 推送遇 schannel TLS 握手失败，只读 ls-remote 确认远端仍 3f6e317 后单次重试成功 3f6e317..2276a65。
+- CI（同 HEAD 2276a65）：PR #2 run 47245477742 completed success（test 21s、docker-smoke 18s，image/release 按设计仅 main）；push run 47245471693 长时间 queued，平台排队非代码问题，未循环轮询。
+- 余项（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt，首次失败即此例 flaky，未改。

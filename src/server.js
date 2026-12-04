@@ -27,6 +27,7 @@ authRoutes.registerRoutes(router);
 tripsRoutes.registerRoutes(router);
 catalogRoutes.registerRoutes(router);
 aiRoutes.registerRoutes(router);
+require('./routes/admin').registerRoutes(router);
 
 function cors(req, res) {
   if (!config.corsOrigins.length) res.setHeader('Access-Control-Allow-Origin', '*');

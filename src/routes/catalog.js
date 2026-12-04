@@ -2,7 +2,6 @@
 
 const db = require('../db');
 const auth = require('../auth');
-const { kDestinations } = require('../catalog');
 
 /**
  * 收藏与目的地目录:
@@ -24,12 +23,15 @@ function putFavorites(ctx) {
   if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) {
     return ctx.json(400, { error: 'invalid_request', error_description: 'ids 必须是字符串数组' });
   }
+  if (ids.some((id) => !publishedDestination(id))) {
+    return ctx.json(404, { error: 'not_found', error_description: '目的地不存在' });
+  }
   ctx.json(200, { ids: db.setFavorites(ctx.auth.sub, ids) });
 }
 
 function addFavorite(ctx) {
   const id = ctx.params.destinationId;
-  if (!kDestinations.some((d) => d.id === id)) {
+  if (!publishedDestination(id)) {
     return ctx.json(404, { error: 'not_found', error_description: '目的地不存在' });
   }
   const current = db.listFavorites(ctx.auth.sub);
@@ -42,12 +44,17 @@ function removeFavorite(ctx) {
   ctx.json(200, { ids: db.setFavorites(ctx.auth.sub, current) });
 }
 
+function publishedDestination(id) {
+  const destination = db.findDestination(id);
+  return destination && destination.published !== false ? destination : null;
+}
+
 function listDestinations(ctx) {
-  ctx.json(200, { destinations: kDestinations });
+  ctx.json(200, { destinations: db.listDestinations() });
 }
 
 function getDestination(ctx) {
-  const dest = kDestinations.find((d) => d.id === ctx.params.id);
+  const dest = publishedDestination(ctx.params.id);
   if (!dest) return ctx.json(404, { error: 'not_found', error_description: '目的地不存在' });
   ctx.json(200, { destination: dest });
 }
