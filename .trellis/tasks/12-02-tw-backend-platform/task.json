@@ -3,7 +3,7 @@
   "name": "tw-backend-platform",
   "title": "C2 后端：同端口静态托管、角色与管理 API、登录方式开关",
   "description": "用户角色/停用与令牌失效、管理 API（概览/用户/行程/目的地/设置/审计）、目的地入库与发布状态、登录方式开关与服务端强制、防锁死、/api/auth/config、grant-admin 脚本",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

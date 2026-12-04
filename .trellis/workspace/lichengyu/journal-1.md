@@ -69,3 +69,27 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 - 复审修复 `bd82e60 fix(ci): assert published image version exactly`：发布后体检原正则拒绝 `1.0.0-rc.1`（C7 必验会失败）。改为严格等于 `steps.version.outputs.app_version`，期望值经 `EXPECTED_APP_VERSION` env 传入 `docker run`，不覆盖镜像内 `APP_VERSION`；同时兼容 `main-<sha7>`、正式版与预发布，summary 追加非敏感版本行。冒烟脚本健康版本断言同样改为参数传入。
 - PR #4 run `47206955542`（push run `47206945832`）`test`、`docker-smoke` success，`image`/`release` skipped；容器 PID 1 非 root、数据目录与 `db.json` 属主、HEALTHCHECK、静态/API 路由、两份 Compose 与模板 `APP_VERSION` 断言均实测通过。
 - `git merge --no-ff origin/main`（`e21950b` 网关会话契约）无冲突，父 design/implement 保持 main 内容；子 prd/implement 勾选全部已满足项，仅留「main 合并后 image 作业与 GHCR 标签」给主 agent 发布后只读验收。
+
+## 2026-12-04 — C2 网关孤儿身份修复（tw-pi-1，newapi/deepseek-v4.1-flash / max）
+
+- 接续：上个会话 UND_ERR_SOCKET 后轮换。核实 cwd 为独占 tw-backend-platform 工作树、分支 feat/tw-backend-platform，保留旧会话 4 个未提交有效文件（src/auth.js、src/db.js、src/routes/auth.js、test/auth-gateway-sessions.test.js），未回滚任何改动。
+- 起点 HEAD 3f6e317；本地 npm test 44/45，唯一失败为「未映射旧网关用户」用例。根因不是业务缺陷而是测试自带缺陷：该用例的 mock introspectOverride 整体接管自省后不再放行 ADMIN_TOKEN，管理员 DELETE 自己就被 401 挡住，后续断言失去意义。
+- 修复 2276a65 `fix(auth): reject gateway tokens of deleted local users`：authenticate 与 /api/introspect 对「曾映射、用户已删」的网关令牌统一拒绝（gatewayIdentityOrphaned）；deleteUser 保留登记行置 revoked 并写入 gatewayTombstones；登记行新增 gatewaySub；测试补真实 HTTP 回归（/api/me、/api/trips 读写、/api/favorites、refresh 全 401）。
+- 反证：摘掉孤儿判断后新 2 例失败，恢复后 11/11；全量 npm test 45/45，node --check 与 git diff --check 干净。
+- 固定 150ms settle() 已删除，8 处调用全部改为按期望状态 waitForPersisted（5s 有界轮询），停服前沿用 waitForRecordedSessions。
+- 推送遇 schannel TLS 握手失败，只读 ls-remote 确认远端仍 3f6e317 后单次重试成功 3f6e317..2276a65。
+- CI（同 HEAD 2276a65）：PR #2 run 47245477742 completed success（test 21s、docker-smoke 18s，image/release 按设计仅 main）；push run 47245471693 长时间 queued，平台排队非代码问题，未循环轮询。
+- 余项（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt，首次失败即此例 flaky，未改。
+
+## 2026-12-04 — C2 删除后重建旧令牌复活修复（tw-pi-1，newapi/deepseek-v4.1-flash / max）
+
+- 轮换续接：上个会话 UND_ERR_SOCKET 后按 §3 轮换。核实两处路径（ServerProjects 与 Temp）指向同一工作树，分支 feat/tw-backend-platform，仅 implement.md 有未提交改动（勾选 16），HEAD 3e44efe。
+- 起点复核：359d1fb 之后 3e44efe `fix(auth): block recreated accounts from reviving old gateway tokens` 已落地删除→重建不再复活旧未登记 access/refresh 的守卫（墓碑带 userId+at、findGatewayTombstone、gatewayIdentityRecreated 接入 gatewayAccessAllowed/gatewayRefreshAllowed 与 refresh 路由）；新增真实 HTTP 回归 recreate 用例覆盖 delete→recreate→new login→new trip→旧 legacy access/refresh 全拒且读不到新行程、新会话与真正未映射 legacy 均正常。
+- 本轮仅做限定复查（不重做已通过范围）：npm test 46/46 + smoke 120/120，HEAD 3e44efe CI（push run 47272705977、PR run 47272715467）均 success。
+- 四项额外审查意见经实测确认已被现有代码满足，无需改动：
+  1. 原 payload.sub 名下行程/收藏保留：ownerIds() 同时跨 user.id 与 gatewaySub，离线探针（probe-a-ownership.js）证明两侧行程/收藏互通、getTrip 跨 id 可取；deleteUser 级联按 ownerIds 清理，管理归属一致。
+  2. gateway 模式本地 SSO 令牌登出不送上游：logout 仅对非本地解析令牌调 gatewayRevoke；已有测试 auth-gateway-compat.test.js:91 覆盖。
+  3. FORCE_PASSWORD_LOGIN 不夺走持久登录方式：getEffectiveMethods 仅覆盖有效状态，持久 settings 不变；updateLoginMethods 恒调 assertNotLockout。
+  4. grant-admin 须停服离线：scripts/grant-admin.js 明确警告先停服务，docs/deploy.md 同步要求。
+- 探针脚本与临时目录仅置于 Temp/azurekiln-tripwise-server-tw-backend-platform-20261204，回收不删。
+- 余项不变（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt 的 flaky 仍待 reviewer 具体证据。

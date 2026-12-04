@@ -45,6 +45,8 @@ module.exports = {
   refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',
+  adminAccounts: (process.env.ADMIN_ACCOUNTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  forcePasswordLogin: process.env.FORCE_PASSWORD_LOGIN === '1',
 
   // LLM credentials are read only by the server process and are never exposed
   // through API responses or logs.
