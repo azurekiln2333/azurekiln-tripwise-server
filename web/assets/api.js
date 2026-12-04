@@ -1,13 +1,43 @@
 /* 行程有谱 · 连接层
- * 先探测真实后端 GET /api/health(默认 http://localhost:8787,可用 ?api= 覆盖);
- * 连上就走真实接口(Bearer 令牌、401 自动刷新、退出时吊销),
- * 连不上则切到浏览器内的演示后端 —— 与服务端同一份接口契约、同样的校验文案。
+ * 默认连接同源真实 API（file:// 使用 localhost，可用 ?api= 覆盖）。
+ * 服务不可达时保持离线；只有显式选择演示或本地文件预览才使用演示数据。
  */
 (function () {
   'use strict';
 
   const DEFAULT_BASE = 'http://localhost:8787';
   const DEMO_ACCOUNT = { account: '13800138000', password: 'tripwise' };
+  const SSO_ERRORS = Object.freeze({
+    sso_disabled: 'SSO 登录未开启',
+    transaction_expired: '登录请求已过期，请重新发起 SSO 登录',
+    state_mismatch: '登录校验失败，请重新发起 SSO 登录',
+    missing_code: '认证服务没有返回授权码，请重试',
+    provider_error: '认证服务拒绝了本次登录',
+    not_allowed: '该账号不允许登录本站，请联系管理员',
+    account_disabled: '账号已停用，请联系管理员',
+    discovery_failed: '无法连接认证服务，请稍后重试',
+    token_exchange_failed: '认证服务换取令牌失败，请重试',
+    invalid_id_token: '认证结果校验失败，请重试',
+    invalid_grant: 'SSO 登录凭证无效或已过期，请重新登录',
+    login_method_disabled: '该登录方式已关闭，请使用其他登录方式',
+    internal_error: 'SSO 登录失败，请稍后重试',
+  });
+  const ssoErrorMessage = (code) => Object.prototype.hasOwnProperty.call(SSO_ERRORS, code)
+    ? SSO_ERRORS[code] : 'SSO 登录失败，请重试或联系管理员';
+  const pendingSso = { code: null, error: null };
+  // Run synchronously, before the page router or any async connection attempt.
+  (function captureSsoReturn() {
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const query = new URLSearchParams(location.search);
+    pendingSso.code = hash.get('sso_code');
+    pendingSso.error = query.get('auth_error');
+    if (!hash.has('sso_code') && !query.has('auth_error')) return;
+    const hadCode = hash.has('sso_code');
+    hash.delete('sso_code');
+    query.delete('auth_error');
+    const fragment = hadCode ? (hash.size ? '#' + hash.toString() : '') : location.hash;
+    history.replaceState(null, '', location.pathname + (query.size ? '?' + query.toString() : '') + fragment);
+  })();
 
   // ---------- 存储:localStorage 不可用时退回内存 ----------
   const mem = {};
@@ -51,8 +81,15 @@
   };
 
   // ---------- 连接状态 ----------
-  const C = { mode: 'pending', base: DEFAULT_BASE, authMode: null, service: null, checkedAt: null };
+  const C = { mode: 'pending', base: DEFAULT_BASE, authMode: null, service: null, checkedAt: null, sameOrigin: false, explicitBase: false };
+  let authCfg = null;
+  let demoOptIn = false;
   let session = null;
+  // 身份代数：退出、切换账号/连接时递增，旧请求据此作废。
+  let sessionGeneration = 0;
+  // 登录代数：每次交互式登录（含重新登录同一账号）递增，用作废登录前发起的请求。
+  let authGeneration = 0;
+  let connectionGeneration = 0;
   let refreshing = null;
   const lostHandlers = [];
 
@@ -60,53 +97,124 @@
     let q = null;
     try { q = new URLSearchParams(location.search).get('api'); } catch (e) { q = null; }
     if (q) return q;
+    if (location.protocol === 'http:' || location.protocol === 'https:') return location.origin;
     return store.get('tw.base') || DEFAULT_BASE;
   }
   const normBase = (b) => String(b || '').trim().replace(/\/+$/, '');
-  const sessionKey = () => 'tw.session.' + (C.mode === 'remote' ? 'remote@' + C.base : 'demo');
+  const sessionKey = () => 'tw.session.' + (C.mode === 'demo' ? 'demo' : 'remote@' + C.base);
+  function wantsDemo() {
+    let saved = false;
+    try { saved = window.sessionStorage.getItem('tw.demo.optin') === '1'; } catch (e) { /* 内存选择仍有效 */ }
+    return demoOptIn || saved || new URLSearchParams(location.search).get('demo') === '1';
+  }
 
   async function connect(base) {
     const target = normBase(base || initialBase()) || DEFAULT_BASE;
-    C.mode = 'pending';
-    C.base = target;
-    try {
+    const explicit = Boolean(base || new URLSearchParams(location.search).get('api'));
+    const generation = ++connectionGeneration;
+    sessionGeneration++;
+    session = null;
+    refreshing = null;
+    Object.assign(C, { mode: 'pending', base: target, authMode: null, service: null,
+      sameOrigin: target === location.origin, explicitBase: explicit });
+    authCfg = null;
+    if (explicit) store.set('tw.base', target);
+    let result;
+    let timer;
+    if (wantsDemo()) {
+      result = { mode: 'demo', authMode: 'local', service: 'tripwise-demo' };
+    } else try {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = setTimeout(() => ctrl && ctrl.abort(), 1800);
+      timer = setTimeout(() => ctrl && ctrl.abort(), 4000);
       const res = await fetch(target + '/api/health', { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' });
-      clearTimeout(timer);
       const data = await res.json();
       if (!res.ok || !data || data.status !== 'ok') throw new Error('unhealthy');
-      Object.assign(C, { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null });
-      store.set('tw.base', target);
+      result = { mode: 'remote', authMode: data.authMode || 'local', service: data.service || null };
     } catch (e) {
-      Object.assign(C, { mode: 'demo', authMode: 'local', service: 'tripwise-demo' });
-    }
-    C.checkedAt = Date.now();
-    session = store.get(sessionKey());
+      result = location.protocol === 'file:'
+        ? { mode: 'demo', authMode: 'local', service: 'tripwise-demo' }
+        : { mode: 'offline', authMode: null, service: null };
+    } finally { clearTimeout(timer); }
+    if (generation !== connectionGeneration) return conn();
+    Object.assign(C, result, { checkedAt: Date.now() });
+    if (C.mode === 'remote' || C.mode === 'demo') restoreSession();
     return conn();
+  }
+
+  async function useDemo() {
+    demoOptIn = true;
+    try { window.sessionStorage.setItem('tw.demo.optin', '1'); } catch (e) { /* 内存选择仍有效 */ }
+    return connect(C.explicitBase ? C.base : undefined);
+  }
+  async function leaveDemo() {
+    demoOptIn = false;
+    try { window.sessionStorage.removeItem('tw.demo.optin'); } catch (e) { /* ignore */ }
+    const q = new URLSearchParams(location.search);
+    if (q.has('demo')) {
+      q.delete('demo');
+      history.replaceState(null, '', location.pathname + (q.size ? '?' + q.toString() : '') + location.hash);
+    }
+    return connect(C.explicitBase ? C.base : undefined);
   }
 
   const conn = () => ({ ...C });
   const getSession = () => (session ? { ...session, user: session.user ? { ...session.user } : null } : null);
 
-  function setSession(data) {
-    const prev = session || {};
-    session = {
+  // 会话对象不可变：令牌轮换时整体替换，迟到的旧响应仍能按身份识别。
+  // 身份由存储键（scope）与用户 id 决定，只有退出、换用户、换服务才改变身份。
+  function makeSession(data, prev) {
+    return {
       access_token: data.access_token,
-      refresh_token: data.refresh_token || prev.refresh_token || null,
+      refresh_token: data.refresh_token || (prev && prev.refresh_token) || null,
       expires_at: Date.now() + (Number(data.expires_in) || 7200) * 1000,
-      user: data.user || prev.user || null,
+      user: data.user || (prev && prev.user) || null,
+      scope: sessionKey(),
+      uid: (data.user || (prev && prev.user) || {}).id || null,
     };
+  }
+  // 登录换令牌：同存储键但换用户才算新身份；设备重登还要靠登录代数识别凭证已换代。
+  function establishSession(data) {
+    const next = makeSession(data, session);
+    if (!session || session.scope !== next.scope || session.uid !== next.uid) sessionGeneration++;
+    authGeneration++;
+    session = next;
     store.set(sessionKey(), session);
+    return session;
+  }
+  // 只换令牌：同身份，不递增身份代数。
+  function setSession(data) {
+    session = makeSession(data, session);
+    store.set(sessionKey(), session);
+    return session;
+  }
+  function restoreSession() {
+    const saved = store.get(sessionKey());
+    if (saved && saved.user && saved.user.id) {
+      session = { ...saved, scope: sessionKey(), uid: saved.user.id };
+    }
   }
   function clearSession() {
+    sessionGeneration++;
     session = null;
+    refreshing = null;
     store.del(sessionKey());
+  }
+  // 身份未变（同一存储键与用户），令牌可能已被 refresh/login 轮换。
+  // 同一秒内用旧凭证重登会得到与旧令牌完全相同的凭证，故再用登录代数识别“已重新登录”。
+  function sameIdentity(candidate, sessionVersion, connectionVersion, authVersion) {
+    return Boolean(candidate) === Boolean(session)
+      && sessionVersion === sessionGeneration && connectionVersion === connectionGeneration
+      && (authVersion === undefined || authVersion === authGeneration)
+      && (!session || (session.scope === candidate.scope && session.uid === candidate.uid));
+  }
+  function sessionChangedError() {
+    return new ApiError(0, 'session_changed', '登录状态已改变，请重试');
   }
 
   // ---------- 传输 ----------
   async function raw(method, path, body, token) {
     if (C.mode === 'demo') return demoHandle(method, path, body, token);
+    if (C.mode !== 'remote') throw new ApiError(0, 'offline', '连不上服务，请稍后重试');
     const headers = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -119,26 +227,47 @@
         cache: 'no-store',
       });
     } catch (e) {
-      throw new ApiError(0, 'network', '连不上服务,请确认后端正在运行');
+      throw new ApiError(0, 'network', '连不上服务，请稍后重试');
     }
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     return { status: res.status, data };
   }
 
-  function refreshOnce() {
-    if (!refreshing) {
-      const rt = session && session.refresh_token;
-      if (!rt) return Promise.resolve(false);
-      refreshing = raw('POST', '/api/auth/refresh', { refresh_token: rt })
-        .then((r) => {
-          if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
-          return false;
-        })
-        .catch(() => false)
-        .finally(() => { refreshing = null; });
+  function refreshOnce(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration) {
+    // 身份未变但令牌已被别的请求轮换：本次不再刷新，直接复用当前令牌。
+    if (!expectedSession || !expectedSession.refresh_token
+        || !sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {
+      return Promise.resolve(false);
     }
-    return refreshing;
+    // 同身份已有刷新在进行时共享这一次请求；但重新登录（登录代数变化）会换掉凭证，
+    // 旧 refresh 请求仍在飞时必须重新发起，不能把新会话挂在已作废的 refresh 上。
+    if (refreshing && refreshing.sessionGeneration === expectedSessionGeneration
+        && refreshing.connectionGeneration === expectedConnectionGeneration
+        && refreshing.authGeneration === expectedAuthGeneration
+        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {
+      return refreshing.promise.then((ok) => ok
+        && sameIdentity(session, sessionGeneration, expectedConnectionGeneration, expectedAuthGeneration));
+    }
+    const entry = { session: expectedSession, sessionGeneration: expectedSessionGeneration,
+      connectionGeneration: expectedConnectionGeneration, authGeneration: expectedAuthGeneration,
+      promise: null };
+    entry.promise = raw('POST', '/api/auth/refresh', { refresh_token: expectedSession.refresh_token })
+      .then((r) => {
+        if (!sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) return false;
+        if (r.status === 200 && r.data && r.data.access_token) { setSession(r.data); return true; }
+        if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
+          throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
+        }
+        return false;
+      })
+      .catch((e) => {
+        if (e.code === 'account_disabled') throw e;
+        return false;
+      })
+      .finally(() => { if (refreshing === entry) refreshing = null; });
+    refreshing = entry;
+    return entry.promise;
   }
 
   function fallbackMessage(status) {
@@ -147,16 +276,42 @@
     return '请求没有成功,请重试';
   }
 
+  function loseAuth(error) {
+    clearSession();
+    lostHandlers.forEach((fn) => { try { fn(error); } catch (e) { /* ignore */ } });
+    return error;
+  }
+
   async function send(method, path, body) {
     const isAuth = path.indexOf('/api/auth/') === 0;
-    let r = await raw(method, path, body, session && session.access_token);
-    if (r.status === 401 && !isAuth && session) {
-      if (await refreshOnce()) r = await raw(method, path, body, session && session.access_token);
+    let requestSession = session;
+    const requestSessionGeneration = sessionGeneration;
+    const requestConnectionGeneration = connectionGeneration;
+    const requestAuthGeneration = authGeneration;
+    let r = await raw(method, path, body, requestSession && requestSession.access_token);
+    // 身份未变时，refresh 轮换出的新令牌可直接复用；身份变了才作废旧请求。
+    if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+        || requestAuthGeneration !== authGeneration) throw sessionChangedError();
+    if (r.status === 401 && !isAuth && requestSession) {
+      // 同一身份已换过令牌（其他请求的 refresh）：用当前令牌重试一次，不走登出。
+      const rotated = session && session.access_token !== requestSession.access_token;
+      if (rotated || await refreshOnce(requestSession, requestSessionGeneration, requestConnectionGeneration, requestAuthGeneration)) {
+        if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+            || requestAuthGeneration !== authGeneration) throw sessionChangedError();
+        requestSession = session;
+        r = await raw(method, path, body, requestSession && requestSession.access_token);
+        if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+            || requestAuthGeneration !== authGeneration) throw sessionChangedError();
+      } else if (!sameIdentity(requestSession, requestSessionGeneration, requestConnectionGeneration)
+          || requestAuthGeneration !== authGeneration) {
+        throw sessionChangedError();
+      }
+    }
+    if (r.status === 403 && r.data && r.data.error === 'account_disabled') {
+      throw loseAuth(new ApiError(403, 'account_disabled', SSO_ERRORS.account_disabled));
     }
     if (r.status === 401 && !isAuth) {
-      clearSession();
-      lostHandlers.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
-      throw new ApiError(401, 'session_expired', '登录已过期,请重新登录');
+      throw loseAuth(new ApiError(401, 'session_expired', '登录已过期，请重新登录'));
     }
     if (r.status < 200 || r.status >= 300) {
       const d = r.data || {};
@@ -166,9 +321,58 @@
   }
 
   // ---------- 认证 ----------
+  const DEMO_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: false, sso: false }, sso: null };
+  const LEGACY_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: true, sso: false }, sso: null };
+  async function authConfig({ force = false } = {}) {
+    if (authCfg && !force) return clone(authCfg);
+    if (C.mode === 'demo') authCfg = clone(DEMO_AUTH_CONFIG);
+    else {
+      const r = await raw('GET', '/api/auth/config');
+      if (r.status === 404) authCfg = { ...clone(LEGACY_AUTH_CONFIG), authMode: C.authMode };
+      else if (r.status === 200 && r.data && r.data.methods) authCfg = r.data;
+      else throw new ApiError(r.status, r.data && r.data.error || 'auth_config_failed',
+        r.data && r.data.error_description || '无法读取登录方式，请重新检测连接');
+    }
+    return clone(authCfg);
+  }
+  function ssoLogin(next = '/') {
+    const safeNext = next === '/admin' ? '/admin' : '/';
+    location.assign(C.base + '/api/auth/oidc/login?next=' + encodeURIComponent(safeNext));
+  }
+  let ssoFinishing = null;
+  function finishSsoReturn() {
+    if (ssoFinishing) return ssoFinishing;
+    const { code, error } = pendingSso;
+    pendingSso.code = null;
+    pendingSso.error = null;
+    if (!code && !error) return Promise.resolve(null);
+    ssoFinishing = (async () => {
+      if (error) return { ok: false, code: error, message: ssoErrorMessage(error) };
+      if (C.mode !== 'remote') return { ok: false, code: 'offline', message: '连不上服务，请重新连接后发起 SSO 登录' };
+      try {
+        const r = await raw('POST', '/api/auth/sso/exchange', { code });
+        if (r.status !== 200 || !r.data || !r.data.access_token || !r.data.user) {
+          const reason = r.data && r.data.error || 'internal_error';
+          return { ok: false, code: reason, message: ssoErrorMessage(reason) };
+        }
+        setSession(r.data);
+        return { ok: true, user: r.data.user };
+      } catch (e) { return { ok: false, code: e.code || 'internal_error', message: e.status === 0 ? e.message : ssoErrorMessage(e.code) }; }
+    })().finally(() => { ssoFinishing = null; });
+    return ssoFinishing;
+  }
+
   async function login(account, password) {
+    const requestSessionGeneration = sessionGeneration;
+    const requestConnectionGeneration = connectionGeneration;
+    const requestAuthGeneration = authGeneration;
     const data = await send('POST', '/api/auth/login', { account, password });
-    setSession(data);
+    // 登录期间若已退出、切换服务或又发起了一次登录，不把旧登录结果写回。
+    if (requestSessionGeneration !== sessionGeneration || requestConnectionGeneration !== connectionGeneration
+        || requestAuthGeneration !== authGeneration) {
+      throw sessionChangedError();
+    }
+    establishSession(data);
     return data.user;
   }
   async function register(account, nickname, password) {
@@ -1144,6 +1348,12 @@
   window.TW = {
     connect,
     conn,
+    useDemo,
+    leaveDemo,
+    authConfig,
+    ssoLogin,
+    finishSsoReturn,
+    SSO_ERRORS,
     session: getSession,
     onAuthLost(fn) { lostHandlers.push(fn); },
     login,

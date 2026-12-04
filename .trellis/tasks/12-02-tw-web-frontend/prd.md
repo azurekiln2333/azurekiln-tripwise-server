@@ -38,12 +38,18 @@
 
 ## Acceptance Criteria
 
-- [ ] `npm test` 全绿（含 `test/web-api.test.js`）；`node --check web/assets/*.js` 通过。
-- [ ] 服务端停止时打开同源页面显示“未连接服务”，不出现演示账号、不读写 `tw.session.demo`。
-- [ ] `?demo=1` 与 `file://` 不可达时进入演示模式，功能与参考 demo 一致。
-- [ ] 将 `settings.loginMethods.password=false` 且 SSO 有效（C2/C3 合并后联调）时，登录页只出现一个“使用 {providerName} 登录”按钮；`register=false` 时没有注册标签。
-- [ ] 访问 `/#sso_code=<有效码>` 后自动进入应用，地址栏不再含 `sso_code`；访问 `/?auth_error=state_mismatch` 显示对应中文提示且地址栏清除该参数。
-- [ ] 非管理员菜单中无“管理后台”；管理员有，并跳到 `/admin`。
-- [ ] `git grep -n "TW.sso" web/assets/app.js` 无结果；`web/admin*` 无改动（`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空）。
-- [ ] 390px 与 1280px、浅色与深色下登录页与主界面无横向滚动、无控制台错误（若环境有无头 Chrome/Edge 则截图留证到任务 `research/`，否则在回报中写明手工检查项）。
-- [ ] 分支 CI success；提交规范、无署名。
+- [x] `npm test` 全绿（含 `test/web-api.test.js`）；`node --check web/assets/*.js` 通过。
+- [x] 服务端停止时打开同源页面显示“未连接服务”，不出现演示账号、不读写 `tw.session.demo`。
+- [x] `?demo=1` 与 `file://` 不可达时进入演示模式，功能与参考 demo 一致。
+- [x] 将 `settings.loginMethods.password=false` 且 SSO 有效（C2/C3 合并后联调）时，登录页只出现一个“使用 {providerName} 登录”按钮；`register=false` 时没有注册标签。（本地 SSO-only 渲染已验证：`research/sso-only-*.png`；真实 IdP 联调留 C7）
+- [x] 访问 `/#sso_code=<有效码>` 后自动进入应用，地址栏不再含 `sso_code`；访问 `/?auth_error=state_mismatch` 显示对应中文提示且地址栏清除该参数。
+- [x] 非管理员菜单中无“管理后台”；管理员有，并跳到 `/admin`。
+- [x] `git grep -n "TW.sso" web/assets/app.js` 无结果；`web/admin*` 无改动（`git diff --stat main -- web/admin.html web/assets/admin.js web/assets/admin.css` 为空）。
+- [x] 390px 与 1280px、浅色与深色下登录页与主界面无横向滚动、无控制台错误（截图在 `research/`）。
+- [x] 分支 CI success；提交规范、无署名。
+
+## 2026-12-04 审查复审补充要求
+
+- [x] 同一身份内并发请求共享一次 refresh；迟到 401 用当前已轮换令牌重试一次即成功，不登出、不清会话、`onAuthLost` 不触发。
+- [x] 退出、重新登录（含同一账号）、切换用户、切换服务时，旧刷新响应（200/403）与旧请求一律作废，不得写回会话、不得用新账号令牌重放。
+- [x] `WEB_API_ORIGINS` 只允许合法 http/https origin；CSP `connect-src` 默认仅 `self`，配置项才追加，且不从 `?api=` 或其它 query 生成。
