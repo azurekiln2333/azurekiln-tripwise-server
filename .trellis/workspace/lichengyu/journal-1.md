@@ -158,3 +158,9 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
   三条新端到端用例先 3/3 红，修复后 24/24 绿；提交 0608828 并推送。
 - 独立审查确认 createSsoConfig 每轮读写都取 db.load().settings.sso，getSsoStatus 实时读同一 DB，两实例不会分叉。按指令限定反向提交 bdf18a2，只撤回 49f8f16 的 sharedSsoConfig 单例、store.status、对象同一性测试和“两份视图”问题说明，判定统一回 settings.getSsoStatus；保留真实 C2 适配、a141497/f168d39 有效回归与上面的缺陷修复。未做其它重构。
 - 验证：npm test 112/112 node tests + smoke 120/120；无新增 npm 依赖。最终 HEAD bdf18a2 已推送，等 PR #5 CI。
+
+## 2026-12-04 — C3 UND_ERR_SOCKET 再次轮换接续（tw-pi-2，deepseek-v4.1-flash / max）
+
+- 上会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换。核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`063214b`、`git status --porcelain` 空；`main..HEAD` 52 提交，无丢失改动，未回滚任何人修改。
+- 已完成并推送，不重做：`0608828`（callback 签发 sso_code 前、exchange 下发站内令牌前各自复核实时 enabled && configured；坏 cookie 解码失败按缺失处理）、`bdf18a2`（按限定撤回 `49f8f16` 单例与对象同一性测试，保留真实 C2 适配与 a141497/f168d39 回归）、`063214b`（记录）。
+- 下一步：合入主 agent 已独立审查通过的 C2 最终 SHA `9c7cd92`（push run 47276082274、PR run 47276088666 success；npm 46/46 + 120/120），同步 `3e44efe` 同账号删除重建后旧网关令牌隔离。

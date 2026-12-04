@@ -95,6 +95,13 @@
 - 接续验收：`npm test` 全绿（node 单测 + smoke 120/120），`node --test test/oidc.test.js` 8/8 通过（含 mock IdP 全流程、管理端保存/连通性、域名白名单 `not_allowed`、只留 SSO 端到端）。
 - 本会话发现并需要修复：`src/routes/oidc.js` 与 `src/routes/admin-sso.js` 各自模块级 `createSsoConfig(db, settings)`，同一进程存在两个存储视图；`login` 的启用判断走 `settings.getSsoStatus()` 而非同一个 store，属于双重来源。统一改成 `sso-config.sharedSsoConfig()` 单例。
 
+## 会话接续（2026-12-04，UND_ERR_SOCKET 再次轮换）
+
+- 上会话 `UND_ERR_SOCKET` 断流后按父 implement §3 轮换；核对 cwd=`E:/MyNewProjects/ServerProjects/tripwise-wt/tw-sso-oidc`、分支 `feat/tw-sso-oidc`、HEAD=`063214b`、`git status --porcelain` 空，`main..HEAD` 52 个提交，无丢失改动。
+- 已完成并推送：`0608828`（callback/exchange 发凭据前复核 SSO 开关 + 坏 cookie 安全处理）、`bdf18a2`（撤回 `49f8f16` 单例，保留有效回归）、`063214b`（本任务记录）。不重做上述修复，不加无关重构。
+- C2 最终 SHA `9c7cd92` 已由主 agent 独立审查通过（npm 46/46 + 120/120；push run `47276082274`、PR run `47276088666` 均 success），并入本 feature 同步 `3e44efe` 同账号重建后旧网关令牌隔离。
+- 剩余：合入 `9c7cd92` → `npm test` 全绿 → 提交 merge → 推送 PR #5 → 固定最终 HEAD 等 CI success。正式 main 合并顺序与 GHCR 决策由主 agent 处理。
+
 ## 验证命令
 
 ```bash
