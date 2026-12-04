@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { startServer } = require('./helpers/server');
 const { startMockIdp } = require('./helpers/mock-idp');
@@ -377,6 +380,75 @@ test('停用的 SSO 账号登录为 account_disabled', async () => {
 });
 
 // ---------- 管理端 + 端到端锁定 ----------
+
+test('任何响应、审计与 db.json 都不含 clientSecret 明文', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    const saved = await putSettings(server.base, token, ssoPayload(idp));
+    assert.equal(saved.status, 200);
+    const savedText = await saved.text();
+    assert.ok(!savedText.includes(CLIENT_SECRET));
+
+    const settings = await fetch(`${server.base}/api/admin/settings`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(settings.status, 200);
+    const settingsText = await settings.text();
+    assert.ok(!settingsText.includes(CLIENT_SECRET), 'GET /api/admin/settings must not leak the secret');
+    const settingsBody = JSON.parse(settingsText);
+    assert.equal(settingsBody.sso.hasClientSecret, true);
+    assert.equal(settingsBody.sso.clientSecretEnc, undefined);
+
+    // 走一遍真实登录，确认运行期日志与审计也不带 secret。
+    const { callback } = await beginLogin(server.base, { next: '/' });
+    assert.match(callback.headers.get('location'), /#sso_code=/);
+
+    const events = await fetch(`${server.base}/api/admin/events`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(events.status, 200);
+    const eventsText = await events.text();
+    assert.ok(eventsText.includes('auth.sso_login'), 'sso login must be audited');
+    assert.ok(!eventsText.includes(CLIENT_SECRET));
+
+    // 磁盘上的 db.json 只有密文。
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const raw = fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8');
+    assert.ok(!raw.includes(CLIENT_SECRET), 'db.json must never store the plaintext secret');
+    const storedSso = JSON.parse(raw).settings.sso;
+    assert.equal(typeof storedSso.clientSecretEnc, 'string');
+    assert.ok(storedSso.clientSecretEnc.startsWith('v1:'));
+    assert.equal(storedSso.clientSecret, undefined);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
+
+test('丢失 master.key 时登录返回 discovery_failed 而不是崩溃', async () => {
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  try {
+    const token = await adminToken(server.base);
+    assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
+    // 等落盘后再换掉密钥文件，等价于运维丢了 master.key。
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.writeFileSync(path.join(server.dataDir, 'master.key'), crypto.randomBytes(32));
+
+    const login = await fetch(`${server.base}/api/auth/oidc/login?next=/`, { redirect: 'manual' });
+    assert.equal(login.status, 302);
+    assert.match(login.headers.get('location'), /^\/\?auth_error=discovery_failed$/);
+
+    // 服务仍然存活。
+    const health = await fetch(`${server.base}/api/health`);
+    assert.equal(health.status, 200);
+  } finally {
+    await server.stop();
+    await idp.stop();
+  }
+});
 
 async function adminToken(base, account = 'root@corp.test') {
   const registered = await fetch(`${base}/api/auth/register`, {
