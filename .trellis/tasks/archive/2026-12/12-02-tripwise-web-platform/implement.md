@@ -92,14 +92,14 @@
 
 ## 6. 收尾门（父任务完成条件，C7 执行）
 
-- [ ] `git fetch --prune && git branch -a` 仅 `main`、`remotes/origin/main`、`remotes/origin/HEAD -> origin/main`。
-- [ ] `git branch --no-merged main` 与 `git branch -r --no-merged origin/main` 均为空（删除前先核对）。
-- [ ] `git worktree list` 仅主工作树；`../tripwise-wt/` 已清空。
-- [ ] `gh pr list --state open` 为空。
-- [ ] `gh run list --branch main --limit 5`：最新提交的所有工作流 `completed success`；`gh run list --status failure --limit 20` 中不存在针对 `main` 最新提交的失败。
-- [ ] 仓库与 GHCR 包均为 public；免登录执行 `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（若本机无 docker，则核对最新 CI 的匿名拉取验证，并用 GHCR 包版本查询确认 `latest` 存在）。
-- [ ] 父任务与全部子任务 `task.py archive`；journal 记录完成情况。
-- [ ] 在 herdr 中向用户汇报（中文）：完成项、镜像地址、部署命令、需用户手动做的事（真实 IdP 参数与注册回调）。GHCR 可见性已答复并验证，无待决策项。
+- [x] `git fetch --prune && git branch -a` 仅 `main`、`remotes/origin/main`、`remotes/origin/HEAD -> origin/main`。
+- [x] `git branch --no-merged main` 与 `git branch -r --no-merged origin/main` 均为空（删除前先核对）。
+- [x] `git worktree list` 仅主工作树；`../tripwise-wt/` 已清空。
+- [x] `gh pr list --state open` 为空。
+- [x] `gh run list --branch main --limit 5`：最新提交的所有工作流 `completed success`；`gh run list --status failure --limit 20` 中不存在针对 `main` 最新提交的失败。
+- [x] 仓库与 GHCR 包均为 public；免登录执行 `docker pull ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` 成功（若本机无 docker，则核对最新 CI 的匿名拉取验证，并用 GHCR 包版本查询确认 `latest` 存在）。
+- [x] 父任务与全部子任务 `task.py archive`；journal 记录完成情况。
+- [x] 中文交付摘要已写入本页末尾；本面板最终回复附最终 SHA/run。内容含完成项、镜像、部署命令与真实 IdP 配置。GHCR 可见性已答复并验证，无待决策项。
 
 - 2026-12-02 历史记录：本机端口恢复，C1 已提交 AI/import/static/tests/CI；采用 PR #1 先审再合入 main。仓库当时按规划者假设创建为 private，并非用户要求；现为 public。
 
@@ -199,10 +199,23 @@
 - [x] C1–C7 已合入 main@d15b7ef；main CI 47512659210 三个作业成功；v1.0.0-rc.1 CI 47513327601 四个作业成功，Release 为 prerelease；仓库和 GHCR 保持 public。
 - [x] 归档前 Windows 清理失败已定位到 test/admin.test.js 两个夹具：应先等待 server.stop()，再回收外部 DATA_DIR。修复仅调整测试清理；admin 专项 9/9，全量 167/167 + smoke 120/120，独立只读审查通过。
 - [x] fix/tw-test-cleanup fe4e00c，PR #9 push 47521763645 / PR 47523166218 双绿后 no-ff 合入 main@1e7dca8；合后 167/167 + smoke120/120、main CI 47524410800 success，分支已删除，worktree 和登记文件已移入 ARecyclerBin 保留。
-- [ ] 恢复归档 stash f44d726995651f5e1f023cbb018b8c0250119c1c，保留本次恢复记录，提交任务归档并推送；核对最终仅 main、无开放 PR、最新 main 所有工作流 success。
+- [x] 恢复归档 stash f44d726995651f5e1f023cbb018b8c0250119c1c，保留本次恢复记录，提交任务归档并推送；核对最终仅 main、无开放 PR、最新 main 所有工作流 success。
 
 ### 归档续接状态（2026-12-05）
 
 - [x] 恢复归档 stash，保留断流检查点和全部验收文件；修复 C4 脚本仓库根定位及 JSONL/执行命令的归档路径。
-- [ ] fix/tw-task-archive 分支提交/PR 全绿后合入，核对 main CI、公开镜像、仅 main 分支与无开放 PR，再更新收尾复选框。
+- [x] fix/tw-task-archive 分支提交/PR 全绿后合入，核对 main CI、公开镜像、仅 main 分支与无开放 PR，再更新收尾复选框。
 - 上节“最终集成收尾证据”是 d15b7ef 时点快照；本次归档和测试清理修复的最终验证仍按此处续接，不把旧快照当成当前分支已清空。
+
+
+## 2026-12-05 最终收尾复核
+
+- [x] 测试清理修复 PR #9：fe4e00c → main@1e7dca8，push47521763645 / PR47523166218 / main47524410800 全部 success；Windows 先停服务后回收目录。
+- [x] 归档 PR #10：5ec728d → main@32bd63c，push47525745895 / PR47526307169 / main47527424262 全部 success；独立审查 PASS，125 个原任务文件全部保留，57 个 JSONL 引用解析通过。
+- [x] 合后 npm test 167/167、smoke120/120；归档脚本根目录与 helper 加载检查通过。全部父子任务已归档，task.py list 返回 0。
+- [x] 32bd63c 时点：本地/远端仅 main；未合入分支为空；worktree 仅主树；开放 PR=0；工作树干净；Conventional Commits 检查通过、署名尾注=0。两个收尾 worktree 和 Git 登记目录均回收到 Temp/ARecyclerBin，保留文件。
+- [x] 仓库 public；main47527424262 的 image job 公开包检查与匿名拉取成功。本机匿名 registry 再核对 latest/main/sha-32bd63c 同 digest 359dfa95a08d8be4a9cda2755da0dc18da13587a92c6fec088455919aed65eea，均含 linux/amd64、linux/arm64；1.0.0-rc.1 仍为 9ff03efcca95cc1f5e76445538cced687ed1ed02a007757d6382966b14d6a4a4。
+- 中文交付摘要：C1–C7 全部完成，包括前后台真实 API、OIDC/SSO-only、防锁死、同端口托管、Compose/Watchtower、公开多架构镜像和 CI/CD。默认镜像 ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest；按 README 配好 .env 后 docker compose up -d，免 docker login。真实 IdP issuer/client/secret 与回调注册由部署者提供；本机无 Docker，容器按 PRD 采用 CI 替代验收。
+- 本记录只含文档与 Trellis 状态；提交后主 agent 继续 gh run watch 并复核 origin/main，最终 SHA/run 在本面板最终回复给出。
+
+- 最终文档提交前一次 Windows 全量测试 166/167：auth-gateway-compat.test.js:87 等待删除结果落盘 5 秒超时。原始 final-record-npm.log 与回收目录 tripwise-gateway-owners-mSiKQm-1796479493561 保留；db.json 仍为旧数据，db.json.tmp 已正确删除用户/行程/收藏并记录 user.delete，证据定位到原子替换未完成，原日志未捕获子进程错误码，未确定具体失败原因。新增 Temp 日志采集后单文件 10 轮（20/20 用例）通过、完整 final-record-npm-diagnostic.log 167/167 + smoke120/120 通过，无 db save failed；未更改产品数据层，未把复验通过当作原失败根因已解决。

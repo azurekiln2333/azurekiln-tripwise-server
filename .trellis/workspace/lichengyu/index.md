@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~410 | Active |
+| `journal-1.md` | ~423 | Active |
 | `journal-tw-pi-1.md` | ~98 | Archived |
 | `journal-integration.md` | ~96 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,7 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
-| 3 | 2026-12-05 | Complete Tripwise platform integration and public release | `d15b7ef`, `34d5b31`, `3e57074`, `b6d9b23` | `main` |
+| 3 | 2026-12-05 | Complete Tripwise platform integration and public release | `32bd63c`, `1e7dca8`, `d15b7ef` | `main` |
 | 2 | 2026-12-04 | Resume C3 SSO core and await C2 integration | `1c915c4` | `feat/tw-sso-oidc` |
 | 1 | 2026-12-02 | Complete C1 and prepare parallel delivery | `848812d` | `main` |
 <!-- @@@/auto:session-history -->
