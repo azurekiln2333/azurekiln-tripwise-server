@@ -34,7 +34,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 - `main` 是唯一长期分支，只由主 agent（codex）在主工作树合并与推送；**绝不 force-push `main`**，不改写 `main` 历史。
 - 每个任务一个分支 `feat/<slug>`（修复用 `fix/<slug>`）+ 独立 worktree `../tripwise-wt/<slug>`；子 agent 只在自己的 worktree 内工作。
 - 合并流程：分支 CI 绿 + 审查通过 → `git merge --no-ff` → `npm test` → 推送 `main` → `gh run watch` 等 `main` 绿 → 删除远端分支、worktree、本地分支。
-- 细则见 `.trellis/tasks/12-02-tripwise-web-platform/design.md` §11 与 `implement.md` §5。
+- 细则见 `.trellis/tasks/archive/2026-12/12-02-tripwise-web-platform/design.md` §11 与 `implement.md` §5。
 
 ## 收尾检查（主 agent 每次宣布完成前）
 

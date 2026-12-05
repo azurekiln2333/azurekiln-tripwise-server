@@ -1,0 +1,29 @@
+{
+  "id": "tw-admin-panel",
+  "name": "tw-admin-panel",
+  "title": "C5 管理面板接入真实管理 API",
+  "description": "管理面板接 /api/admin/*：登录门、概览/用户/行程/目的地/操作记录、登录方式开关与防锁死提示、SSO 配置与测试连接、只留 SSO 引导",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "lichengyu",
+  "assignee": "tw-pi-4",
+  "createdAt": "2026-12-02",
+  "completedAt": "2026-12-05",
+  "branch": "feat/tw-admin-panel",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "a05d444ec2e10a7b3aa2f57a916ec7d66b786b68",
+  "pr_url": "https://github.com/azurekiln2333/azurekiln-tripwise-server/pull/7",
+  "subtasks": [],
+  "children": [],
+  "parent": "12-02-tripwise-web-platform",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "worktree_path": "E:/MyNewProjects/Temp/azurekiln-tripwise-server-admin-panel-20261204",
+    "start_commit": "3aba060"
+  }
+}

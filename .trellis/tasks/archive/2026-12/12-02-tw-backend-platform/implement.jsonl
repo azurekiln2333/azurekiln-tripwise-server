@@ -1,0 +1,4 @@
+{"file":".trellis/tasks/archive/2026-12/12-02-tripwise-web-platform/design.md","reason":"父任务跨子任务契约（数据模型、API、登录方式、SSO、前端、部署、CI、分支策略）"}
+{"file":".trellis/spec/backend/index.md","reason":"后端约定：零依赖 CommonJS、路由与错误格式、db.json 存取、测试方式"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跨层（API ↔ 前端）契约变更时的检查思路"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用已有 helper 与模式，避免重复实现"}
