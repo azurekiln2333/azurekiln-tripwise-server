@@ -1,3 +1,0 @@
-{"file":".trellis/tasks/12-02-tripwise-web-platform/implement.md","reason":"父任务审查门 §5 与收尾门 §6"}
-{"file":".trellis/spec/backend/index.md","reason":"后端约定：零依赖 CommonJS、路由与错误格式、db.json 存取、测试方式"}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"前端质量要求：esc()、无障碍、主题、检查清单"}

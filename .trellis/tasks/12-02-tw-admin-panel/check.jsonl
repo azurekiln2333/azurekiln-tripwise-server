@@ -1,4 +1,0 @@
-{"file":".trellis/spec/frontend/index.md","reason":"前端约定：原生 JS、TW 客户端、视觉约束（小圆角/无阴影/无 AI 味）"}
-{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"前端质量要求：esc()、无障碍、主题、检查清单"}
-{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"跨层（API ↔ 前端）契约变更时的检查思路"}
-{"file":".trellis/tasks/12-02-tripwise-web-platform/implement.md","reason":"父任务审查门 §5 与收尾门 §6"}

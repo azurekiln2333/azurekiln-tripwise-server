@@ -356,10 +356,52 @@ on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属
 - 推送快进 f7cdbfc..023c803；CI push run 47365835211 success、PR run 47365850365 success；PR #3 headRefOid=023c803，OPEN。
 - 未改变主线 C3→C4→C5 顺序；不改 main、不改仓库可见性、不回收他人工作文件。
 
+
+## Session 3: Complete Tripwise platform integration and public release
+<!-- trellis-session: v=2 fp=d70e38f05a8ac006 -->
+
+**Date**: 2026-12-05
+**Task**: Complete Tripwise platform integration and public release
+**Branch**: `main`
+
+### Summary
+
+C1-C7 merged and archived; 167 unit/integration tests, 120 smoke checks, 21 API groups and 24 browser screenshots pass. Main CI 47512659210 and prerelease CI 47513327601 success; repository and GHCR public, anonymous pull verified; only main remains.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d15b7ef` | chore(merge): merge feat/tw-final-integration into main |
+| `34d5b31` | docs(platform): complete setup and operations guides |
+| `3e57074` | docs(spec): record platform and browser contracts |
+| `b6d9b23` | test(integration): check csp errors in sso-only screens |
+
+### Testing
+
+- [OK] npm test: 167/167 + smoke 120/120
+- [OK] C7 API 21/21; Edge screenshots 24/24; independent review passed
+- [OK] v1.0.0-rc.1: test/docker-smoke/image/release success
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Track the bookkeeping commit CI and verify origin/main before the final report
+
+
 ## 2026-12-05 断流恢复检查点
 
 - [x] 收到 watchdog `provider/stream failure: stream disconnected` 后恢复；当前主面板再次核实 `gpt-6-astra ultra`，全局配置为 astra/high，以实际面板为准。
 - [x] C1–C7 已合入 main@d15b7ef；main CI 47512659210 三个作业成功；v1.0.0-rc.1 CI 47513327601 四个作业成功，Release 为 prerelease；仓库和 GHCR 保持 public。
 - [x] 归档前 Windows 清理失败已定位到 test/admin.test.js 两个夹具：应先等待 server.stop()，再回收外部 DATA_DIR。修复仅调整测试清理；admin 专项 9/9，全量 167/167 + smoke 120/120，独立只读审查通过。
-- [ ] 提交并推送 fix/tw-test-cleanup，PR 全绿后 no-ff 合并，合后 npm test、main CI 全绿并回收工作树/删除分支。
+- [x] 测试清理修复 fe4e00c / PR #9 已合入 main@1e7dca8，167/167 + smoke120/120，main CI 47524410800 success；分支删除、worktree 回收完成。
 - [ ] 恢复归档 stash f44d726995651f5e1f023cbb018b8c0250119c1c，保留本次恢复记录，提交任务归档并推送；核对最终仅 main、无开放 PR、最新 main 所有工作流 success。
+
+### 归档续接状态（2026-12-05）
+
+- [x] 恢复归档 stash，保留断流检查点和全部验收文件；修复 C4 脚本仓库根定位及 JSONL/执行命令的归档路径。
+- [ ] fix/tw-task-archive 分支提交/PR 全绿后合入，核对 main CI、公开镜像、仅 main 分支与无开放 PR，再更新收尾复选框。
+- 上节“最终集成收尾证据”是 d15b7ef 时点快照；本次归档和测试清理修复的最终验证仍按此处续接，不把旧快照当成当前分支已清空。

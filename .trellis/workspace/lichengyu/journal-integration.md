@@ -81,3 +81,16 @@ C3/C4/C5依次 no-ff 合入c3f672b/df8a018/a05d444，每次本地npm test与main
 - 2026-12-05 再次续接：turn_context 2026-12-05T10:03:50.042Z 核实主会话 gpt-6-astra/ultra。C7 步骤0–3完成；一次 npm test 报 auth-gateway-sessions.test.js 整文件退出，没有诊断原因，保留 c7-browser-npm.log；gateway-detail.log 单文件12/12与 c7-browser-npm-recheck.log 全量167/167 + smoke120/120均通过。截图提交后继续文档/spec、PR8审查、合并与预发布；不重做已验收C1–C6。
 
 - C7收口：b6d9b23截图补CSP并复验24/24；34d5b31完成入口/运维文档；3e57074完成持久spec。全量167+120通过；独立review的4处文档矛盾均已修正。a6c2a7b push47509183811/PR47509190665双绿。CI容器与registry匿名验证已记regression.md，下一步等待最终PR头双绿后no-ff合并。
+
+## 2026-12-05 最终集成收尾证据
+
+- C1–C7及公开镜像修复全部合入；C7 PR #8 head e7b0f32，push47512114399/PR47512118430双绿后no-ff合入main d15b7ef。
+- 合后npm test167/167 + smoke120/120，main run47512659210 completed success（test/docker-smoke/image），无产品范围外改动。
+- v1.0.0-rc.1 run47513327601：test/docker-smoke/image/release全部success；GitHub Release非draft、prerelease=true。
+- 匿名GHCR核实latest/main/sha-d15b7ef同digest 22b2af3ecfe48bc2fb72f53cc385131aebeb5d7d0c6f58b98411f6f630b28a40；1.0.0-rc.1为9ff03efcca95cc1f5e76445538cced687ed1ed02a007757d6382966b14d6a4a4。两者均含amd64/arm64；rc发布未移动main/latest/sha标签。
+- 本地和远端仅main，worktree仅主树，open PR为空；回收使用git worktree move，文件保存在Temp/ARecyclerBin。仓库public；GHCR public由CI只读检查与匿名拉取证明。
+- 容器按C7 PRD无Docker替代验收：CI真实构建/启动/健康/UID/持久目录/Compose校验与匿名镜像拉取通过；本机未运行Compose或Watchtower --run-once。
+- API21组、浏览器24张、C4 88+17与C5 68+29验收通过，独立审查通过；README/spec已更新。真实IdP参数在实际部署时由用户配置，mock IdP验收已完成。
+- 全历史Conventional Commits，署名尾注0；main从未force-push。归档记录提交后继续gh run watch，最终SHA/run以主面板最后验收回报为准。
+
+- 父任务与C2–C7已通过task.py归档；C1原已归档。task.py list无活动任务。
