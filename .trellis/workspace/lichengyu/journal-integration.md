@@ -72,3 +72,7 @@
 - 已归档备份 tag `archive/backup/pre-merge-msg-rewrite`。
 - `main` `6b9b1e4`：run `47310166407` test 与 docker-smoke 成功，image 断言因包已 public 而失败（预期 private），属已知 GHCR 门问题。合并状态：C1/C6/C2 已合，C3/C4/C5 未合，C7 未启动。
 - 发布流程备注：现流程先 push image 再验可见性；等待 GHCR 明示决策期间，进度随本 C5 记录提交推 feature 分支，避免文档单独推 `main` 触发又一次公开镜像发布。后续只向已授权的 feature 分支推送，不新开分支。
+
+## 2026-12-05 C1–C6 集成完成与C7
+
+C3/C4/C5依次 no-ff 合入c3f672b/df8a018/a05d444，每次本地npm test与main CI47364860610/47367806954/47504301383均成功，之后回收工作树并删除分支。C7已启动，21组HTTP/持久化回归通过；公开要求保持，默认匿名拉取。

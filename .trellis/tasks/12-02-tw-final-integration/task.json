@@ -3,7 +3,7 @@
   "name": "tw-final-integration",
   "title": "C7 总集成：合并收尾、只剩 main、CI 全绿",
   "description": "全量回归与只留 SSO 走查、README/spec 收口、合并并删除所有分支与 worktree、gh 校验 main CI 全绿、预发布标签验证镜像与发布链路、归档任务",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
