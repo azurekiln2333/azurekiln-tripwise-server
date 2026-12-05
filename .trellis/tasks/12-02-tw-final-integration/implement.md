@@ -5,7 +5,7 @@
 - [x] 0. 自检（父 implement.md §0）；`git switch main && git pull --ff-only`；`git branch -a` 确认只剩 `main`（否则先按父 design §11 处理遗留分支）；`python ./.trellis/scripts/task.py start .trellis/tasks/12-02-tw-final-integration`
 - [x] 1. `git worktree add ../tripwise-wt/tw-final-integration -b feat/tw-final-integration main`
 - [x] 2. 编写 `research/regression.mjs`，跑 design §2 全部检查，结果写入 `research/regression.md`；失败项逐个修复（`fix(<scope>): ...`），复测至全部 PASS
-- [ ] 3. 截图（design §3）存 `research/screens/`；视觉问题修复（`style(web): ...` / `fix(admin-web): ...`）
+- [x] 3. 截图（design §3）存 `research/screens/`；视觉问题修复（`style(web): ...` / `fix(admin-web): ...`）
 - [ ] 4. （有 Docker 时）构建版与拉取版 compose 走查、`watchtower --run-once`；结果补进 `research/regression.md`
 - [ ] 5. `docs: rewrite readme as project entry point`：README 按 design §4；`.env.example` 去重排序（`chore(config): tidy env example sections`）
 - [ ] 6. `docs(spec): record web platform conventions`：更新 `.trellis/spec/backend/`、`.trellis/spec/frontend/`
@@ -36,3 +36,6 @@ git branch -a && git worktree list
 
 - C1–C6 已全部合入 main@a05d444，CI 47504301383 completed success；feature 分支/worktree 已回收。C7 实际工作树 E:/MyNewProjects/Temp/azurekiln-tripwise-server-final-integration-20261205。
 - regression.mjs 21 组真实 HTTP/持久化检查通过；旧目录对照76e8744；登出明确吊销旋转后的 access/refresh；SSO-only三403、防锁死409、同一数据目录应急重启全部通过。
+
+- 2026-12-05 断流续接：已保存API回归提交29978e4，PR #8已开；24张Edge截图（390/1280、light/dark、前后台全部方式/仅SSO、概览/设置）通过，主agent目检contact sheet无布局溢出，独立API reviewer通过。下一步提交浏览器证据，完成文档/spec、PR CI和预发布。
+- [x] 2026-12-05 再次续接检查点：当前会话 turn_context 核实 gpt-6-astra / ultra；截图证据已保存。提交前一次 npm test 的网关测试文件进程整体退出，日志没有断言或退出原因；单文件 TAP 复验 12/12、完整 npm test 167/167 + smoke120/120 通过，未据此虚构根因或修改产品代码。详细日志保存在 Temp/final-audit-20261205。
