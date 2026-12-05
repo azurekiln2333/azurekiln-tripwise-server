@@ -72,3 +72,12 @@
 - 已归档备份 tag `archive/backup/pre-merge-msg-rewrite`。
 - `main` `6b9b1e4`：run `47310166407` test 与 docker-smoke 成功，image 断言因包已 public 而失败（预期 private），属已知 GHCR 门问题。合并状态：C1/C6/C2 已合，C3/C4/C5 未合，C7 未启动。
 - 发布流程备注：现流程先 push image 再验可见性；等待 GHCR 明示决策期间，进度随本 C5 记录提交推 feature 分支，避免文档单独推 `main` 触发又一次公开镜像发布。后续只向已授权的 feature 分支推送，不新开分支。
+
+## 2026-12-05 C1–C6 集成完成与C7
+
+C3/C4/C5依次 no-ff 合入c3f672b/df8a018/a05d444，每次本地npm test与main CI47364860610/47367806954/47504301383均成功，之后回收工作树并删除分支。C7已启动，21组HTTP/持久化回归通过；公开要求保持，默认匿名拉取。
+
+- C7 断流续接检查点：29978e4已推PR8；21组API通过且独立审查PASS，24张浏览器截图通过、主agent已目检；截图尚待提交，文档worker在制。C7 worktree task.json已in_progress；主工作树的planning是尚未合入C7的旧元数据，不是重新规划。
+- 2026-12-05 再次续接：turn_context 2026-12-05T10:03:50.042Z 核实主会话 gpt-6-astra/ultra。C7 步骤0–3完成；一次 npm test 报 auth-gateway-sessions.test.js 整文件退出，没有诊断原因，保留 c7-browser-npm.log；gateway-detail.log 单文件12/12与 c7-browser-npm-recheck.log 全量167/167 + smoke120/120均通过。截图提交后继续文档/spec、PR8审查、合并与预发布；不重做已验收C1–C6。
+
+- C7收口：b6d9b23截图补CSP并复验24/24；34d5b31完成入口/运维文档；3e57074完成持久spec。全量167+120通过；独立review的4处文档矛盾均已修正。a6c2a7b push47509183811/PR47509190665双绿。CI容器与registry匿名验证已记regression.md，下一步等待最终PR头双绿后no-ff合并。

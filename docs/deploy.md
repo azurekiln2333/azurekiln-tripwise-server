@@ -11,7 +11,7 @@ mkdir -p data
 
 编辑 `.env`：必须设置高熵 `JWT_SECRET`（例如 `openssl rand -hex 32`），不要把真实密钥提交到 Git。建议设置 `SETTINGS_ENCRYPTION_KEY`（同样可用 `openssl rand -hex 32`），以保护持久化的敏感设置。首次管理员通过 `ADMIN_ACCOUNTS` 指定账号；多个账号用逗号分隔。
 
-`.env.example` 中的 `APP_VERSION` 保持注释状态。容器镜像已内置构建版本（`main-<sha>` 或 `X.Y.Z`），而 compose 的 `env_file` 会把 `.env` 里的空值同样注入容器，从而覆盖镜像版本。只有确实要把运行版本号改成其他标识时才取消注释并显式写值。
+`.env.example` 中的 `APP_VERSION` 保持注释状态。容器镜像已内置构建版本（`main-<sha>` 或 `X.Y.Z`），而 compose 的 `env_file` 会把 `.env` 里的空值同样注入容器，从而覆盖镜像构建标识，服务随后退回 `package.json` 版本。只有确实要把运行版本号改成其他标识时才取消注释并显式写值。
 
 GitHub 源码仓库与默认 GHCR 镜像包均为公开，可匿名拉取。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意；CI 只读核对现有可见性：
 
@@ -74,7 +74,7 @@ docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 
 ## 自动更新与固定版本
 
-拉取版的 watchtower 每隔 `WATCHTOWER_POLL_INTERVAL` 秒（默认 600 秒）检查带有匹配 scope 和启用标签的 Tripwise 容器，并在新镜像出现时替换容器。公开镜像无需凭据即可检查更新；私有镜像必须叠加 `docker-compose.private.yaml`，否则 watchtower 无法认证。更新可用：
+拉取版的 watchtower 每隔 `WATCHTOWER_POLL_INTERVAL` 秒（默认 600 秒）检查带有匹配 scope 和启用标签的 Tripwise 容器，并在新镜像出现时替换容器。公开镜像无需凭据即可检查更新；私有镜像必须叠加 `docker-compose.private.yaml`，否则 watchtower 无法认证。暂停自动更新：
 
 ```bash
 docker compose -f docker-compose.yaml stop watchtower
@@ -97,7 +97,7 @@ docker compose -f docker-compose.yaml pull tripwise
 docker compose -f docker-compose.yaml up -d tripwise
 ```
 
-只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`，版本 tag 只发布 `X.Y.Z` 与 `X.Y`，因此 `sha-` 标签不会被其他发布改写，可长期用于回滚。
+只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`。正式版本 `vX.Y.Z` 发布 `X.Y.Z` 与 `X.Y`；预发布 `vX.Y.Z-rc.N` 只发布 `X.Y.Z-rc.N`，对应 GitHub Release 标记为 prerelease。版本 tag 不移动 `latest`、`main` 或 `sha-*`，预发布也不移动 `X.Y`，因此 `sha-` 标签可用于回滚。
 
 ## 数据备份与恢复
 
@@ -121,7 +121,7 @@ docker compose -f docker-compose.yaml run --rm --no-deps tripwise node scripts/g
 docker compose -f docker-compose.yaml up -d tripwise
 ```
 
-不要在运行中的服务旁执行该脚本。需要临时恢复账号密码登录时，可在 `.env` 设置 `FORCE_PASSWORD_LOGIN=1`，完成恢复后移除该覆盖并重建容器。
+不要在运行中的服务旁执行该脚本。脚本只启用并提权已有账号、撤销旧会话，不创建用户或重置密码；更多恢复方式见[管理员文档](admin.md)。需要临时恢复账号密码登录时，可在 `.env` 设置 `FORCE_PASSWORD_LOGIN=1` 并重建应用容器，完成恢复后移除该覆盖并再次重建。
 
 ## Nginx 反向代理
 
@@ -140,3 +140,5 @@ sudo systemctl reload nginx
 ```
 
 代理会把 `/`、`/admin`、`/share` 与 `/api/*` 一并转发到容器的 `8787` 端口。`proxy_buffering off` 与较长读取超时用于支持耗时的 AI 请求。若不使用 Nginx，服务仍通过同一个容器端口提供完整前后端。
+
+相关文档：[项目入口](../README.md) · [SSO 配置](sso.md) · [Web 连接](web.md) · [管理后台](admin-panel.md)。

@@ -10,7 +10,7 @@
 
 ## Directory structure
 
-Full layout, ownership and naming rules: `directory-structure.md`.
+Full layout, ownership and naming rules: [directory-structure.md](./directory-structure.md). Connection modes, session races, SSO and management client contracts: [connection-auth-admin.md](./connection-auth-admin.md).
 
 ```
 web/index.html        User app shell (topbar, tab bar, <dialog>, toast)

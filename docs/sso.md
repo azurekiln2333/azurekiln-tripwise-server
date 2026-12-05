@@ -31,13 +31,13 @@ POST /api/admin/settings/sso/test   对草稿做 discovery + JWKS 连通性测�
 GET  /api/admin/settings            读取设置（只返回 hasClientSecret，绝不回显明文）
 ```
 
-保存时若关闭 SSO，会先经过防锁死护栏：如果密码登录已关闭、且没有任何 SSO 管理员，返回 `409 lockout_risk`，存储保持原样。
+保存时若关闭 SSO，会先经过防锁死护栏：只要持久保存的密码登录开关已关闭，就返回 `409 lockout_risk`，存储保持原样。`FORCE_PASSWORD_LOGIN=1` 不会绕过这项检查；需先在面板保存开启密码登录。
 
 ## 3. 通过环境变量首次播种
 
-只有在 `db.settings.sso.issuer` 为空时才会播种；一旦在面板保存过，环境变量不再覆盖。
+只有在 `db.settings.sso.issuer` 为空时才会播种；已保存非空 issuer 时，环境变量不再覆盖。以下内容写入 `.env`，由 Compose 或 `node --env-file=.env src/server.js` 加载；`npm start` 本身不读取 `.env`。
 
-```bash
+```dotenv
 SETTINGS_ENCRYPTION_KEY=          # 64 位 hex 或 32 字节 base64；留空则用 DATA_DIR/master.key
 PUBLIC_URL=https://tripwise.example.com
 TRUST_PROXY=1
@@ -68,14 +68,15 @@ OIDC_ADMIN_EMAILS=                # 逗号分隔的邮箱，需要 IdP 返回 em
 2. 用 SSO 登录一个会被提升为管理员的账号（`adminSubjects` / `adminEmails` 命中）；
 3. 在面板关闭「账号密码登录」「注册」「华为账号登录」。
 
-第 3 步的护栏要求存在一个 SSO 管理员，否则返回 `409 lockout_risk`。
-完成后 `GET /api/auth/config` 只会返回 `sso`，`POST /api/auth/login` 返回 `403 login_method_disabled`。
+第 3 步的护栏要求存在一个未停用的 SSO 管理员，否则返回 `409 lockout_risk`。
+完成后 `GET /api/auth/config` 的 `methods` 为 `{"password":false,"register":false,"huawei":false,"sso":true}`；
+`POST /api/auth/login`、`/api/auth/register`、`/api/auth/huawei` 均返回 `403 login_method_disabled`。
 
 ## 6. 应急恢复
 
 - 临时开启密码登录：设置 `FORCE_PASSWORD_LOGIN=1` 并重启。它只影响「有效」开关，不会改写持久设置，
   也不能用来绕过防锁死护栏关闭 SSO；处理完请尽快移除。
-- 忘记管理员密码：用 `node scripts/grant-admin.js <account>` 提权。
+- 忘记本地管理员密码：由另一个可用管理员在后台重置。若没有可用管理员，但有能登录的已有账号，先停止服务，再使用同一 `DATA_DIR` 执行 `node scripts/grant-admin.js <account>`，启动后以该账号原有认证方式登录并处理。脚本只启用、提权并撤销旧会话，不创建用户或重置密码；完整命令见[离线授予管理员权限](admin.md#离线授予管理员权限)。
 - 需要彻底停用 SSO：设置 `FORCE_PASSWORD_LOGIN=1` 进入面板后，先开启密码登录，再关闭 SSO。
 
 ## 7. 失败原因码
@@ -120,9 +121,13 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 
 ## 9. 回归验证
 
-以下场景都有端到端用例（`test/oidc.test.js`，本地 mock IdP，零外部依赖）：
+以下场景由本地 mock IdP 与配置测试覆盖，零外部依赖：登录流程见 `test/oidc.test.js`，到期边界见 `test/oidc-ttl.test.js`，防锁死与有效开关见 `test/sso-config.test.js`、`test/login-methods.test.js`。
+
+覆盖场景包括：
 失效/重放的 `state` 与事务 cookie、`nonce`/`aud`/`iss`/过期/签名篡改、缺失授权码、
 一次性码重放与 60 秒过期、未验证邮箱与不在白名单的域名、本地同邮箱账号不被接管、
 停用账号、未启用 SSO、关闭 SSO 后回调/兑换被拒、坏 cookie 走 `transaction_expired`、
 关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
 响应/审计/`db.json` 不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
+
+相关文档：[项目入口](../README.md) · [管理员与恢复](admin.md) · [管理后台](admin-panel.md) · [Web 登录](web.md) · [部署](deploy.md)。

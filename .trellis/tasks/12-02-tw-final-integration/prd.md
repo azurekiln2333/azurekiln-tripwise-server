@@ -28,10 +28,10 @@
 
 ## Acceptance Criteria
 
-- [ ] `research/regression.md` 逐项记录命令与结果，全部通过；失败项均已在 `feat/tw-final-integration` 上修复并复测。
-- [ ] 截图齐全（或写明无法截图的原因与替代检查）。
-- [ ] README 与 `docs/*.md` 无过时说明，链接有效。
-- [ ] spec 已更新且与实现一致。
+- [x] `research/regression.md` 逐项记录命令与结果，全部通过；失败项均已在 `feat/tw-final-integration` 上修复并复测。
+- [x] 截图齐全（或写明无法截图的原因与替代检查）。
+- [x] README 与 `docs/*.md` 无过时说明，链接有效。
+- [x] spec 已更新且与实现一致。
 - [ ] 预发布标签的 CI 四个作业全部 success；GHCR 有 `latest`、`main`、`sha-<7位>`、`<version>-rc.1`。
 - [ ] `git fetch --prune && git branch -a` 只有 `main`、`remotes/origin/main`、`remotes/origin/HEAD -> origin/main`；`gh api repos/azurekiln2333/azurekiln-tripwise-server/branches --jq '.[].name'` 只有 `main`；`git worktree list` 只有主工作树；`gh pr list --state open` 为空。
 - [ ] `gh run list --commit "$(git rev-parse origin/main)"` 的每个工作流都是 `completed success`。

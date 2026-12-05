@@ -74,7 +74,7 @@
 - [x] B1–B4 按 §2 派发 C2 / C3 / C4 / C6。
 - [x] B5 C6 代码完成后派发 C5（原发布可见性决策已答复）。
   - C6 代码已合入；此前发布门阻塞期间，允许 C3/C5 在各自 feature 分支显式合入已通过 CI 的依赖提交继续开发。C3 已合 C2 `359d1fb`；C5 以 main 建独立 worktree 后合入 C2 与 C4 `f7cdbfc`，只实现原 C5 范围。main 合并顺序与每次合并后的全绿门保持不变，C3 的最终端点由 C5 后续同步。
-- [ ] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
+- [x] C1' 逐个审查与合并（见 design.md §11），每次合并后 `gh run watch` 等 `main` 绿。
   - [x] C6 分支 `a542713` 审查通过，push `47214417607` / PR `47214430824` success；已 no-ff 合并 `38d81b0`，合后 npm test 9/9 + smoke 120/120。
   - [x] C6 main 镜像发布 success、GHCR public/标签/双架构/匿名拉取验证通过；分支已删除，工作树移至 `ARecyclerBin/tripwise-tw-deploy-cicd-a542713-20261204`，文件保留。
     - 历史失败：`38d81b0` run `47215879871` 与 `6473b09` run `47216660376` 的 test/docker-smoke 均通过，image 构建推送成功，但包 `public` 与旧规划误设的 `private` 断言冲突，导致 image job failure。用户已答复保留现有 public 包；PR #6 已合入 `05441d7`，run `47355249144` completed success，含双架构、标签与匿名拉取验证。
@@ -173,3 +173,10 @@
 - `main` `6b9b1e4`：run `47310166407` 的 test 与 docker-smoke 成功；image 包已 public，故预期 private 的断言失败（已知，等 GHCR 决策）。
 - 合并状态：C1/C6/C2 已合入 `main`；**C3/C4/C5 尚未合入**；C7 未启动。
 - 发布流程备注：当前流程先 push image 再验可见性，因此在等待 GHCR 明示选择期间，主 agent 把进度随本 C5 记录提交推 feature 分支，避免文档单独推 `main` 触发另一次公开镜像发布。后续上传走已有授权的 feature 分支，不新开分支。
+
+## 2026-12-05 C3–C5 主线集成完成
+
+- [x] C3 b124cdd → main c3f672b，116/116 + smoke120，CI47364860610 success；分支已删除、worktree回收。
+- [x] C4 1f00cea → main df8a018，151/151 + smoke120，CI47367806954 success；分支已删除、worktree回收。
+- [x] C5 31e44be → main a05d444，167/167 + smoke120，CI47504301383 success；分支已删除、worktree回收。
+- [x] C7 已激活，主agent在独立Temp工作树执行总验收。

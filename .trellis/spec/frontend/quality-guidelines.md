@@ -16,7 +16,7 @@
 ## Review checklist
 
 - [ ] `node --check` passes for every changed JS file.
-- [ ] Every API call matches the contract in `.trellis/tasks/12-02-tripwise-web-platform/design.md` §6.
+- [ ] Every API call matches [backend management/auth contracts](../backend/platform-auth-admin.md) and [browser connection/auth contracts](./connection-auth-admin.md).
 - [ ] Empty, loading and error states exist for each new view.
 - [ ] Keyboard: tab order sane, dialogs trap and return focus, Enter submits forms.
 - [ ] 390px width: no horizontal scroll; 1280px: content width bounded.
