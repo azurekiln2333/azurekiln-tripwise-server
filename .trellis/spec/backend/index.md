@@ -45,8 +45,8 @@ module.exports = { registerRoutes };
 ```
 
 - Error shape is always `{ error: '<snake_case_code>', error_description: '<中文说明>' }`. Status codes: 400 validation, 401 `invalid_token`, 403 `forbidden` / `login_method_disabled` / `account_disabled`, 404 `not_found`, 409 conflict (`lockout_risk`, duplicates), 413, 429, 500 `internal`, 502/503/504 upstream.
-- Validation helpers return a Chinese message string or `null` (see `validateAccount` in `src/routes/auth.js`). Reuse them instead of duplicating rules.
-- List endpoints return `{ items, total }`.
+- Validation helpers return a Chinese message string or `null` (see `validateAccount` in `src/validators.js`). Reuse them instead of duplicating rules.
+- Paginated admin users/trips/destinations return `{ items, total }`. Public list envelopes remain unchanged; admin events return `{ items }`.
 
 ## Data access
 
@@ -55,7 +55,7 @@ module.exports = { registerRoutes };
 
 ## Security rules
 
-- Never return or log `passwordHash`, tokens, OIDC client secrets, LLM keys, Huawei IDs. Use `publicUser()` / dedicated sanitizers for every response containing a user or settings.
+- Never return or log `passwordHash`, OIDC client secrets, LLM keys or Huawei IDs. Tokens belong only in the intended authentication responses, never in logs, audit events or ordinary resource/settings responses. Use `publicUser()` / dedicated sanitizers for every response containing a user or settings.
 - Compare secrets with `crypto.timingSafeEqual` (length-checked).
 - Redirect targets must come from a fixed allowlist (`/`, `/admin`). No open redirects.
 - Static file paths must be resolved and checked to stay inside `WEB_DIR`.
@@ -69,6 +69,7 @@ module.exports = { registerRoutes };
 
 - Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
 - Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
+- Management API, audit, local/gateway revocation, login switches and OIDC: [platform-auth-admin.md](./platform-auth-admin.md).
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
 - 测试文件默认**并行、跨平台**运行（CI 为 Linux）。断言读 `db.json` 前必须确保落盘：`db.scheduleSave()` 是 50ms 防抖，不能只等固定毫秒，也不能默认「先写文件再启动服务」的种入用户已存在。要么调用 `saveNow()`，要么服务写过的记录直接读 `server.dataDir/db.json`。禁止 `--test-force-exit` 掩盖挂起。

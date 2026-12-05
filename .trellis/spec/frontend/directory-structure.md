@@ -32,7 +32,7 @@ web/
     └── stock/              Destination photos + credits.json
 
 test/
-├── helpers/web-sandbox.js  loadApi({ href, fetchImpl, storage }): runs web scripts in a vm context with fake window/location/history/storage
+├── helpers/web-sandbox.js  loadApi({ href, fetchImpl, storage, sessionStorage }): runs api.js in a vm context
 ├── web-api.test.js         api.js: base selection, offline vs demo, SSO return capture, error mapping
 └── web-admin-api.test.js   admin-api.js: request shapes, encoding, demo adapter
 
@@ -70,3 +70,4 @@ docs/
 - `web/assets/api.js`: connection state machine, `captureSsoReturn()` and `authConfig()` (pattern for any new server-driven UI switch).
 - `web/assets/admin-api.js`: the remote/demo split with `qs()` query building (pattern for new admin resources).
 - `test/web-api.test.js` + `test/helpers/web-sandbox.js`: how to test browser scripts without a browser.
+- `loadApi()` returns `{ TW, context, location, requests, replacements, assignments, localStorage, sessionStorage }`. Use the recorded requests/navigation/storage for assertions; full state and concurrency contracts are in [connection-auth-admin.md](./connection-auth-admin.md).
