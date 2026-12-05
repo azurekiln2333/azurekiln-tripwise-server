@@ -180,3 +180,11 @@
 - [x] C4 1f00cea → main df8a018，151/151 + smoke120，CI47367806954 success；分支已删除、worktree回收。
 - [x] C5 31e44be → main a05d444，167/167 + smoke120，CI47504301383 success；分支已删除、worktree回收。
 - [x] C7 已激活，主agent在独立Temp工作树执行总验收。
+
+## 2026-12-05 断流恢复检查点
+
+- [x] 收到 watchdog `provider/stream failure: stream disconnected` 后恢复；当前主面板再次核实 `gpt-6-astra ultra`，全局配置为 astra/high，以实际面板为准。
+- [x] C1–C7 已合入 main@d15b7ef；main CI 47512659210 三个作业成功；v1.0.0-rc.1 CI 47513327601 四个作业成功，Release 为 prerelease；仓库和 GHCR 保持 public。
+- [x] 归档前 Windows 清理失败已定位到 test/admin.test.js 两个夹具：应先等待 server.stop()，再回收外部 DATA_DIR。修复仅调整测试清理；admin 专项 9/9，全量 167/167 + smoke 120/120，独立只读审查通过。
+- [ ] 提交并推送 fix/tw-test-cleanup，PR 全绿后 no-ff 合并，合后 npm test、main CI 全绿并回收工作树/删除分支。
+- [ ] 恢复归档 stash f44d726995651f5e1f023cbb018b8c0250119c1c，保留本次恢复记录，提交任务归档并推送；核对最终仅 main、无开放 PR、最新 main 所有工作流 success。

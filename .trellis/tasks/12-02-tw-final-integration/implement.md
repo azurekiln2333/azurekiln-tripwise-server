@@ -41,3 +41,11 @@ git branch -a && git worktree list
 - [x] 2026-12-05 再次续接检查点：当前会话 turn_context 核实 gpt-6-astra / ultra；截图证据已保存。提交前一次 npm test 的网关测试文件进程整体退出，日志没有断言或退出原因；单文件 TAP 复验 12/12、完整 npm test 167/167 + smoke120/120 通过，未据此虚构根因或修改产品代码。详细日志保存在 Temp/final-audit-20261205。
 
 - 收口审查：README/环境模板/五份文档34d5b31、持久后端/前端spec3e57074已完成；独立审查四处契约错误已修正。b6d9b23补齐SSO-only的CSP监听，24张截图复验通过。npm test167/167+smoke120/120；无产品代码变更。容器采用PRD允许的CI替代，具体证据见research/regression.md。
+
+## 2026-12-05 断流恢复检查点
+
+- [x] 收到 watchdog `provider/stream failure: stream disconnected` 后恢复；当前主面板再次核实 `gpt-6-astra ultra`，全局配置为 astra/high，以实际面板为准。
+- [x] C1–C7 已合入 main@d15b7ef；main CI 47512659210 三个作业成功；v1.0.0-rc.1 CI 47513327601 四个作业成功，Release 为 prerelease；仓库和 GHCR 保持 public。
+- [x] 归档前 Windows 清理失败已定位到 test/admin.test.js 两个夹具：应先等待 server.stop()，再回收外部 DATA_DIR。修复仅调整测试清理；admin 专项 9/9，全量 167/167 + smoke 120/120，独立只读审查通过。
+- [ ] 提交并推送 fix/tw-test-cleanup，PR 全绿后 no-ff 合并，合后 npm test、main CI 全绿并回收工作树/删除分支。
+- [ ] 恢复归档 stash f44d726995651f5e1f023cbb018b8c0250119c1c，保留本次恢复记录，提交任务归档并推送；核对最终仅 main、无开放 PR、最新 main 所有工作流 success。
