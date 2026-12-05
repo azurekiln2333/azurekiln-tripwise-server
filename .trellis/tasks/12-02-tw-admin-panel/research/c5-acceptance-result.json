@@ -1,0 +1,416 @@
+{
+  "at": "2026-12-04T10:46:41.042Z",
+  "base": "http://127.0.0.1:60065",
+  "total": 68,
+  "passed": 68,
+  "results": [
+    {
+      "view": "setup",
+      "label": "注册管理员账号（ADMIN_ACCOUNTS 提权）",
+      "ok": true,
+      "detail": "status=201 role=admin"
+    },
+    {
+      "view": "gate",
+      "label": "未登录显示登录卡片",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "注册普通用户",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "view": "gate",
+      "label": "普通用户显示无权限且不请求管理接口",
+      "ok": true,
+      "detail": "admin 请求 0 次"
+    },
+    {
+      "view": "gate",
+      "label": "登录后本地持有访问令牌",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "管理员登录进入后台",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "顶栏显示昵称与退出",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "gate",
+      "label": "非演示模式隐藏演示徽标",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "新增用户出现在列表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "昵称搜索过滤",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "编辑器打开时焦点落在首个输入框",
+      "ok": true,
+      "detail": "activeElement=edit-nickname"
+    },
+    {
+      "view": "users",
+      "label": "Esc 关闭后焦点回到触发按钮",
+      "ok": true,
+      "detail": "activeElement={\"action\":\"edit\",\"text\":\"编辑\"}"
+    },
+    {
+      "view": "users",
+      "label": "已有账号可改名改账号",
+      "ok": true,
+      "detail": "c5-member-1796381177135@example.test → c5-renamed-1796381178122@example.test"
+    },
+    {
+      "view": "users",
+      "label": "改账号后新账号可登录、旧账号失效",
+      "ok": true,
+      "detail": "new=200 old=401"
+    },
+    {
+      "view": "users",
+      "label": "创建时勾选停用即落库 disabled=true",
+      "ok": true,
+      "detail": "disabled=true"
+    },
+    {
+      "view": "users",
+      "label": "创建即停用的账号无法登录",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "view": "users",
+      "label": "停用账号登录返回 403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "view": "users",
+      "label": "重置密码后旧密码失效",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "view": "users",
+      "label": "重新启用后新密码可登录",
+      "ok": true,
+      "detail": "status=200 disabled=undefined"
+    },
+    {
+      "view": "users",
+      "label": "用户详情显示来源/角色/状态",
+      "ok": true,
+      "detail": "用户详情昵称成员乙账号c5-renamed-1796381178122@example.test来源账号密码角色管理员状态正常最近登录2026/12/4 18:46:22创建时间2"
+    },
+    {
+      "view": "users",
+      "label": "编辑后昵称/重新启用状态已落库",
+      "ok": true,
+      "detail": "nickname=成员乙 disabled=false"
+    },
+    {
+      "view": "users",
+      "label": "新建两个账号用于归属验证",
+      "ok": true,
+      "detail": "c5-owner-1796381177135@example.test + 目标用户"
+    },
+    {
+      "view": "users",
+      "label": "删除用户后管理列表不再返回该账号",
+      "ok": true,
+      "detail": "status=200 命中=0"
+    },
+    {
+      "view": "trips",
+      "label": "为指定归属新建行程",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "trips",
+      "label": "原拥有者令牌可读到刚建的行程",
+      "ok": true,
+      "detail": "id=59b1732e-4dab-4c2c-b147-43a0e7a24512"
+    },
+    {
+      "view": "trips",
+      "label": "原拥有者写入两条真实每日活动",
+      "ok": true,
+      "detail": "清水寺参拜:201, 岗山竹林小火车:201"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示归属用户",
+      "ok": true,
+      "detail": "归属=c5-owner-1796381177135@example.test"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示每日安排与备注",
+      "ok": true,
+      "detail": "含备注原文与每日安排分组"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情列出真实的每日活动标题与时间",
+      "ok": true,
+      "detail": "两条活动标题与时间均在详情内"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示活动按天分组与活动备注",
+      "ok": true,
+      "detail": "第 1 天 / 第 2 天 分组 + 活动备注原文"
+    },
+    {
+      "view": "trips",
+      "label": "行程详情不再显示空安排占位",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "trips",
+      "label": "行程详情显示预算与日期区间",
+      "ok": true,
+      "detail": "2026-12-11~2026-12-13 预算 ¥1,200"
+    },
+    {
+      "view": "trips",
+      "label": "编辑器归属选项包含新建目标用户",
+      "ok": true,
+      "detail": "c5-target-1796381177135@example.test"
+    },
+    {
+      "view": "trips",
+      "label": "转移后目标用户可登录",
+      "ok": true,
+      "detail": "target=200 owner=200"
+    },
+    {
+      "view": "trips",
+      "label": "转移后目标用户在前台能读到该行程",
+      "ok": true,
+      "detail": "c5-target-1796381177135@example.test 行程数=1"
+    },
+    {
+      "view": "trips",
+      "label": "转移后原拥有者读不到该行程",
+      "ok": true,
+      "detail": "c5-owner-1796381177135@example.test 行程数=0"
+    },
+    {
+      "view": "trips",
+      "label": "转移后原拥有者列表 200 但不含该行程",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情关联行程显示真实标题",
+      "ok": true,
+      "detail": "标题=C5 验收行程 1796381185538"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情关联行程显示目的地与起止日期",
+      "ok": true,
+      "detail": "京都 · 2026-12-11 至 2026-12-13"
+    },
+    {
+      "view": "users",
+      "label": "目标用户详情不再显示空行程占位",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "users",
+      "label": "原拥有者用户详情显示空行程占位",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "新增默认未勾选发布",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "草稿不出现在前台目录",
+      "ok": true,
+      "detail": "前台 6 个目的地"
+    },
+    {
+      "view": "destinations",
+      "label": "草稿筛选能找到新目的地",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "发布后出现在前台目录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "destinations",
+      "label": "目的地详情展示亮点与每日日程",
+      "ok": true,
+      "detail": "亮点一 + 上午 均在详情内"
+    },
+    {
+      "view": "destinations",
+      "label": "目的地详情展示标签（。、,，分隔）",
+      "ok": true,
+      "detail": "三个标签全部拆开落库"
+    },
+    {
+      "view": "destinations",
+      "label": "目的地详情展示已发布状态",
+      "ok": true,
+      "detail": "目的地详情目的地验收目的地89325所属地区日本 · 京都介绍管理面板真实接口创建的草稿目的地。最佳季节未填写建议天数2 天标签验收、草稿、"
+    },
+    {
+      "view": "destinations",
+      "label": "清除筛选恢复完整列表",
+      "ok": true,
+      "detail": "搜索框已清空，行数=7"
+    },
+    {
+      "view": "events",
+      "label": "操作记录列出审计",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "登录方式开关与实际生效原因",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "SSO 表单与密钥不回显",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "只保留 SSO 清单四步",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "应急恢复说明",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "AI 服务状态来自设置",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "settings",
+      "label": "AI 刷新真实重拉 /api/admin/settings",
+      "ok": true,
+      "detail": "新请求 1 次，状态 200"
+    },
+    {
+      "view": "settings",
+      "label": "刷新后的 AI 状态与服务端返回一致",
+      "ok": true,
+      "detail": "服务端 ai.configured=false model=null"
+    },
+    {
+      "view": "settings",
+      "label": "无 SSO 管理员时拒绝关闭账号密码",
+      "ok": true,
+      "detail": "开关保持开启，提示：关闭账号密码登录前请先开启 SSO 登录，否则将无法登录。"
+    },
+    {
+      "view": "settings",
+      "label": "服务端 409 lockout_risk 兼底",
+      "ok": true,
+      "detail": "请先用 SSO 成功登录一个管理员账号，再关闭账号密码登录"
+    },
+    {
+      "view": "layout",
+      "label": "overview-390-light 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=light"
+    },
+    {
+      "view": "layout",
+      "label": "overview-390-dark 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=dark"
+    },
+    {
+      "view": "layout",
+      "label": "overview-1280-dark 无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px, theme=dark"
+    },
+    {
+      "view": "layout",
+      "label": "三态主题可切换并持久化",
+      "ok": true,
+      "detail": "system→null, light→light, dark→dark"
+    },
+    {
+      "view": "layout",
+      "label": "hash 直达带筛选的用户列表",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "view": "layout",
+      "label": "hash 直达高亮对应导航项",
+      "ok": true,
+      "detail": "aria-current=page"
+    },
+    {
+      "view": "layout",
+      "label": "窄屏行程列表无横向滚动",
+      "ok": true,
+      "detail": "溢出 0px"
+    },
+    {
+      "view": "layout",
+      "label": "窄屏菜单按钮展开侧栏",
+      "ok": true,
+      "detail": "data-open=true"
+    },
+    {
+      "view": "console",
+      "label": "无控制台错误",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

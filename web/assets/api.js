@@ -686,7 +686,7 @@
   }
 
   // Management only changes this browser's demo store, never remote admin data.
-  function reloadDemo() { db = null; return loadDb(); }
+  function reloadDemo() { db = null; const data = loadDb(); if (!Array.isArray(data.destinations) || !data.destinations.length) { db = null; return loadDb(); } return data; }
   function demoDestinations() { return loadDb().destinations.filter((d) => d.published !== false); }
   function managementEvent(label) {
     db.adminEvents.unshift({ id: uid(), label, at: nowIso() });
@@ -697,23 +697,37 @@
   const demoAdmin = {
     snapshot() {
       const d = reloadDemo();
+      // 演示种子未存发布标记：与服务端种子一致，缺省视为已发布。
+      const destinations = (d.destinations || []).map((item) => ({ ...item, published: item.published !== false }));
       return clone({
         users: d.users.map((u) => ({ ...publicUser(u), disabled: Boolean(u.disabled), createdAt: u.createdAt || null })),
-        trips: d.trips, destinations: d.destinations, events: d.adminEvents,
+        trips: d.trips, destinations, events: d.adminEvents,
       });
     },
     saveUser(input) {
       const d = reloadDemo();
       const existing = input.id ? d.users.find((u) => u.id === input.id) : null;
       if (input.id && !existing) throw new Error('用户已不存在，请刷新列表');
-      const account = str(input.account).toLowerCase();
-      const invalid = validateAccount(account) || validateNickname(input.nickname) || (!existing ? validatePassword(input.password) : null);
+      // 局部更新：未传的字段保持原值（nickname/account/role/disabled/password），不能当成清空。
+      const pick = (key, fallback) => (input[key] === undefined ? fallback : input[key]);
+      const account = str(pick('account', existing && existing.account)).toLowerCase();
+      const invalid = validateAccount(account) || validateNickname(pick('nickname', existing && existing.nickname))
+        || (input.password !== undefined || !existing ? validatePassword(input.password) : null);
       if (invalid) throw new Error(invalid);
       if (d.users.some((u) => u.account === account && u.id !== input.id)) throw new Error('该账号已存在');
-      const user = existing || { id: uid(), source: 'local', password: String(input.password), createdAt: nowIso() };
-      Object.assign(user, { account, nickname: str(input.nickname), disabled: Boolean(input.disabled) });
+      const role = input.role === undefined ? (existing && existing.role) || 'user' : input.role;
+      if (!['admin', 'user'].includes(role)) throw new Error('角色无效');
+      const user = existing || { id: uid(), source: 'local', createdAt: nowIso(), favorites: [] };
+      Object.assign(user, {
+        account, nickname: str(pick('nickname', existing && existing.nickname)), role,
+        disabled: input.disabled === undefined ? Boolean(existing && existing.disabled) : Boolean(input.disabled),
+      });
+      if (!existing || input.password !== undefined) user.password = String(input.password);
       if (!existing) { d.users.push(user); d.favorites[user.id] = []; }
-      if (user.disabled) for (const [key, token] of Object.entries(d.tokens)) if (token.sub === user.id) delete d.tokens[key];
+      // 改密码、改账号或停用都使已有会话失效（与服务端 invalidateSessions 一致）。
+      if (input.password !== undefined || user.disabled || (existing && existing.account !== account)) {
+        for (const [key, token] of Object.entries(d.tokens)) if (token.sub === user.id) delete d.tokens[key];
+      }
       managementEvent((existing ? '更新用户：' : '添加用户：') + user.nickname);
       return { id: user.id };
     },
@@ -731,11 +745,25 @@
       const d = reloadDemo();
       const existing = input.id ? d.trips.find((t) => t.id === input.id) : null;
       if (input.id && !existing) throw new Error('行程已不存在，请刷新列表');
-      if (!d.users.some((u) => u.id === input.userId)) throw new Error('请选择有效的所属用户');
-      const parsed = parseTripBody(input, false);
+      // 局部更新：未传的基础字段与归属保持原值，note 与全部子集合不被覆盖。
+      const userId = input.userId === undefined ? existing && existing.userId : input.userId;
+      if (!d.users.some((u) => u.id === userId)) throw new Error('请选择有效的所属用户');
+      const source = existing
+        ? { ...input, title: input.title === undefined ? existing.title : input.title,
+          destination: input.destination === undefined ? existing.destination : input.destination,
+          startDate: input.startDate === undefined ? existing.startDate : input.startDate,
+          endDate: input.endDate === undefined ? existing.endDate : input.endDate }
+        : input;
+      const parsed = parseTripBody(source, false);
       if (parsed.error) throw new Error(parsed.error);
       const trip = existing || { id: uid(), activities: [], todos: [], packing: [], expenses: [], bookings: [], journal: [], members: [], createdAt: nowIso() };
-      Object.assign(trip, parsed.value, { userId: input.userId, updatedAt: nowIso() });
+      if (existing) {
+        Object.assign(trip, parsed.value, { userId, updatedAt: nowIso() });
+        // 显式传 null 才清空备注；未传时保留原备注。
+        if (input.note === null) trip.note = '';
+      } else {
+        Object.assign(trip, parsed.value, { userId, note: parsed.value.note || '', updatedAt: nowIso() });
+      }
       if (!existing) d.trips.push(trip);
       managementEvent((existing ? '更新行程：' : '添加行程：') + trip.title);
       return { id: trip.id };
@@ -749,17 +777,34 @@
     },
     saveDestination(input) {
       const d = reloadDemo();
+      // 提供 id 时：命中已有记录为更新，否则为新建并沿用该自定义 id。
       const existing = input.id ? d.destinations.find((x) => x.id === input.id) : null;
-      if (input.id && !existing) throw new Error('目的地已不存在，请刷新列表');
-      const name = str(input.name);
+      const pick = (key, fallback) => (input[key] === undefined ? fallback : input[key]);
+      const name = str(pick('name', existing && existing.name));
       if (!name || name.length > 40) throw new Error('目的地名称需为 1–40 个字');
       if (d.destinations.some((x) => x.name === name && x.id !== input.id)) throw new Error('该目的地名称已存在');
-      if (!str(input.region) || !str(input.summary)) throw new Error('请填写所属地区和目的地介绍');
-      const days = Number(input.suggestedDays);
+      if (!str(pick('region', existing && existing.region)) || !str(pick('summary', existing && existing.summary))) throw new Error('请填写所属地区和目的地介绍');
+      const days = Number(pick('suggestedDays', existing && existing.suggestedDays));
       if (!Number.isInteger(days) || days < 1 || days > 14) throw new Error('建议天数需为 1–14 的整数');
-      const destination = existing || { id: 'dest-' + uid(), highlights: [], dailyPlan: [] };
-      Object.assign(destination, { name, region: str(input.region), summary: str(input.summary), bestSeason: str(input.bestSeason), suggestedDays: days,
-        tags: (Array.isArray(input.tags) ? input.tags : []).map(str).filter(Boolean).slice(0, 8), published: Boolean(input.published) });
+      const id = (existing && existing.id) || str(input.id) || 'dest-' + uid();
+      if (!/^[a-z0-9-]{2,40}$/.test(id)) throw new Error('目的地 id 需为 2–40 位小写字母、数字或连字符');
+      const tags = input.tags === undefined ? (existing && existing.tags) || [] : input.tags;
+      if (!Array.isArray(tags) || tags.length > 8) throw new Error('标签需为最多 8 项的字符串数组');
+      const highlights = input.highlights === undefined ? (existing && existing.highlights) || [] : input.highlights;
+      const dailyPlan = input.dailyPlan === undefined ? (existing && existing.dailyPlan) || [] : input.dailyPlan;
+      if (!Array.isArray(highlights) || !Array.isArray(dailyPlan) || dailyPlan.some((day) => !Array.isArray(day))) {
+        throw new Error('亮点与每日安排需为数组');
+      }
+      const destination = existing || { createdAt: nowIso() };
+      Object.assign(destination, {
+        id, name, region: str(pick('region', existing && existing.region)), summary: str(pick('summary', existing && existing.summary)),
+        bestSeason: str(pick('bestSeason', existing && existing.bestSeason)), suggestedDays: days,
+        tags: tags.map(str).filter(Boolean).slice(0, 8),
+        highlights: highlights.map(str).filter(Boolean),
+        dailyPlan: dailyPlan.map((day) => day.map(str).filter(Boolean)),
+        // 与 /api/admin/destinations 一致：未显式发布即草稿。
+        published: input.published === undefined ? (existing ? existing.published !== false : false) : Boolean(input.published),
+      });
       if (!existing) d.destinations.push(destination);
       managementEvent((existing ? '更新目的地：' : '添加目的地：') + name);
       return { id: destination.id };
@@ -774,27 +819,6 @@
     },
   };
 
-  const SSO_KEY = 'tw.sso.entry.v1';
-  const sso = {
-    get() {
-      const value = store.get(SSO_KEY) || {};
-      return { enabled: value.enabled === true, organization: str(value.organization) || '统一身份认证', startUrl: str(value.startUrl) };
-    },
-    save(input) {
-      const value = { enabled: Boolean(input.enabled), organization: str(input.organization) || '统一身份认证', startUrl: str(input.startUrl) };
-      if (value.organization.length > 40) throw new Error('认证名称不能超过 40 个字');
-      if (value.startUrl) {
-        let url;
-        try { url = new URL(value.startUrl); } catch (e) { throw new Error('请填写完整的统一认证地址'); }
-        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) throw new Error('统一认证地址需使用 HTTPS，本机开发可使用 HTTP');
-      }
-      if (value.enabled && !value.startUrl) throw new Error('开启入口前请填写后端提供的授权发起地址');
-      store.set(SSO_KEY, value);
-      return { ...value };
-    },
-  };
-
   // ---------- 演示路由 ----------
   const routes = [];
   function on(method, pattern, handler, isPublic) {
@@ -806,7 +830,7 @@
   const bad = (msg) => reply(400, { error: 'invalid_request', error_description: msg });
   const notFound = (msg) => reply(404, { error: 'not_found', error_description: msg });
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
-  const publicUser = (u) => ({ id: u.id, account: u.account, nickname: u.nickname, source: u.source });
+  const publicUser = (u) => ({ id: u.id, account: u.account, nickname: u.nickname, source: u.source, role: u.role || 'admin' });
 
   function issueTokens(user) {
     const d = loadDb();
@@ -1366,7 +1390,6 @@
     put: (p, b) => send('PUT', p, b === undefined ? {} : b),
     del: (p) => send('DELETE', p),
     store,
-    sso,
     demoAdmin,
     reloadDemo,
     resetDemo,

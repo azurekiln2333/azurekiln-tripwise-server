@@ -1,248 +1,1355 @@
+/* 行程有谱 · 管理后台
+ * 阶段机：boot → offline / login / forbidden / ready。
+ * 只有管理员（/api/me 的 role === 'admin'）才会渲染侧栏与数据；
+ * 数据一律经 TW.admin（/api/admin/*），演示模式由 admin-api.js 适配。
+ */
 (function () {
   'use strict';
   const TW = window.TW;
-  const $ = (selector, scope) => (scope || document).querySelector(selector);
-  const $$ = (selector, scope) => Array.from((scope || document).querySelectorAll(selector));
+  const $ = (sel, scope) => (scope || document).querySelector(sel);
+  const $$ = (sel, scope) => Array.from((scope || document).querySelectorAll(sel));
   const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-  const money = (v) => v == null ? '未设置' : '¥' + Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-  const meta = { overview: ['工作概览', '查看行程、用户与目的地的最新状态。', 'home'], users: ['用户管理', '维护本浏览器的演示账号与使用状态。', 'users'], trips: ['行程管理', '查看和维护演示行程及其关联内容。', 'trip'], destinations: ['目的地管理', '整理目的地介绍，并控制前台演示目录的发布状态。', 'compass'], settings: ['接入设置', '查看 AI 服务状态，配置 SSO 登录入口。', 'settings'] };
-  const paths = {
+  const money = (v) => (v == null || v === '' ? '未设置' : '¥' + Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 }));
+  const dt = (v) => (v ? new Date(v).toLocaleString('zh-CN', { hour12: false }) : '从未登录');
+
+  const meta = {
+    overview: ['工作概览', '查看行程、用户与目的地的最新状态。', 'home'],
+    users: ['用户管理', '维护账号、角色与登录状态。', 'users'],
+    trips: ['行程管理', '查看、维护行程并调整归属。', 'trip'],
+    destinations: ['目的地管理', '整理目的地介绍并控制发布状态。', 'compass'],
+    events: ['操作记录', '查看管理员与登录相关的操作。', 'history'],
+    settings: ['接入设置', '配置登录方式、SSO 提供方与查看 AI 服务状态。', 'settings'],
+  };
+  const icons = {
     home: '<path d="m3 10 9-7 9 7M5 9v11h14V9m-9 11v-6h4v6"/>',
     users: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M17 5a3 3 0 0 1 0 6m1 3a6 6 0 0 1 3 5"/>',
     trip: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5z"/>',
     settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
-    arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>', plus: '<path d="M5 12h14M12 5v14"/>',
-    close: '<path d="m6 6 12 12M18 6 6 18"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>'
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/><path d="M12 8v4l3 2"/>',
+    arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-5 1 2 2"/>',
+    check: '<path d="m4 12 5 5L20 6"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   };
-  const ic = (name) => '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
-  const S = { view: meta[location.hash.slice(1)] ? location.hash.slice(1) : 'overview', data: null, query: '', filter: 'all', page: 1, size: 8, dialog: null, returnTo: null, settingsDraft: null, ai: null, connection: null, aiBusy: false, saving: false };
-  const refresh = () => { S.data = TW.demoAdmin.snapshot(); };
-  const find = (kind, id) => S.data[kind].find((x) => x.id === id);
-  const owner = (id) => find('users', id) || { nickname: '用户已移除', account: '' };
-  const status = (trip) => trip.endDate < today() ? 'past' : trip.startDate <= today() ? 'ongoing' : 'upcoming';
-  const badges = { past: ['已结束', 'muted'], ongoing: ['进行中', 'ok'], upcoming: ['待出发', 'warn'], active: ['正常', 'ok'], disabled: ['已停用', 'muted'], published: ['已发布', 'ok'], draft: ['草稿', 'muted'] };
-  function badge(key) { const b = badges[key]; return '<span class="badge admin-state-' + b[1] + '">' + b[0] + '</span>'; }
-  function toast(text, error) { const e = $('#admin-toast'); e.textContent = text; e.classList.toggle('is-bad', Boolean(error)); e.classList.add('is-on'); clearTimeout(toast.timer); toast.timer = setTimeout(() => e.classList.remove('is-on'), 3000); }
+  const ic = (name) => '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (icons[name] || '') + '</svg>';
+
+  const S = {
+    phase: 'boot', me: null, conn: null, auth: null, notice: null,
+    view: meta[location.hash.slice(1)] ? location.hash.slice(1) : 'overview',
+    seq: 0,
+    list: { q: '', filter: 'all', page: 1, size: 20, data: null, loading: false, error: null },
+    overview: null, settings: null, settingsBody: '', loginDraft: null, ssoDraft: null, ssoTest: null, ssoError: null,
+    loginError: null, ssoAdmins: null, events: { items: [], done: false, loading: false, error: null },
+    dialog: null, returnTo: null, saving: false,
+  };
+
+  function toast(text, bad) {
+    const el = $('#admin-toast');
+    el.textContent = text;
+    el.classList.toggle('is-bad', Boolean(bad));
+    el.classList.add('is-on');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => el.classList.remove('is-on'), 3200);
+  }
+
+  function show(phase) {
+    S.phase = phase;
+    $('#admin-boot').hidden = phase !== 'boot';
+    $('#admin-auth').hidden = !['login', 'offline', 'forbidden'].includes(phase);
+    $('#admin-shell').hidden = phase !== 'ready';
+    if (phase !== 'ready') $('#admin-me').textContent = '';
+  }
+
+  // ---------- 登录卡片 ----------
+  function loginCard() {
+    const methods = (S.auth && S.auth.methods) || { password: true };
+    const sso = methods.sso && S.auth && S.auth.sso;
+    const other = methods.sso || methods.huawei;
+    const demo = S.conn && S.conn.mode === 'demo';
+    const providerName = esc((sso && sso.providerName) || '统一身份认证');
+    let html = '<div class="admin-auth-card">'
+      + '<div class="admin-auth-head"><h1>管理后台登录</h1><p>使用管理员账号登录后管理用户、行程与目的地。</p></div>'
+      + (S.notice ? '<div class="alert alert-warn" role="status">' + ic('info') + '<span>' + esc(S.notice) + '</span></div>' : '')
+      + (demo ? '<div class="admin-auth-demo">' + ic('info') + '<span>本地演示账号 <span class="mono">' + esc(TW.DEMO_ACCOUNT.account) + '</span> / <span class="mono">' + esc(TW.DEMO_ACCOUNT.password) + '</span></span></div>' : '');
+    if (methods.password) {
+      html += '<div class="od-stack admin-auth-fields">'
+        + '<div class="alert alert-bad" id="admin-login-error" role="alert" hidden></div>'
+        + '<div class="field"><label for="admin-acc">账号</label><input class="input" id="admin-acc" type="text" autocomplete="username" inputmode="email" placeholder="手机号或邮箱" aria-describedby="admin-login-error"></div>'
+        + '<div class="field"><label for="admin-pw">密码</label><input class="input" id="admin-pw" type="password" autocomplete="current-password" placeholder="至少 6 位" aria-describedby="admin-login-error"></div>'
+        + '<button type="button" class="btn btn-primary btn-block" data-action="login-submit" id="admin-login-submit">登录</button>'
+        + '</div>';
+    }
+    if (methods.password && other) html += '<p class="admin-auth-or"><span>或</span></p>';
+    if (methods.sso) html += '<button type="button" class="btn ' + (methods.password ? 'btn-ghost' : 'btn-primary') + ' btn-block" data-action="login-sso">' + ic('key') + '<span>使用 ' + providerName + ' 登录</span></button>';
+    if (methods.huawei) html += '<button type="button" class="btn btn-ghost btn-block" data-action="login-huawei">' + ic('users') + '<span>华为账号登录</span></button>';
+    if (!methods.password && !other) html += '<p class="hint" role="status">当前没有可用的登录方式，请联系管理员</p>';
+    if (demo) html += '<p class="hint">演示模式下登录只校验本浏览器内的演示账号。</p>';
+    html += '<p class="admin-auth-foot"><a class="link-btn" href="index.html">返回旅行前台</a></p></div>';
+    return html;
+  }
+
+  function offlineCard() {
+    return '<div class="admin-auth-card"><div class="admin-auth-head"><h1>未连接服务</h1>'
+      + '<p>' + (S.notice ? esc(S.notice) : '连不上服务，请确认地址后重试。') + '</p></div>'
+      + '<div class="od-stack admin-auth-fields">'
+      + '<div class="field"><label for="admin-base">服务地址</label><input class="input" id="admin-base" type="url" value="' + esc((S.conn && S.conn.base) || '') + '" placeholder="https://trip.example.com" autocomplete="url"></div>'
+      + '<button type="button" class="btn btn-primary btn-block" data-action="reconnect">重新连接</button>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-action="use-demo">使用离线演示</button>'
+      + '</div><p class="admin-auth-foot"><a class="link-btn" href="index.html">返回旅行前台</a></p></div>';
+  }
+
+  function forbiddenCard() {
+    const me = S.me || {};
+    return '<div class="admin-auth-card"><div class="admin-auth-head"><h1>当前账号没有管理员权限</h1>'
+      + '<p>已登录 <strong>' + esc(me.nickname || me.account || '当前账号') + '</strong>' + (me.account ? '（' + esc(me.account) + '）' : '')
+      + '，请使用管理员账号，或返回前台继续使用。</p></div>'
+      + '<div class="od-stack admin-auth-fields">'
+      + '<a class="btn btn-primary btn-block" href="index.html">返回前台</a>'
+      + '<button type="button" class="btn btn-quiet btn-block" data-action="sign-out">退出登录</button>'
+      + '</div></div>';
+  }
+
+  function renderAuth(phase) {
+    const state = phase || S.phase;
+    const el = $('#admin-auth');
+    el.innerHTML = state === 'login' ? loginCard() : state === 'offline' ? offlineCard() : forbiddenCard();
+  }
+
+  // ---------- 引导 ----------
+  async function readMe() {
+    const me = await TW.me();
+    S.me = me;
+    return me;
+  }
+
+  async function boot() {
+    show('boot');
+    try { S.conn = await TW.connect(); } catch (e) { S.conn = TW.conn(); }
+    const returned = await TW.finishSsoReturn();
+    if (returned && !returned.ok) S.notice = returned.message;
+    if (S.conn.mode === 'offline') { S.notice = '连不上服务，请稍后重试。'; show('offline'); return renderAuth('offline'); }
+    try { S.auth = await TW.authConfig(); } catch (e) { S.auth = null; if (!S.notice) S.notice = e.message; }
+    if (!TW.session() && !(returned && returned.ok)) { show('login'); return renderAuth('login'); }
+    try {
+      const me = await readMe();
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
+    } catch (e) {
+      if (e && e.status === 403) { show('forbidden'); return renderAuth('forbidden'); }
+      // 本地残留的无效会话（如缺少用户信息的旧记录）：清掉再登录，不能当成“无权限”。
+      if (e && (e.status === 401 || e.code === 'invalid_token' || e.code === 'session_expired')) await TW.logout();
+      S.me = null;
+      S.notice = '登录已过期，请重新登录。';
+      show('login');
+      return renderAuth('login');
+    }
+    S.notice = null;
+    await enter();
+  }
+
+  async function enter() {
+    show('ready');
+    $('#admin-mode-badge').hidden = !(S.conn && S.conn.mode === 'demo');
+    $('#admin-sign-out').hidden = false;
+    $('#admin-side-note').textContent = S.conn && S.conn.mode === 'demo' ? '演示数据仅保存在当前浏览器。' : '';
+    $('#admin-me').innerHTML = esc(S.me.nickname || S.me.account || '') + (S.me.role === 'admin' ? '<span class="badge admin-state-ok">管理员</span>' : '');
+    navigation();
+    await loadView();
+    const start = readHash();
+    if (start && start.params.toString()) { applyHash(start.view, start.params); await loadView(); }
+  }
+
   function navigation() {
-    $('#admin-nav').innerHTML = Object.keys(meta).map((key) => '<button type="button" data-nav="' + key + '"' + (S.view === key ? ' aria-current="page"' : '') + '>' + ic(meta[key][2]) + '<span>' + meta[key][0] + '</span>' + (S.data[key] ? '<span class="admin-nav-count">' + S.data[key].length + '</span>' : '') + '</button>').join('');
+    $('#admin-nav').innerHTML = Object.keys(meta).map((key) => '<button type="button" data-nav="' + key + '"' + (S.view === key ? ' aria-current="page"' : '') + '>' + ic(meta[key][2]) + '<span>' + meta[key][0] + '</span></button>').join('');
     $('#admin-crumb').textContent = meta[S.view][0];
   }
-  function navigate(view) { if (!meta[view]) return; S.view = view; S.query = ''; S.filter = 'all'; S.page = 1; refresh(); render(); $('#admin-main').focus({ preventScroll: true }); window.scrollTo(0, 0); try { history.replaceState(null, '', '#' + view); } catch (e) {} }
-  function heading() { return '<section class="admin-heading"><div><h1 class="h1">' + meta[S.view][0] + '</h1><p>' + meta[S.view][1] + '</p></div>' + (S.view === 'overview' ? '<time>' + esc(new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full' }).format(new Date())) + '</time>' : ['users', 'trips', 'destinations'].includes(S.view) ? '<button type="button" class="btn btn-primary" data-action="new" data-kind="' + S.view + '">' + ic('plus') + '<span>' + ({ users: '添加用户', trips: '新建行程', destinations: '添加目的地' })[S.view] + '</span></button>' : '') + '</section>'; }
-  function render() { navigation(); $('#admin-main').innerHTML = heading() + '<div class="admin-notice" role="note">' + ic('info') + '<span>本地管理演示：表内数据保存在当前浏览器，尚未接入服务端管理接口。</span></div>' + (S.view === 'overview' ? overview() : S.view === 'settings' ? settings() : list()); document.title = meta[S.view][0] + ' · 行程有谱管理后台'; }
-  function panel(title, body, action) { return '<section class="admin-panel"><header class="admin-panel-head"><h2>' + title + '</h2>' + (action || '') + '</header>' + body + '</section>'; }
-  function metric(title, value, caption, view) { return '<button type="button" class="admin-metric" data-nav="' + view + '"><span>' + title + '</span><strong>' + value + '</strong><span>' + caption + '</span></button>'; }
-  function distribution() {
-    const counts = {};
-    S.data.trips.forEach((trip) => { counts[trip.destination] = (counts[trip.destination] || 0) + 1; });
-    const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    if (!rows.length) return '<div class="admin-empty"><h3>暂无行程数据</h3><p>添加行程后会显示目的地分布。</p></div>';
-    const max = Math.max(...rows.map((r) => r[1]));
-    const height = rows.length * 48 + 48;
+
+  function navigate(view) {
+    if (!meta[view]) return;
+    S.view = view;
+    S.list = { q: '', filter: 'all', role: 'all', page: 1, size: 20, data: null, loading: false, error: null };
+    S.events = { items: [], done: false, loading: false, error: null };
+    location.hash = '#' + view;
+    if (matchMedia('(max-width:767px)').matches) {
+      $('#admin-sidebar').dataset.open = 'false';
+      $('#admin-menu-toggle').setAttribute('aria-expanded', 'false');
+    }
+    loadView().then(() => $('#admin-main').focus({ preventScroll: true }));
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- 视图骨架 ----------
+  function heading() {
+    const [title, sub] = meta[S.view];
+    return '<section class="admin-heading"><div><h1 class="h1">' + esc(title) + '</h1><p>' + esc(sub) + '</p></div>'
+      + (S.view === 'overview' ? '<time datetime="' + today() + '">' + esc(new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full' }).format(new Date())) + '</time>' : '') + '</section>';
+  }
+
+  function notice() {
+    if (!S.conn || S.conn.mode !== 'demo') return '';
+    return '<div class="admin-notice" role="note">' + ic('info') + '<span>本地演示：' + (['users', 'trips', 'destinations', 'overview'].includes(S.view)
+      ? '数据保存在当前浏览器，修改只影响本机。' : '离线演示不支持登录方式、SSO 与操作记录。') + '</span></div>';
+  }
+
+  function loadingBox(text) {
+    return '<section class="admin-panel"><div class="admin-empty" role="status"><p>' + esc(text || '正在加载…') + '</p></div></section>';
+  }
+
+  function errorBox(message, retry) {
+    return '<section class="admin-panel"><div class="admin-empty" role="alert">' + ic('info')
+      + '<h3>加载失败</h3><p>' + esc(message || '请求没有成功，请重试。') + '</p>'
+      + (retry ? '<button type="button" class="btn btn-quiet" data-action="reload">重试</button>' : '') + '</div></section>';
+  }
+
+  function renderMain() {
+    const el = $('#admin-main');
+    el.innerHTML = heading() + notice() + (S.body || loadingBox());
+  }
+
+  async function loadView() {
+    const seq = ++S.seq;
+    S.body = loadingBox();
+    renderMain();
+    document.title = meta[S.view][0] + ' · 行程有谱管理后台';
+    try {
+      if (S.view === 'overview') await loadOverview(seq);
+      else if (S.view === 'settings') await loadSettings(seq);
+      else if (S.view === 'events') await loadEvents(seq, false);
+      else await loadList(seq);
+    } catch (e) {
+      if (seq !== S.seq) return;
+      S.body = errorBox(e.message, true);
+      renderMain();
+    }
+  }
+
+  // ---------- 概览 ----------
+  async function loadOverview(seq) {
+    const data = await TW.admin.overview();
+    if (seq !== S.seq) return;
+    S.overview = data;
+    S.body = overviewHTML(data);
+    renderMain();
+  }
+
+  function metric(title, value, caption, view) {
+    return '<button type="button" class="admin-metric" data-nav="' + view + '"><span>' + esc(title) + '</span><strong>' + esc(value) + '</strong><span>' + esc(caption) + '</span></button>';
+  }
+
+  function distribution(rows) {
+    if (!rows || !rows.length) return '<div class="admin-empty"><h3>暂无行程数据</h3><p>添加行程后会显示目的地分布。</p></div>';
+    const top = rows.slice(0, 5);
+    const max = Math.max(...top.map((r) => r.count)) || 1;
+    const height = top.length * 48 + 48;
     const ticks = [...new Set([0, Math.ceil(max / 2), max])];
-    return '<div class="admin-panel-body"><svg class="admin-chart" viewBox="0 0 640 ' + height + '" role="img" aria-labelledby="distribution-title distribution-desc"><title id="distribution-title">行程目的地分布</title><desc id="distribution-desc">' + esc(rows.map((r) => r[0] + ' ' + r[1] + ' 段行程').join('，')) + '</desc>' + ticks.map((tick) => '<line class="chart-grid" x1="' + (160 + tick / max * 400) + '" y1="8" x2="' + (160 + tick / max * 400) + '" y2="' + (height - 32) + '"/><text x="' + (160 + tick / max * 400) + '" y="' + (height - 8) + '" text-anchor="middle">' + tick + '</text>').join('') + rows.map((r, index) => { const y = index * 48 + 32; return '<text x="144" y="' + y + '" text-anchor="end"><title>' + esc(r[0]) + '</title>' + esc(r[0].length > 9 ? r[0].slice(0, 8) + '…' : r[0]) + '</text><rect class="chart-bar" x="160" y="' + (y - 16) + '" width="' + (r[1] / max * 400) + '" height="24" rx="2"/><text class="chart-count" x="' + (176 + r[1] / max * 400) + '" y="' + y + '">' + r[1] + '</text>'; }).join('') + '</svg><p class="small muted">按行程数量统计 · 最多显示前 5 个目的地</p></div>';
+    return '<div class="admin-panel-body"><svg class="admin-chart" viewBox="0 0 640 ' + height + '" role="img" aria-labelledby="distribution-title distribution-desc">'
+      + '<title id="distribution-title">行程目的地分布</title><desc id="distribution-desc">' + esc(top.map((r) => r.destination + ' ' + r.count + ' 段行程').join('，')) + '</desc>'
+      + ticks.map((tick) => '<line class="chart-grid" x1="' + (160 + tick / max * 400) + '" y1="8" x2="' + (160 + tick / max * 400) + '" y2="' + (height - 32) + '"/><text x="' + (160 + tick / max * 400) + '" y="' + (height - 8) + '" text-anchor="middle">' + tick + '</text>').join('')
+      + top.map((r, index) => {
+        const y = index * 48 + 32;
+        const name = String(r.destination || '未填写');
+        return '<text x="144" y="' + y + '" text-anchor="end"><title>' + esc(name) + '</title>' + esc(name.length > 9 ? name.slice(0, 8) + '…' : name) + '</text>'
+          + '<rect class="chart-bar" x="160" y="' + (y - 16) + '" width="' + (r.count / max * 400) + '" height="24" rx="2"/>'
+          + '<text class="chart-count" x="' + (176 + r.count / max * 400) + '" y="' + y + '">' + r.count + '</text>';
+      }).join('') + '</svg><p class="small muted">按行程数量统计 · 最多显示前 5 个目的地</p></div>';
   }
-  function overview() {
-    const d = S.data;
-    const ongoing = d.trips.filter((x) => status(x) === 'ongoing').length;
-    const recent = d.trips.slice().sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))).slice(0, 5);
-    const config = TW.sso.get();
-    const recentHTML = recent.length ? '<table class="admin-table"><thead><tr><th>行程</th><th>日期</th><th>状态</th></tr></thead><tbody>' + recent.map((t) => '<tr><td data-label="行程"><button type="button" class="admin-record-title" data-action="details" data-kind="trips" data-id="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="admin-record-sub">' + esc(t.destination) + ' · ' + esc(owner(t.userId).nickname) + '</span></td><td data-label="日期"><span class="admin-date-range"><span>' + t.startDate + '</span><span>至 ' + t.endDate + '</span></span></td><td data-label="状态">' + badge(status(t)) + '</td></tr>').join('') + '</tbody></table>' : '<div class="admin-empty"><h3>暂无行程</h3><p>前往行程管理添加第一段行程。</p></div>';
-    const row = (label, value, view) => '<div class="admin-status-row"><span class="od-field"><strong>' + label + '</strong><small>' + value + '</small></span><button type="button" class="link-btn" data-nav="' + view + '">查看' + ic('arrow') + '</button></div>';
-    const events = d.events.length ? d.events.slice(0, 6).map((event) => '<div class="admin-event"><p>' + esc(event.label) + '</p><time datetime="' + esc(event.at) + '">' + esc(new Date(event.at).toLocaleString('zh-CN', { hour12: false })) + '</time></div>').join('') : '<p class="small muted">暂无管理操作。修改本地数据后会记录在这里。</p>';
-    return '<section class="admin-metrics" aria-label="数据概览">' + metric('用户', d.users.length, d.users.filter((x) => !x.disabled).length + ' 个正常账号', 'users') + metric('行程', d.trips.length, d.trips.filter((x) => status(x) === 'upcoming').length + ' 段待出发', 'trips') + metric('在途行程', ongoing, '按出发和返回日期统计', 'trips') + metric('已发布目的地', d.destinations.filter((x) => x.published !== false).length, d.destinations.filter((x) => x.published === false).length + ' 个草稿', 'destinations') + '</section><div class="admin-overview"><div class="admin-column">' + panel('最近更新的行程', recentHTML, '<button class="link-btn" type="button" data-nav="trips">全部行程' + ic('arrow') + '</button>') + panel('行程目的地分布', distribution()) + '</div><div class="admin-column">' + panel('需要关注', '<div class="admin-panel-body admin-status-list">' + row('SSO 登录入口', config.enabled && config.startUrl ? '已填写授权发起地址' : '尚未配置', 'settings') + row('目的地草稿', d.destinations.filter((x) => x.published === false).length + ' 个待发布', 'destinations') + row('停用账号', d.users.filter((x) => x.disabled).length + ' 个账号', 'users') + '</div>') + panel('最近操作', '<div class="admin-panel-body">' + events + '</div>') + '</div></div>';
+
+  const tripStatus = (trip) => (String(trip.endDate).slice(0, 10) < today() ? 'past'
+    : String(trip.startDate).slice(0, 10) > today() ? 'upcoming' : 'ongoing');
+  const badges = {
+    past: ['已结束', 'muted'], ongoing: ['进行中', 'ok'], upcoming: ['待出发', 'warn'],
+    active: ['正常', 'ok'], disabled: ['已停用', 'muted'], published: ['已发布', 'ok'], draft: ['草稿', 'muted'],
+    admin: ['管理员', 'ok'], user: ['普通用户', 'muted'],
+  };
+  function badge(key) {
+    const b = badges[key] || [String(key), 'muted'];
+    return '<span class="badge admin-state-' + b[1] + '">' + b[0] + '</span>';
   }
-  function filtered() {
-    const q = S.query.trim().toLowerCase();
-    return S.data[S.view].filter((item) => { const key = S.view === 'users' ? item.disabled ? 'disabled' : 'active' : S.view === 'trips' ? status(item) : item.published === false ? 'draft' : 'published'; const text = S.view === 'users' ? [item.nickname, item.account] : S.view === 'trips' ? [item.title, item.destination, owner(item.userId).nickname] : [item.name, item.region, ...(item.tags || [])]; return (S.filter === 'all' || key === S.filter) && (!q || text.join(' ').toLowerCase().includes(q)); });
+
+  function eventLine(event) {
+    return '<div class="admin-event"><p>' + esc(eventLabel(event)) + '</p><time datetime="' + esc(event.at) + '">' + esc(dt(event.at)) + '</time></div>';
   }
-  function list() {
-    const opts = S.view === 'users' ? [['active', '正常'], ['disabled', '已停用']] : S.view === 'trips' ? [['upcoming', '待出发'], ['ongoing', '进行中'], ['past', '已结束']] : [['published', '已发布'], ['draft', '草稿']];
-    return '<section class="admin-panel"><div class="admin-filters"><label class="field" for="admin-search"><span class="label">搜索</span><input class="input" id="admin-search" type="search" placeholder="' + ({ users: '昵称或账号', trips: '行程、目的地或用户', destinations: '目的地、地区或标签' })[S.view] + '" value="' + esc(S.query) + '"></label><label class="field" for="admin-filter"><span class="label">状态</span><select class="select" id="admin-filter"><option value="all">全部状态</option>' + opts.map((o) => '<option value="' + o[0] + '"' + (S.filter === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label><button type="button" class="btn btn-quiet" data-action="clear-filters">清除筛选</button></div><div id="admin-records" aria-live="polite">' + records() + '</div></section>';
+
+  const ACTIONS = {
+    'user.create': '新增用户', 'user.update': '修改用户', 'user.disable': '停用用户', 'user.delete': '删除用户',
+    'trip.create': '新建行程', 'trip.update': '修改行程', 'trip.delete': '删除行程',
+    'destination.create': '新增目的地', 'destination.update': '修改目的地', 'destination.delete': '删除目的地',
+    'settings.login_methods': '修改登录方式', 'settings.sso': '修改 SSO 设置', 'auth.sso_login': 'SSO 登录',
+  };
+  function actionName(action) {
+    return Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : String(action || '未知操作');
   }
-  function recordActions(item) { return '<div class="admin-row-actions">' + [['details', '详情'], ['edit', '编辑'], ['remove', '删除']].map((a) => '<button type="button" class="link-btn' + (a[0] === 'remove' ? ' danger' : '') + '" data-action="' + a[0] + '" data-kind="' + S.view + '" data-id="' + esc(item.id) + '">' + a[1] + '</button>').join('') + '</div>'; }
-  function records() {
-    const all = filtered(); const pages = Math.max(1, Math.ceil(all.length / S.size)); S.page = Math.max(1, Math.min(S.page, pages)); const rows = all.slice((S.page - 1) * S.size, S.page * S.size);
-    const headers = S.view === 'users' ? ['用户', '行程', '状态', '操作'] : S.view === 'trips' ? ['行程', '日期', '预算', '状态', '操作'] : ['目的地', '推荐天数', '状态', '操作'];
-    const cell = (label, text) => '<td data-label="' + label + '">' + text + '</td>';
-    const content = rows.length ? '<table class="admin-table"><caption class="sr-only">' + meta[S.view][0] + '</caption><colgroup><col style="width:32%">' + (headers.length === 5 ? '<col style="width:18%"><col style="width:14%"><col style="width:12%"><col style="width:24%">' : '<col style="width:18%"><col style="width:18%"><col style="width:32%">') + '</colgroup><thead><tr>' + headers.map((h) => '<th scope="col">' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map((item) => { const name = S.view === 'users' ? item.nickname : S.view === 'trips' ? item.title : item.name; const sub = S.view === 'users' ? item.account : S.view === 'trips' ? item.destination + ' · ' + owner(item.userId).nickname : item.region; const first = '<button type="button" class="admin-record-title" data-action="details" data-kind="' + S.view + '" data-id="' + esc(item.id) + '"><span class="od-clamp-2">' + esc(name) + '</span></button><span class="admin-record-sub">' + esc(sub) + '</span>'; return '<tr>' + cell(headers[0], first) + (S.view === 'users' ? cell('行程', S.data.trips.filter((t) => t.userId === item.id).length + ' 段') + cell('状态', badge(item.disabled ? 'disabled' : 'active')) : S.view === 'trips' ? cell('日期', '<span class="admin-date-range"><span>' + item.startDate + '</span><span>至 ' + item.endDate + '</span></span>') + cell('预算', '<span class="admin-nowrap">' + money(item.budget) + '</span>') + cell('状态', badge(status(item))) : cell('推荐天数', item.suggestedDays + ' 天') + cell('状态', badge(item.published === false ? 'draft' : 'published'))) + cell('操作', recordActions(item)) + '</tr>'; }).join('') + '</tbody></table>' : '<div class="admin-empty"><h3>' + (S.query || S.filter !== 'all' ? '没有匹配的记录' : '还没有记录') + '</h3><p>' + (S.query || S.filter !== 'all' ? '调整关键词或清除筛选后再试。' : '使用页面上方的添加按钮开始。') + '</p></div>';
-    return content + '<div class="admin-list-footer"><span>共 ' + all.length + ' 条记录</span><div class="admin-pages"><button type="button" class="btn btn-ghost" data-action="page" data-page="' + (S.page - 1) + '"' + (S.page === 1 ? ' disabled' : '') + '>上一页</button><span>' + S.page + ' / ' + pages + '</span><button type="button" class="btn btn-ghost" data-action="page" data-page="' + (S.page + 1) + '"' + (S.page === pages ? ' disabled' : '') + '>下一页</button></div></div>';
+  function eventLabel(event) {
+    const target = event && event.target ? event.target.label || event.target.id || '' : '';
+    return actionName(event && event.action) + (target ? '：' + target : '') + (event && event.detail ? '（' + event.detail + '）' : '');
   }
-  function renderRecords() { const e = $('#admin-records'); if (e) e.innerHTML = records(); }
-  function field(id, label, value, opts) {
-    const o = opts || {}; const help = (o.hint ? id + '-hint ' : '') + id + '-error';
-    const attrs = ' id="' + id + '" aria-describedby="' + help + '"' + (o.optional ? '' : ' required') + (o.attrs ? ' ' + o.attrs : '');
-    const control = o.options ? '<select class="select"' + attrs + '>' + o.options.map((x) => '<option value="' + esc(x.value) + '"' + (String(value) === String(x.value) ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select>' : o.textarea ? '<textarea class="textarea" rows="3"' + attrs + '>' + esc(value) + '</textarea>' : '<input class="input" type="' + (o.type || 'text') + '" value="' + esc(value) + '"' + attrs + '>';
-    return '<div class="field"><label for="' + id + '">' + label + (o.optional ? ' <span class="muted">（选填）</span>' : ' <span aria-hidden="true">*</span>') + '</label>' + control + (o.hint ? '<p class="hint" id="' + id + '-hint">' + o.hint + '</p>' : '') + '<p class="err" id="' + id + '-error" hidden></p></div>';
+
+  function overviewHTML(data) {
+    const counts = data.counts || {};
+    const attention = data.attention || {};
+    const recent = data.recentTrips || [];
+    const recentHTML = recent.length
+      ? '<table class="admin-table"><thead><tr><th>行程</th><th>日期</th><th>状态</th></tr></thead><tbody>'
+        + recent.map((t) => '<tr><td data-label="行程"><button type="button" class="admin-record-title" data-action="details" data-kind="trips" data-id="' + esc(t.id) + '"><span class="od-clamp-2">' + esc(t.title) + '</span></button><span class="admin-record-sub">' + esc(t.destination) + ' · ' + esc((t.owner && t.owner.nickname) || '未知用户') + '</span></td>'
+          + '<td data-label="日期"><span class="admin-date-range"><span>' + esc(String(t.startDate).slice(0, 10)) + '</span><span>至 ' + esc(String(t.endDate).slice(0, 10)) + '</span></span></td>'
+          + '<td data-label="状态">' + badge(tripStatus(t)) + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="admin-empty"><h3>暂无行程</h3><p>前往行程管理新建第一段行程。</p></div>';
+    const row = (label, value, view) => '<div class="admin-status-row"><span class="od-field"><strong>' + esc(label) + '</strong><small>' + esc(value) + '</small></span><button type="button" class="link-btn" data-nav="' + view + '">查看' + ic('arrow') + '</button></div>';
+    const ssoLine = !attention.ssoEnabled ? '未开启' : attention.ssoConfigured ? '已开启并配置完成' : '已开启但未配置完成';
+    const warn = (attention.ssoEnabled && !attention.ssoConfigured) || attention.passwordLogin === false;
+    const events = (data.events || []).length ? data.events.map(eventLine).join('') : '<p class="small muted">暂无管理操作。修改数据后会记录在这里。</p>';
+    return '<section class="admin-metrics" aria-label="数据概览">'
+      + metric('用户', counts.users || 0, (counts.activeUsers || 0) + ' 个正常账号', 'users')
+      + metric('行程', counts.trips || 0, (counts.upcomingTrips || 0) + ' 段待出发', 'trips')
+      + metric('在途行程', counts.ongoingTrips || 0, '按出发和返回日期统计', 'trips')
+      + metric('已发布目的地', counts.publishedDestinations || 0, (counts.draftDestinations || 0) + ' 个草稿', 'destinations')
+      + '</section><div class="admin-overview"><div class="admin-column">'
+      + '<section class="admin-panel"><header class="admin-panel-head"><h2>最近更新的行程</h2><button class="link-btn" type="button" data-nav="trips">全部行程' + ic('arrow') + '</button></header>' + recentHTML + '</section>'
+      + '<section class="admin-panel"><header class="admin-panel-head"><h2>行程目的地分布</h2></header>' + distribution(data.destinationDistribution) + '</section>'
+      + '</div><div class="admin-column">'
+      + '<section class="admin-panel"><header class="admin-panel-head"><h2>需要关注</h2></header><div class="admin-panel-body admin-status-list">'
+      + row('SSO 登录', ssoLine, 'settings')
+      + row('账号密码登录', attention.passwordLogin === false ? '已关闭，仅 SSO 可用' : attention.passwordLogin ? '已开启' : '状态未知', 'settings')
+      + row('目的地草稿', (counts.draftDestinations || 0) + ' 个待发布', 'destinations')
+      + row('停用账号', (counts.disabledUsers || 0) + ' 个账号', 'users')
+      + '</div>' + (warn ? '<div class="admin-panel-body admin-panel-warn" role="note">' + ic('info') + '<span>SSO 已开启但配置不完整，或账号密码登录已关闭，请到接入设置确认至少一种可用登录方式。</span></div>' : '') + '</section>'
+      + '<section class="admin-panel"><header class="admin-panel-head"><h2>最近操作</h2><button class="link-btn" type="button" data-nav="events">全部记录' + ic('arrow') + '</button></header><div class="admin-panel-body">' + events + '</div></section>'
+      + '</div></div>';
   }
-  function check(id, label, help, value) { return '<label class="admin-check"><input type="checkbox" id="' + id + '"' + (value ? ' checked' : '') + '><span class="od-field"><strong>' + label + '</strong><small>' + help + '</small></span></label>'; }
-  function settings() {
-    const cfg = S.settingsDraft || TW.sso.get();
-    return '<div class="admin-settings">' + panel('SSO 登录入口', '<div class="admin-panel-body">' + check('sso-enabled', '开启统一认证入口', '登录页会显示已配置的认证入口。', cfg.enabled) + field('sso-name', '认证名称', cfg.organization, { attrs: 'maxlength="40" autocomplete="organization"' }) + field('sso-url', '授权发起地址', cfg.startUrl, { optional: true, type: 'url', attrs: 'placeholder="https://login.example.com/authorize"', hint: '填写后端提供的完整地址。保存只影响本浏览器的登录入口。' }) + '<p class="admin-settings-note">真实 SSO 登录还需要服务端完成授权回调及会话建立，此处仅配置跳转入口。</p><p id="sso-error" class="err" role="alert" hidden></p><div class="admin-settings-actions"><button type="button" class="btn btn-primary" data-action="save-sso">保存登录入口</button><button type="button" class="btn btn-quiet" data-action="undo-sso">撤销修改</button></div></div>') + '<div class="admin-column">' + panel('AI 服务状态', '<div class="admin-panel-body" id="admin-ai-status">' + aiStatusHTML() + '</div>', '<button type="button" class="link-btn" data-action="refresh-ai">刷新状态</button>') + panel('接入范围', '<div class="admin-panel-body"><p class="admin-settings-note">用户、行程和目的地的管理操作目前只应用于本地演示。前台已有的个人行程接口仍按原方式连接服务端。</p></div>') + '</div></div>';
+
+  // ---------- 列表：搜索 / 筛选 / 分页 ----------
+  const FILTERS = {
+    users: [['all', '全部状态'], ['active', '正常'], ['disabled', '已停用']],
+    trips: [['all', '全部状态'], ['upcoming', '待出发'], ['ongoing', '进行中'], ['past', '已结束']],
+    destinations: [['all', '全部状态'], ['published', '已发布'], ['draft', '草稿']],
+  };
+  const SEARCH_HINT = { users: '昵称或账号', trips: '行程、目的地或用户', destinations: '目的地、地区或标签' };
+  const NEW_LABEL = { users: '添加用户', trips: '新建行程', destinations: '添加目的地' };
+
+  function query() {
+    const q = {};
+    if (S.list.q.trim()) q.q = S.list.q.trim();
+    if (S.view === 'users' && S.list.filter !== 'all') q.status = S.list.filter;
+    if (S.view === 'trips' && S.list.filter !== 'all') q.status = S.list.filter;
+    if (S.view === 'users' && S.list.role && S.list.role !== 'all') q.role = S.list.role;
+    if (S.view === 'destinations' && S.list.filter !== 'all') q.published = S.list.filter === 'published' ? 'true' : 'false';
+    q.page = S.list.page;
+    q.pageSize = S.list.size;
+    return q;
   }
-  function aiStatusHTML() {
-    if (S.aiBusy) return '<p role="status" class="small muted">正在读取 AI 服务状态…</p>';
-    if (!S.connection || S.connection.mode === 'demo') return '<div class="od-field"><strong>本地示例生成</strong><span class="small muted">根据已发布的目的地目录生成示例，不调用大模型。</span></div><span class="badge admin-state-' + (S.data.destinations.some((d) => d.published !== false) ? 'ok' : 'warn') + '">' + (S.data.destinations.some((d) => d.published !== false) ? '演示可用' : '请先发布目的地') + '</span>';
-    if (!S.ai) return '<p class="small muted">前台服务已连接。请先在前台登录，再读取当前账号的 AI 服务状态。</p>';
-    return '<div class="od-field"><strong>' + (S.ai.configured ? '服务端已配置' : '服务端未配置') + '</strong><span class="small muted">' + esc(S.ai.model || '尚无模型信息') + '</span></div>';
+
+  async function loadList(seq) {
+    const taken = seq || ++S.seq;
+    S.list.loading = true;
+    S.list.error = null;
+    let data;
+    try {
+      data = await TW.admin[S.view === 'users' ? 'users' : S.view === 'trips' ? 'trips' : 'destinations'].list(query());
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.list.loading = false;
+      S.list.error = e.message || '加载失败';
+      S.body = errorBox(S.list.error, true);
+      renderMain();
+      return;
+    }
+    if (taken !== S.seq) return;
+    S.list.data = data;
+    S.list.loading = false;
+    S.body = listHTML();
+    renderMain();
+    writeHash(S.view, S.list.page);
   }
-  async function readAI() { S.aiBusy = true; const el = $('#admin-ai-status'); if (el) el.innerHTML = aiStatusHTML(); try { if (S.connection && S.connection.mode === 'remote' && TW.session()) S.ai = await TW.get('/api/ai/status'); } catch (e) { S.ai = null; toast(e.message || '暂时无法读取状态', true); } finally { S.aiBusy = false; const target = $('#admin-ai-status'); if (target) target.innerHTML = aiStatusHTML(); } }
-  function head(title, subtitle) { return '<div class="dlg-head"><div class="od-fill"><h2 id="admin-dialog-title">' + esc(title) + '</h2>' + (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div><button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">' + ic('close') + '</button></div>'; }
+
+  /** 列表状态写进 hash，刷新或把链接发给同伴可以回到同一筛选与页码。 */
+  function writeHash(view, page) {
+    const params = new URLSearchParams();
+    if (S.list.q.trim()) params.set('q', S.list.q.trim());
+    if (S.list.filter && S.list.filter !== 'all') params.set('filter', S.list.filter);
+    if (view === 'users' && S.list.role && S.list.role !== 'all') params.set('role', S.list.role);
+    if (page > 1) params.set('page', String(page));
+    const text = params.toString();
+    const hash = '#' + view + (text ? '?' + text : '');
+    if (location.hash === hash) return;
+    try { history.replaceState(null, '', location.pathname + location.search + hash); } catch (e) { /* 旧浏览器忽略 */ }
+  }
+
+  function readHash() {
+    const [view, search] = location.hash.slice(1).split('?');
+    if (!meta[view]) return null;
+    return { view, params: new URLSearchParams(search || '') };
+  }
+
+  function applyHash(view, params) {
+    S.view = view;
+    S.list = {
+      q: params.get('q') || '', filter: params.get('filter') || 'all', role: params.get('role') || 'all',
+      page: Math.max(1, Number(params.get('page')) || 1), size: 20, data: null, loading: false, error: null,
+    };
+  }
+
+  function listHTML() {
+    const opts = FILTERS[S.view] || [['all', '全部状态']];
+    return '<section class="admin-panel"><div class="admin-filters">'
+      + '<label class="field" for="admin-search"><span class="label">搜索</span><input class="input" id="admin-search" type="search" placeholder="' + esc(SEARCH_HINT[S.view] || '') + '" value="' + esc(S.list.q) + '"></label>'
+      + '<label class="field" for="admin-filter"><span class="label">状态</span><select class="select" id="admin-filter">' + opts.map((o) => '<option value="' + o[0] + '"' + (S.list.filter === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></label>'
+      + (S.view === 'users' ? '<label class="field" for="admin-role"><span class="label">角色</span><select class="select" id="admin-role">' + [['all', '全部角色'], ['admin', '管理员'], ['user', '普通用户']].map((o) => '<option value="' + o[0] + '"' + (S.list.role === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' : '')
+      + '<button type="button" class="btn btn-quiet" data-action="clear-filters">清除筛选</button>'
+      + '<button type="button" class="btn btn-primary" data-action="new" data-kind="' + S.view + '">' + ic('plus') + '<span>' + esc(NEW_LABEL[S.view] || '新增') + '</span></button>'
+      + '</div><div id="admin-records" aria-live="polite">' + recordsHTML() + '</div></section>';
+  }
+
+  function recordActions(item) {
+    return '<div class="admin-row-actions">' + [['details', '详情'], ['edit', '编辑'], ['remove', '删除']].map((a) => '<button type="button" class="link-btn' + (a[0] === 'remove' ? ' danger' : '') + '" data-action="' + a[0] + '" data-kind="' + S.view + '" data-id="' + esc(item.id) + '">' + a[1] + '</button>').join('') + '</div>';
+  }
+
+  function recordsHTML() {
+    const data = S.list.data || { items: [], total: 0 };
+    const items = data.items || [];
+    const pages = Math.max(1, Math.ceil((data.total || 0) / S.list.size));
+    const cell = (label, text) => '<td data-label="' + esc(label) + '">' + text + '</td>';
+    const filtered = S.list.q || S.list.filter !== 'all' || (S.list.role && S.list.role !== 'all');
+    const headers = S.view === 'users' ? ['用户', '角色', '行程', '最近登录', '状态', '操作']
+      : S.view === 'trips' ? ['行程', '日期', '归属', '预算', '状态', '操作']
+        : ['目的地', '地区', '推荐天数', '状态', '操作'];
+    const content = items.length
+      ? '<table class="admin-table"><caption class="sr-only">' + esc(meta[S.view][0]) + '</caption><colgroup>'
+        + (S.view === 'users' ? '<col style="width:26%"><col style="width:10%"><col style="width:8%"><col style="width:16%"><col style="width:10%"><col style="width:30%">'
+          : S.view === 'trips' ? '<col style="width:24%"><col style="width:14%"><col style="width:14%"><col style="width:10%"><col style="width:10%"><col style="width:28%">'
+            : '<col style="width:30%"><col style="width:20%"><col style="width:12%"><col style="width:10%"><col style="width:28%">') + '</colgroup>'
+        + '<thead><tr>' + headers.map((h) => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+        + items.map(recordRow).join('') + '</tbody></table>'
+      : '<div class="admin-empty"><h3>' + (filtered ? '没有匹配的记录' : '还没有记录') + '</h3><p>' + (filtered ? '调整关键词或清除筛选后再试。' : '使用右侧的添加按钮开始。') + '</p></div>';
+    return content + '<div class="admin-list-footer"><span>共 ' + esc(data.total || 0) + ' 条记录' + (items.length ? '，第 ' + S.list.page + ' / ' + pages + ' 页' : '') + '</span><div class="admin-pages">'
+      + '<button type="button" class="btn btn-ghost" data-action="page" data-page="' + (S.list.page - 1) + '"' + (S.list.page <= 1 ? ' disabled' : '') + '>上一页</button>'
+      + '<span>' + S.list.page + ' / ' + pages + '</span>'
+      + '<button type="button" class="btn btn-ghost" data-action="page" data-page="' + (S.list.page + 1) + '"' + (S.list.page >= pages ? ' disabled' : '') + '>下一页</button></div></div>';
+  }
+
+  const SOURCE_LABEL = { local: '账号密码', gateway: '网关', huawei: '华为', sso: 'SSO' };
+  const sourceText = (source) => SOURCE_LABEL[source] || source || '未知来源';
+
+  function recordRow(item) {
+    const cell = (label, text) => '<td data-label="' + esc(label) + '">' + text + '</td>';
+    if (S.view === 'users') {
+      return '<tr>' + cell('用户', '<button type="button" class="admin-record-title" data-action="details" data-kind="users" data-id="' + esc(item.id) + '"><span class="od-clamp-2">' + esc(item.nickname) + '</span></button><span class="admin-record-sub">' + esc(item.account) + ' · ' + esc(sourceText(item.source)) + '</span>')
+        + cell('角色', badge(item.role === 'admin' ? 'admin' : 'user'))
+        + cell('行程', esc(item.tripCount || 0) + ' 段')
+        + cell('最近登录', '<span class="admin-nowrap">' + esc(item.lastLoginAt ? new Date(item.lastLoginAt).toLocaleDateString('zh-CN') : '从未登录') + '</span>')
+        + cell('状态', badge(item.disabled ? 'disabled' : 'active'))
+        + cell('操作', recordActions(item)) + '</tr>';
+    }
+    if (S.view === 'trips') {
+      return '<tr>' + cell('行程', '<button type="button" class="admin-record-title" data-action="details" data-kind="trips" data-id="' + esc(item.id) + '"><span class="od-clamp-2">' + esc(item.title) + '</span></button><span class="admin-record-sub">' + esc(item.destination) + '</span>')
+        + cell('日期', '<span class="admin-date-range"><span>' + esc(String(item.startDate).slice(0, 10)) + '</span><span>至 ' + esc(String(item.endDate).slice(0, 10)) + '</span></span>')
+        + cell('归属', esc((item.owner && item.owner.nickname) || '未知用户'))
+        + cell('预算', '<span class="admin-nowrap">' + esc(money(item.budget)) + '</span>')
+        + cell('状态', badge(tripStatus(item)))
+        + cell('操作', recordActions(item)) + '</tr>';
+    }
+    return '<tr>' + cell('目的地', '<button type="button" class="admin-record-title" data-action="details" data-kind="destinations" data-id="' + esc(item.id) + '"><span class="od-clamp-2">' + esc(item.name) + '</span></button><span class="admin-record-sub">' + esc((item.tags || []).join('、')) + '</span>')
+      + cell('地区', esc(item.region))
+      + cell('推荐天数', esc(item.suggestedDays) + ' 天')
+      + cell('状态', badge(item.published === false ? 'draft' : 'published'))
+      + cell('操作', recordActions(item)) + '</tr>';
+  }
+
+  function renderRecords() {
+    const el = $('#admin-records');
+    if (el) el.innerHTML = recordsHTML();
+    else loadList();
+  }
+
+  // ---------- 弹窗 ----------
+  function head(title, subtitle) {
+    return '<div class="dlg-head"><div class="od-fill"><h2 id="admin-dialog-title">' + esc(title) + '</h2>' + (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div>'
+      + '<button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">' + ic('close') + '</button></div>';
+  }
+
   function showDialog(title, body, footer, subtitle) {
     const d = $('#admin-dialog');
-    if (!d.open) { const a = document.activeElement; S.returnTo = { element: a, action: a && a.dataset.action, kind: a && a.dataset.kind, id: a && a.dataset.id }; }
+    if (!d.open) {
+      const active = document.activeElement;
+      S.returnTo = active ? { element: active, action: active.dataset && active.dataset.action, kind: active.dataset && active.dataset.kind, id: active.dataset && active.dataset.id } : null;
+    }
     d.innerHTML = head(title, subtitle) + '<div class="dlg-body">' + body + '</div><div class="dlg-foot">' + footer + '</div>';
     if (!d.open) d.showModal();
-    requestAnimationFrame(() => { const first = $('.dlg-body input, .dlg-body select, .dlg-body textarea, .dlg-foot .btn-primary, .dlg-foot .btn-quiet', d); if (first) first.focus(); });
+    requestAnimationFrame(() => {
+      const first = $('.dlg-body input, .dlg-body select, .dlg-body textarea, .dlg-foot .btn-primary', d);
+      if (first) first.focus();
+    });
   }
-  function closeDialog() { const d = $('#admin-dialog'); if (d.open) d.close(); }
-  const closeButton = '<button type="button" class="btn btn-quiet" data-action="close-dialog">取消</button>';
-  function showDetails(kind, id) {
-    refresh(); const item = find(kind, id); if (!item) return toast('记录已不存在，请刷新列表', true);
-    S.dialog = { mode: 'details', kind, id };
-    const pair = (label, value) => '<li><small>' + label + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
-    let body = '';
-    if (kind === 'users') {
-      body = '<ul class="admin-detail-list">' + pair('昵称', item.nickname) + pair('账号', item.account) + pair('状态', item.disabled ? '已停用' : '正常') + '</ul><h3 class="h3">关联行程</h3>';
-      const trips = S.data.trips.filter((t) => t.userId === id);
-      body += trips.length ? '<ul class="admin-detail-list">' + trips.map((t) => '<li><span>' + esc(t.title) + '</span><small>' + esc(t.destination) + ' · ' + t.startDate + ' 至 ' + t.endDate + '</small></li>').join('') + '</ul>' : '<p class="small muted">该用户还没有行程。</p>';
-    } else if (kind === 'trips') {
-      body = '<ul class="admin-detail-list">' + pair('行程', item.title) + pair('目的地', item.destination) + pair('所属用户', owner(item.userId).nickname) + pair('出行日期', item.startDate + ' 至 ' + item.endDate) + pair('预算', money(item.budget)) + pair('备注', item.note) + '</ul><h3 class="h3">每日安排</h3>';
-      const acts = (item.activities || []).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')));
-      body += acts.length ? '<ul class="admin-detail-list">' + acts.map((a) => '<li><small>' + esc([a.date, a.time].filter(Boolean).join(' · ')) + '</small><span>' + esc(a.title) + '</span>' + (a.note ? '<span class="admin-detail-copy">' + esc(a.note) + '</span>' : '') + '</li>').join('') + '</ul>' : '<p class="small muted">尚未添加安排。</p>';
-      body += '<p class="small muted">待办 ' + (item.todos || []).length + ' 项 · 行李 ' + (item.packing || []).length + ' 项 · 预订 ' + (item.bookings || []).length + ' 条</p>';
-    } else {
-      body = '<ul class="admin-detail-list">' + pair('目的地', item.name) + pair('所属地区', item.region) + pair('介绍', item.summary) + pair('最佳季节', item.bestSeason) + pair('建议天数', item.suggestedDays + ' 天') + pair('标签', (item.tags || []).join('、')) + pair('发布状态', item.published === false ? '草稿' : '已发布') + pair('推荐亮点', (item.highlights || []).join('、')) + '</ul>';
-    }
-    showDialog('记录详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="' + kind + '" data-id="' + esc(id) + '">编辑记录</button>');
+
+  function closeDialog() {
+    const d = $('#admin-dialog');
+    if (d.open) d.close();
   }
-  function showEditor(kind, id) {
-    refresh(); const item = id ? find(kind, id) : {}; if (!item) return toast('记录已不存在，请刷新列表', true);
-    if (kind === 'trips' && !S.data.users.length) return toast('请先在用户管理中添加一个用户', true);
-    S.dialog = { mode: 'edit', kind, id: id || null };
-    let fields = '';
-    if (kind === 'users') {
-      fields = field('edit-nickname', '昵称', item.nickname, { attrs: 'maxlength="20" autocomplete="nickname"' }) + field('edit-account', '账号', item.account, { attrs: 'maxlength="100" autocomplete="off"', hint: '使用手机号或邮箱。' }) + (!id ? field('edit-password', '初始密码', '', { type: 'password', attrs: 'minlength="6" autocomplete="new-password"', hint: '至少 6 位，仅用于本地演示账号。' }) : '') + check('edit-disabled', '停用账号', '停用后不能登录，现有登录会话也会失效。', item.disabled);
-    } else if (kind === 'trips') {
-      fields = field('edit-title', '行程名称', item.title, { attrs: 'maxlength="100"' }) + field('edit-user', '所属用户', item.userId || S.data.users[0].id, { options: S.data.users.map((u) => ({ value: u.id, label: u.nickname + ' · ' + u.account + (u.disabled ? '（已停用）' : '') })) }) + field('edit-destination', '目的地', item.destination, { attrs: 'maxlength="80"' }) + '<div class="form-grid">' + field('edit-start', '出发日期', item.startDate || today(), { type: 'date' }) + field('edit-end', '返回日期', item.endDate || today(), { type: 'date' }) + '</div>' + field('edit-budget', '预算（元）', item.budget, { optional: true, type: 'number', attrs: 'min="0.01" step="0.01" inputmode="decimal"' }) + field('edit-note', '行程备注', item.note, { optional: true, textarea: true, attrs: 'maxlength="2000"' });
-    } else {
-      fields = '<div class="form-grid">' + field('edit-name', '目的地名称', item.name, { attrs: 'maxlength="40"' }) + field('edit-region', '所属地区', item.region, { attrs: 'maxlength="80"' }) + '</div>' + field('edit-summary', '目的地介绍', item.summary, { textarea: true, attrs: 'maxlength="1000"' }) + '<div class="form-grid">' + field('edit-season', '最佳季节', item.bestSeason, { optional: true, attrs: 'maxlength="100"' }) + field('edit-days', '建议天数', item.suggestedDays || 3, { type: 'number', attrs: 'min="1" max="14" step="1"' }) + '</div>' + field('edit-tags', '标签', (item.tags || []).join('、'), { optional: true, attrs: 'maxlength="120"', hint: '用顿号或逗号分隔，最多 8 个标签。' }) + check('edit-published', '发布到目的地目录', '关闭后作为草稿保存，前台不再展示。', id ? item.published !== false : false);
-    }
-    showDialog((id ? '编辑' : '添加') + ({ users: '用户', trips: '行程', destinations: '目的地' })[kind], '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields, closeButton + '<button type="button" class="btn btn-primary" data-action="save-record">保存</button>', '只修改当前浏览器内的演示数据');
+
+  const cancelButton = '<button type="button" class="btn btn-quiet" data-action="close-dialog">取消</button>';
+
+  function field(id, label, value, opts) {
+    const o = opts || {};
+    const described = (o.hint ? id + '-hint ' : '') + id + '-error';
+    const attrs = ' id="' + id + '" aria-describedby="' + described + '"' + (o.optional ? '' : ' required') + (o.attrs ? ' ' + o.attrs : '');
+    const control = o.options
+      ? '<select class="select"' + attrs + '>' + o.options.map((x) => '<option value="' + esc(x.value) + '"' + (String(value) === String(x.value) ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select>'
+      : o.textarea ? '<textarea class="textarea" rows="' + (o.rows || 3) + '"' + attrs + '>' + esc(value) + '</textarea>'
+        : '<input class="input" type="' + (o.type || 'text') + '" value="' + esc(value == null ? '' : value) + '"' + attrs + '>';
+    return '<div class="field"><label for="' + id + '">' + esc(label) + (o.optional ? ' <span class="muted">（选填）</span>' : ' <span aria-hidden="true">*</span>') + '</label>'
+      + control + (o.hint ? '<p class="hint" id="' + id + '-hint">' + esc(o.hint) + '</p>' : '') + '<p class="err" id="' + id + '-error" hidden></p></div>';
   }
-  const inputValue = (id) => { const el = $('#' + id); return el ? el.value.trim() : ''; };
-  const isDate = (value) => /^d{4}-d{2}-d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-  function collect() {
-    const d = S.dialog; const value = { id: d.id }; const errors = {};
-    const required = (id, key, label) => { value[key] = inputValue(id); if (!value[key]) errors[id] = '请填写' + label; };
-    if (d.kind === 'users') {
-      required('edit-nickname', 'nickname', '昵称'); required('edit-account', 'account', '账号');
-      if (value.nickname.length > 20) errors['edit-nickname'] = '昵称不能超过 20 个字';
-      if (value.account && !/^1d{10}$/.test(value.account) && !/^[^s@]+@[^s@]+.[^s@]+$/.test(value.account)) errors['edit-account'] = '请输入有效的手机号或邮箱';
-      if (S.data.users.some((u) => u.id !== d.id && u.account.toLowerCase() === value.account.toLowerCase())) errors['edit-account'] = '该账号已存在，请更换';
-      if (!d.id) { value.password = inputValue('edit-password'); if (value.password.length < 6) errors['edit-password'] = '初始密码至少需要 6 位'; }
-      value.disabled = $('#edit-disabled').checked;
-    } else if (d.kind === 'trips') {
-      required('edit-title', 'title', '行程名称'); required('edit-destination', 'destination', '目的地');
-      value.userId = inputValue('edit-user'); value.startDate = inputValue('edit-start'); value.endDate = inputValue('edit-end');
-      if (!isDate(value.startDate)) errors['edit-start'] = '请选择有效的出发日期';
-      if (!isDate(value.endDate)) errors['edit-end'] = '请选择有效的返回日期';
-      else if (isDate(value.startDate) && value.endDate < value.startDate) errors['edit-end'] = '返回日期不能早于出发日期';
-      if (!find('users', value.userId)) errors['edit-user'] = '请选择所属用户';
-      const budget = inputValue('edit-budget'); value.budget = budget ? Number(budget) : null;
-      if (budget && (!Number.isFinite(value.budget) || value.budget <= 0)) errors['edit-budget'] = '预算需为大于 0 的数字';
-      value.note = inputValue('edit-note');
-    } else {
-      required('edit-name', 'name', '目的地名称'); required('edit-region', 'region', '所属地区'); required('edit-summary', 'summary', '目的地介绍');
-      if (value.name.length > 40) errors['edit-name'] = '名称不能超过 40 个字';
-      if (S.data.destinations.some((x) => x.id !== d.id && x.name === value.name)) errors['edit-name'] = '该目的地已存在';
-      value.bestSeason = inputValue('edit-season'); value.suggestedDays = Number(inputValue('edit-days'));
-      if (!Number.isInteger(value.suggestedDays) || value.suggestedDays < 1 || value.suggestedDays > 14) errors['edit-days'] = '建议天数需为 1 至 14 的整数';
-      value.tags = inputValue('edit-tags').split(/[、,，]/).map((v) => v.trim()).filter(Boolean);
-      if (value.tags.length > 8) errors['edit-tags'] = '最多填写 8 个标签';
-      value.published = $('#edit-published').checked;
+
+  function check(id, label, help, value) {
+    return '<label class="admin-check"><input type="checkbox" id="' + id + '"' + (value ? ' checked' : '') + '><span class="od-field"><strong>' + esc(label) + '</strong><small>' + esc(help) + '</small></span></label>';
+  }
+
+  function fieldError(id, message) {
+    const el = $('#' + id);
+    const feedback = $('#' + id + '-error');
+    if (el) { if (message) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }
+    if (feedback) { feedback.textContent = message || ''; feedback.hidden = !message; }
+  }
+
+  function showErrors(errors, message) {
+    $$('#admin-dialog [id$="-error"]').forEach((el) => {
+      if (el.id === 'admin-form-error' || el.id === 'admin-remove-error') return;
+      fieldError(el.id.replace(/-error$/, ''), '');
+    });
+    Object.keys(errors).forEach((id) => fieldError(id, errors[id]));
+    const summary = $('#admin-form-error');
+    if (!summary) return;
+    summary.hidden = false;
+    summary.innerHTML = '<strong>' + esc(message || '请修正以下内容') + '</strong>'
+      + Object.entries(errors).map(([id, text]) => '<button type="button" class="link-btn" data-action="focus-field" data-target="' + id + '">' + esc(text) + '</button>').join('');
+    const first = Object.keys(errors)[0];
+    if (first && $('#' + first)) $('#' + first).focus();
+  }
+
+  const inputValue = (id) => { const el = $('#' + id); return el ? String(el.value).trim() : ''; };
+  const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+
+  // ---------- 用户 ----------
+  async function showUserDetails(id) {
+    let user = null;
+    try {
+      const data = await TW.admin.users.list({ q: '', page: 1, pageSize: 100 });
+      user = (data.items || []).find((item) => item.id === id) || null;
+    } catch (e) { user = null; }
+    if (!user) return toast('记录已不存在，请刷新列表', true);
+    let trips = null;
+    try { trips = (await TW.admin.trips.list({ userId: id, page: 1, pageSize: 50 })).items || []; } catch (e) { trips = null; }
+    S.dialog = { mode: 'details', kind: 'users', id };
+    const pair = (label, value) => '<li><small>' + esc(label) + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
+    let body = '<ul class="admin-detail-list">' + pair('昵称', user.nickname) + pair('账号', user.account) + pair('来源', sourceText(user.source))
+      + pair('角色', user.role === 'admin' ? '管理员' : '普通用户') + pair('状态', user.disabled ? '已停用' : '正常')
+      + pair('最近登录', user.lastLoginAt ? dt(user.lastLoginAt) : '从未登录') + pair('创建时间', dt(user.createdAt)) + '</ul><h3 class="h3">关联行程</h3>';
+    body += trips === null ? '<p class="small muted">暂时无法读取关联行程。</p>'
+      : trips.length ? '<ul class="admin-detail-list">' + trips.map((t) => '<li><button type="button" class="admin-record-title" data-action="details" data-kind="trips" data-id="' + esc(t.id) + '">' + esc(t.title) + '</button><small>' + esc(t.destination) + ' · ' + esc(String(t.startDate).slice(0, 10)) + ' 至 ' + esc(String(t.endDate).slice(0, 10)) + '</small></li>').join('') + '</ul>'
+        : '<p class="small muted">该用户还没有行程。</p>';
+    showDialog('用户详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="users" data-id="' + esc(id) + '">编辑用户</button>');
+  }
+
+  async function showUserEditor(id) {
+    let user = {};
+    if (id) {
+      try {
+        const data = await TW.admin.users.list({ q: '', page: 1, pageSize: 100 });
+        user = (data.items || []).find((item) => item.id === id) || null;
+      } catch (e) { user = null; }
+      if (!user) return toast('记录已不存在，请刷新列表', true);
     }
+    S.dialog = { mode: 'edit', kind: 'users', id: id || null };
+    const local = !id || (user.source || 'local') === 'local';
+    const fields = field('edit-nickname', '昵称', user.nickname, { attrs: 'maxlength="20" autocomplete="nickname"' })
+      + field('edit-account', '账号', user.account, { optional: !local, attrs: 'maxlength="100" autocomplete="off"' + (local ? '' : ' disabled'), hint: local ? '使用手机号或邮箱；修改后原账号立即失效。' : '仅本地账号可以修改登录账号。' })
+      + field('edit-role', '角色', user.role || 'user', { options: [{ value: 'user', label: '普通用户' }, { value: 'admin', label: '管理员' }] })
+      + (id ? field('edit-password', '重置密码', '', { optional: true, type: 'password', attrs: 'minlength="6" autocomplete="new-password"', hint: '留空表示不修改；填写后该用户现有登录会话会失效。' })
+        : field('edit-password', '初始密码', '', { type: 'password', attrs: 'minlength="6" autocomplete="new-password"', hint: '至少 6 位。' }))
+      + check('edit-disabled', '停用账号', '停用后不能登录，现有登录会话也会失效。', user.disabled);
+    showDialog((id ? '编辑用户' : '添加用户'), '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields,
+      cancelButton + '<button type="button" class="btn btn-primary" data-action="save-user">保存</button>', id ? '修改账号、角色或状态' : '创建后即可登录');
+  }
+
+  function collectUser() {
+    const d = S.dialog;
+    const value = { nickname: inputValue('edit-nickname'), account: inputValue('edit-account'), role: inputValue('edit-role'), disabled: $('#edit-disabled').checked };
+    const password = inputValue('edit-password');
+    if (password) value.password = password;
+    const errors = {};
+    if (!value.nickname) errors['edit-nickname'] = '请填写昵称';
+    else if (value.nickname.length > 20) errors['edit-nickname'] = '昵称不能超过 20 个字';
+    const accountEl = $('#edit-account');
+    if (accountEl && !accountEl.disabled) {
+      if (!value.account) errors['edit-account'] = '请填写账号';
+      else if (!/^1[3-9]\d{9}$/.test(value.account) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.account)) errors['edit-account'] = '请输入有效的手机号或邮箱';
+    } else delete value.account;
+    if (!d.id && !password) errors['edit-password'] = '请填写初始密码';
+    if (password && password.length < 6) errors['edit-password'] = '密码至少 6 位';
     return { value, errors };
   }
-  function fieldError(id, message) { const el = $('#' + id); const feedback = $('#' + id + '-error'); if (el) { if (message) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); } if (feedback) { feedback.textContent = message || ''; feedback.hidden = !message; } }
-  function showErrors(errors, message) {
-    $$('#admin-dialog [id^="edit-"]').filter((el) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)).forEach((el) => fieldError(el.id, errors[el.id]));
-    const summary = $('#admin-form-error'); summary.hidden = false; summary.innerHTML = '<strong>' + esc(message || '请修正以下内容') + '</strong>' + Object.entries(errors).map(([id, text]) => '<button type="button" class="link-btn" data-action="focus-field" data-target="' + id + '">' + esc(text) + '</button>').join('');
-    const target = Object.keys(errors)[0]; if (target) $('#' + target).focus();
-  }
-  function saveRecord() {
-    if (S.saving || !S.dialog || S.dialog.mode !== 'edit') return;
-    const form = collect(); if (Object.keys(form.errors).length) return showErrors(form.errors);
+
+  async function saveUser() {
+    if (S.saving || !S.dialog) return;
+    const form = collectUser();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
     S.saving = true;
-    try { const method = { users: 'saveUser', trips: 'saveTrip', destinations: 'saveDestination' }[S.dialog.kind]; TW.demoAdmin[method](form.value); refresh(); render(); closeDialog(); toast('已保存到本地演示数据'); }
-    catch (e) { showErrors({}, e.message || '保存失败，请重试'); }
-    finally { S.saving = false; }
+    const button = $('[data-action="save-user"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      if (S.dialog.id) await TW.admin.users.update(S.dialog.id, form.value);
+      else await TW.admin.users.create(form.value);
+      closeDialog();
+      toast('已保存');
+      await loadList();
+    } catch (e) {
+      showErrors({}, e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-user"]');
+      if (again) { again.disabled = false; again.textContent = '保存'; }
+    }
   }
-  function confirmRemove(kind, id) {
-    refresh(); const item = find(kind, id); if (!item) return toast('记录已不存在', true);
+
+  const REMOVE_COPY = {
+    users: () => '该用户的全部行程、收藏与登录会话会一并删除。',
+    trips: () => '行程中的安排、待办、预订、花费与日记会一并删除。',
+    destinations: () => '目的地会从目录和用户收藏中移除，已创建的行程保留。',
+  };
+
+  function confirmRemove(kind, id, name) {
     S.dialog = { mode: 'remove', kind, id };
-    const name = item.nickname || item.title || item.name;
-    const consequence = kind === 'users' ? '该用户的全部本地行程、收藏和登录会话会一并删除。' : kind === 'trips' ? '行程中的安排、待办、预订、花费和日记会一并删除。' : '目的地会从演示目录和收藏中移除，已创建的行程保留。';
-    showDialog('确认删除', '<p class="admin-detail-copy">删除“' + esc(name) + '”？</p><p class="small muted">' + consequence + ' 此操作无法撤销。</p><p class="err" role="alert" id="admin-remove-error" hidden></p>', closeButton + '<button type="button" class="btn btn-danger" data-action="confirm-remove">确认删除</button>');
+    showDialog('确认删除', '<p class="admin-detail-copy">删除“' + esc(name) + '”？</p><p class="small muted">' + esc((REMOVE_COPY[kind] || (() => ''))(name)) + ' 此操作无法撤销。</p><p class="err" role="alert" id="admin-remove-error" hidden></p>',
+      cancelButton + '<button type="button" class="btn btn-danger" data-action="confirm-remove">确认删除</button>');
   }
-  function removeRecord() {
-    const d = S.dialog; if (!d || d.mode !== 'remove') return;
-    try { TW.demoAdmin[({ users: 'removeUser', trips: 'removeTrip', destinations: 'removeDestination' })[d.kind]](d.id); refresh(); render(); closeDialog(); toast('已删除本地记录'); }
-    catch (e) { const el = $('#admin-remove-error'); el.textContent = e.message || '删除失败，请重试'; el.hidden = false; }
+
+  async function removeRecord() {
+    const d = S.dialog;
+    if (!d || d.mode !== 'remove') return;
+    const button = $('[data-action="confirm-remove"]');
+    if (button) { button.disabled = true; button.textContent = '正在删除…'; }
+    try {
+      await TW.admin[d.kind].remove(d.id);
+      closeDialog();
+      toast('已删除');
+      await loadList();
+    } catch (e) {
+      const el = $('#admin-remove-error');
+      if (el) { el.textContent = e.message || '删除失败，请重试'; el.hidden = false; }
+      else toast(e.message || '删除失败', true);
+    } finally {
+      const again = $('[data-action="confirm-remove"]');
+      if (again) { again.disabled = false; again.textContent = '确认删除'; }
+    }
   }
-  function draftSSO() { S.settingsDraft = { enabled: $('#sso-enabled').checked, organization: inputValue('sso-name'), startUrl: inputValue('sso-url') }; }
-  function saveSSO() {
-    draftSSO(); const errors = {};
-    if (!S.settingsDraft.organization) errors['sso-name'] = '请填写认证名称';
-    if (S.settingsDraft.enabled && !S.settingsDraft.startUrl) errors['sso-url'] = '开启入口前，请填写后端提供的授权地址';
-    ['sso-name', 'sso-url'].forEach((id) => fieldError(id, errors[id]));
-    if (Object.keys(errors).length) { $('#' + Object.keys(errors)[0]).focus(); return; }
-    try { TW.sso.save(S.settingsDraft); S.settingsDraft = null; render(); $('#sso-name').focus(); toast('SSO 登录入口已保存'); }
-    catch (e) { const el = $('#sso-error'); el.textContent = e.message || '保存失败'; el.hidden = false; }
+
+  // ---------- 行程 ----------
+  async function showTripDetails(id) {
+    let trip = null;
+    try { trip = (await TW.admin.trips.get(id)).trip; } catch (e) { trip = null; }
+    if (!trip) return toast('记录已不存在，请刷新列表', true);
+    S.dialog = { mode: 'details', kind: 'trips', id };
+    const pair = (label, value) => '<li><small>' + esc(label) + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
+    const counts = trip.counts || {};
+    let body = '<ul class="admin-detail-list">' + pair('行程', trip.title) + pair('目的地', trip.destination)
+      + pair('归属用户', (trip.owner && (trip.owner.nickname + ' · ' + trip.owner.account)) || '未知用户')
+      + pair('出行日期', String(trip.startDate).slice(0, 10) + ' 至 ' + String(trip.endDate).slice(0, 10))
+      + pair('预算', money(trip.budget)) + pair('备注', trip.note) + '</ul>';
+    body += '<h3 class="h3">每日安排</h3>';
+    const activities = (trip.activities || []).slice().sort((a, b) => (a.dayIndex || 0) - (b.dayIndex || 0) || String(a.time || '').localeCompare(String(b.time || '')));
+    if (!activities.length) body += '<p class="small muted">尚未添加安排。</p>';
+    else {
+      const days = new Map();
+      for (const item of activities) {
+        const key = item.dayIndex || 0;
+        if (!days.has(key)) days.set(key, []);
+        days.get(key).push(item);
+      }
+      body += [...days.entries()].map(([day, rows]) => '<h4 class="admin-day-head">第 ' + (day + 1) + ' 天</h4><ul class="admin-detail-list">' + rows.map((a) => '<li><small>' + esc([a.date, a.time].filter(Boolean).join(' · ') || '未定时间') + (a.done ? ' · 已完成' : '') + '</small><span>' + esc(a.title) + '</span>' + (a.note ? '<span class="admin-detail-copy">' + esc(a.note) + '</span>' : '') + '</li>').join('') + '</ul>').join('');
+    }
+    body += '<h3 class="h3">关联内容</h3><ul class="admin-detail-list">'
+      + pair('行程子项', '安排 ' + (counts.activities || 0) + ' · 待办 ' + (counts.todos || 0) + ' · 行李 ' + (counts.packing || 0) + ' · 花费 ' + (counts.expenses || 0) + ' · 预订 ' + (counts.bookings || 0) + ' · 日记 ' + (counts.journal || 0) + ' · 成员 ' + (counts.members || 0))
+      + '</ul>';
+    showDialog('行程详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="trips" data-id="' + esc(id) + '">编辑行程</button>');
   }
-  function applyTheme(value) { const mode = ['light', 'dark'].includes(value) ? value : 'system'; if (mode === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', mode); $('#admin-theme').value = mode; }
+
+  async function userChoices(selected) {
+    const data = await TW.admin.users.list({ page: 1, pageSize: 100 });
+    const options = (data.items || []).map((user) => ({ value: user.id, label: user.nickname + ' · ' + user.account + (user.disabled ? '（已停用）' : '') }));
+    if (selected && !options.some((option) => option.value === selected)) options.unshift({ value: selected, label: '当前归属（不在前 100 个账号中）' });
+    return options;
+  }
+
+  async function showTripEditor(id) {
+    let trip = {};
+    if (id) {
+      try { trip = (await TW.admin.trips.get(id)).trip; } catch (e) { trip = null; }
+      if (!trip) return toast('记录已不存在，请刷新列表', true);
+    }
+    let owners = [];
+    try { owners = await userChoices(trip.owner && trip.owner.id); } catch (e) { owners = []; }
+    if (!owners.length) return toast('请先在用户管理中创建至少一个账号', true);
+    S.dialog = { mode: 'edit', kind: 'trips', id: id || null };
+    S.dialog.userIds = owners.map((option) => option.value);
+    const fields = field('edit-title', '行程名称', trip.title, { attrs: 'maxlength="100"' })
+      + field('edit-user', '归属用户', (trip.owner && trip.owner.id) || owners[0].value, { options: owners, hint: '选择其他账号即把这段行程转移给该用户。' })
+      + field('edit-destination', '目的地', trip.destination, { attrs: 'maxlength="80"' })
+      + '<div class="form-grid">' + field('edit-start', '出发日期', String(trip.startDate || today()).slice(0, 10), { type: 'date' }) + field('edit-end', '返回日期', String(trip.endDate || today()).slice(0, 10), { type: 'date' }) + '</div>'
+      + field('edit-budget', '预算（元）', trip.budget == null ? '' : trip.budget, { optional: true, type: 'number', attrs: 'min="0.01" step="0.01" inputmode="decimal"' })
+      + field('edit-note', '行程备注', trip.note, { optional: true, textarea: true, attrs: 'maxlength="2000"' });
+    showDialog((id ? '编辑行程' : '新建行程'), '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields,
+      cancelButton + '<button type="button" class="btn btn-primary" data-action="save-trip">保存</button>', id ? '可修改基础字段或转移归属' : '为指定用户创建一段新行程');
+  }
+
+  function collectTrip() {
+    const value = {
+      title: inputValue('edit-title'), userId: inputValue('edit-user'), destination: inputValue('edit-destination'),
+      startDate: inputValue('edit-start'), endDate: inputValue('edit-end'), note: inputValue('edit-note'),
+    };
+    const budget = inputValue('edit-budget');
+    value.budget = budget === '' ? null : Number(budget);
+    const errors = {};
+    if (!value.title) errors['edit-title'] = '请填写行程名称';
+    else if (value.title.length > 100) errors['edit-title'] = '行程名称不能超过 100 个字';
+    if (!value.destination) errors['edit-destination'] = '请填写目的地';
+    if (!isDate(value.startDate)) errors['edit-start'] = '请选择有效的出发日期';
+    if (!isDate(value.endDate)) errors['edit-end'] = '请选择有效的返回日期';
+    else if (isDate(value.startDate) && value.endDate < value.startDate) errors['edit-end'] = '返回日期不能早于出发日期';
+    if (!(S.dialog.userIds || []).includes(value.userId)) errors['edit-user'] = '请选择归属用户';
+    if (value.budget !== null && (!Number.isFinite(value.budget) || value.budget <= 0)) errors['edit-budget'] = '预算需为大于 0 的数字';
+    return { value, errors };
+  }
+
+  async function saveTrip() {
+    if (S.saving || !S.dialog) return;
+    const form = collectTrip();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-trip"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      if (S.dialog.id) await TW.admin.trips.update(S.dialog.id, form.value);
+      else await TW.admin.trips.create(form.value);
+      closeDialog();
+      toast('已保存');
+      await loadList();
+    } catch (e) {
+      showErrors({}, e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-trip"]');
+      if (again) { again.disabled = false; again.textContent = '保存'; }
+    }
+  }
+
+  // ---------- 目的地 ----------
+  async function findDestination(id) {
+    const data = await TW.admin.destinations.list({ page: 1, pageSize: 100 });
+    return (data.items || []).find((item) => item.id === id) || null;
+  }
+
+  async function showDestinationDetails(id) {
+    let item = null;
+    try { item = await findDestination(id); } catch (e) { item = null; }
+    if (!item) return toast('记录已不存在，请刷新列表', true);
+    S.dialog = { mode: 'details', kind: 'destinations', id };
+    const pair = (label, value) => '<li><small>' + esc(label) + '</small><span class="admin-detail-copy">' + esc(value == null || value === '' ? '未填写' : value) + '</span></li>';
+    let body = '<ul class="admin-detail-list">' + pair('目的地', item.name) + pair('所属地区', item.region)
+      + pair('介绍', item.summary) + pair('最佳季节', item.bestSeason) + pair('建议天数', (item.suggestedDays == null ? '未填写' : item.suggestedDays + ' 天'))
+      + pair('标签', (item.tags || []).join('、')) + pair('发布状态', item.published === false ? '草稿' : '已发布') + '</ul>';
+    const highlights = item.highlights || [];
+    body += '<h3 class="h3">推荐亮点</h3>' + (highlights.length ? '<ul class="admin-detail-list">' + highlights.map((h) => '<li><span>' + esc(h) + '</span></li>').join('') + '</ul>' : '<p class="small muted">尚未填写亮点。</p>');
+    const plan = item.dailyPlan || [];
+    body += '<h3 class="h3">每日安排</h3>' + (plan.length ? plan.map((day, index) => '<h4 class="admin-day-head">第 ' + (index + 1) + ' 天</h4><p class="admin-detail-copy">' + esc((day || []).join('；')) + '</p>').join('') : '<p class="small muted">尚未填写每日安排。</p>');
+    showDialog('目的地详情', body, '<button type="button" class="btn btn-quiet" data-action="close-dialog">关闭</button><button type="button" class="btn btn-primary" data-action="edit" data-kind="destinations" data-id="' + esc(id) + '">编辑目的地</button>');
+  }
+
+  async function showDestinationEditor(id) {
+    let item = {};
+    if (id) {
+      try { item = await findDestination(id); } catch (e) { item = null; }
+      if (!item) return toast('记录已不存在，请刷新列表', true);
+    }
+    S.dialog = { mode: 'edit', kind: 'destinations', id: id || null };
+    const fields = (id ? '' : '<div class="form-grid">' + field('edit-id', '目的地 id', '', { optional: true, attrs: 'maxlength="40" placeholder="例如 kyoto"', hint: '2–40 位小写字母、数字或连字符，留空由服务端生成。' }) + '</div>')
+      + '<div class="form-grid">' + field('edit-name', '目的地名称', item.name, { attrs: 'maxlength="40"' }) + field('edit-region', '所属地区', item.region, { attrs: 'maxlength="80"' }) + '</div>'
+      + field('edit-summary', '目的地介绍', item.summary, { textarea: true, attrs: 'maxlength="1000"' })
+      + '<div class="form-grid">' + field('edit-season', '最佳季节', item.bestSeason, { optional: true, attrs: 'maxlength="100"' }) + field('edit-days', '建议天数', item.suggestedDays || 3, { type: 'number', attrs: 'min="1" max="14" step="1"' }) + '</div>'
+      + field('edit-tags', '标签', (item.tags || []).join('、'), { optional: true, attrs: 'maxlength="120"', hint: '用顿号或中英文逗号分隔，最多 8 个。' })
+      + field('edit-highlights', '推荐亮点', (item.highlights || []).join('\n'), { optional: true, textarea: true, rows: 4, hint: '每行一条。' })
+      + field('edit-plan', '每日安排', (item.dailyPlan || []).map((day) => (day || []).join('；')).join('\n'), { optional: true, textarea: true, rows: 5, hint: '每行一天，同一天的活动用“；”分隔。' })
+      + check('edit-published', '发布到目的地目录', '关闭时为草稿，前台目录与生成行程不展示。', id ? item.published !== false : false);
+    showDialog((id ? '编辑目的地' : '添加目的地'), '<div id="admin-form-error" class="alert alert-bad admin-error-summary" role="alert" hidden></div>' + fields,
+      cancelButton + '<button type="button" class="btn btn-primary" data-action="save-destination">保存</button>', id ? '修改介绍、标签与发布状态' : '新建默认保存为草稿');
+  }
+
+  const splitTags = (text) => text.split(/[、,，]/).map((v) => v.trim()).filter(Boolean);
+  const lines = (text) => text.split(/\r?\n/).map((v) => v.trim()).filter(Boolean);
+
+  function collectDestination() {
+    const value = {
+      name: inputValue('edit-name'), region: inputValue('edit-region'), summary: inputValue('edit-summary'),
+      bestSeason: inputValue('edit-season'), suggestedDays: Number(inputValue('edit-days')),
+      tags: splitTags(inputValue('edit-tags')),
+      highlights: lines(inputValue('edit-highlights')),
+      dailyPlan: lines(inputValue('edit-plan')).map((day) => day.split(/[；;]/).map((v) => v.trim()).filter(Boolean)),
+      published: $('#edit-published').checked,
+    };
+    if (!S.dialog.id) {
+      const custom = inputValue('edit-id');
+      if (custom) value.id = custom;
+    }
+    const errors = {};
+    if (value.id && !/^[a-z0-9-]{2,40}$/.test(value.id)) errors['edit-id'] = '目的地 id 需为 2–40 位小写字母、数字或连字符';
+    if (!value.name) errors['edit-name'] = '请填写目的地名称';
+    else if (value.name.length > 40) errors['edit-name'] = '名称不能超过 40 个字';
+    if (!value.region) errors['edit-region'] = '请填写所属地区';
+    if (!value.summary) errors['edit-summary'] = '请填写目的地介绍';
+    if (!Number.isInteger(value.suggestedDays) || value.suggestedDays < 1 || value.suggestedDays > 14) errors['edit-days'] = '建议天数需为 1 至 14 的整数';
+    if (value.tags.length > 8) errors['edit-tags'] = '最多填写 8 个标签';
+    return { value, errors };
+  }
+
+  async function saveDestination() {
+    if (S.saving || !S.dialog) return;
+    const form = collectDestination();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-destination"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      if (S.dialog.id) await TW.admin.destinations.update(S.dialog.id, form.value);
+      else await TW.admin.destinations.create(form.value);
+      closeDialog();
+      toast(form.value.published ? '已保存并发布' : '已保存为草稿');
+      await loadList();
+    } catch (e) {
+      const fieldMap = /名称|id|标签|亮点|天数|同一天/.test(e.message || '') ? 'edit-' + (/名称/.test(e.message) ? 'name' : /id/.test(e.message) ? 'id' : /标签/.test(e.message) ? 'tags' : /亮点/.test(e.message) ? 'highlights' : /同一天|dailyPlan/.test(e.message) ? 'plan' : 'days') : null;
+      showErrors(fieldMap && $('#' + fieldMap) ? { [fieldMap]: e.message } : {}, e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-destination"]');
+      if (again) { again.disabled = false; again.textContent = '保存'; }
+    }
+  }
+
+  async function loadSettings(seq) {
+    const taken = seq || ++S.seq;
+    S.body = loadingBox('正在读取接入设置…');
+    renderMain();
+    let data;
+    try {
+      data = await TW.admin.settings.get();
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.body = e.code === 'demo_unsupported' ? demoUnsupported() : errorBox(e.message, true);
+      renderMain();
+      return;
+    }
+    if (taken !== S.seq) return;
+    S.settings = data;
+    S.loginDraft = {
+      password: data.loginMethods.password === true,
+      register: data.loginMethods.register === true,
+      huawei: data.loginMethods.huawei === true,
+    };
+    S.ssoDraft = ssoDraftFrom(data.sso || {});
+    S.ssoTest = null;
+    S.ssoError = null;
+    S.loginError = null;
+    S.body = settingsHTML();
+    renderMain();
+    readSsoAdmins();
+  }
+
+  const demoUnsupported = () => '<section class="admin-panel"><div class="admin-empty">' + ic('info')
+    + '<h3>离线演示不支持登录方式与 SSO 设置</h3><p>这些设置会直接改变谁能登录系统，演示模式只读取本地数据。请连接真实服务后在设置中修改。</p>'
+    + '<a class="btn btn-quiet" href="index.html">返回前台</a></div></section>';
+
+  function ssoDraftFrom(sso) {
+    return {
+      enabled: sso.enabled === true, providerName: sso.providerName || '', issuer: sso.issuer || '', clientId: sso.clientId || '',
+      clientSecret: '', clearSecret: false, secretSaved: sso.hasClientSecret === true,
+      scope: sso.scope || 'openid profile email', autoCreateUsers: sso.autoCreateUsers === true,
+      allowedEmailDomains: (sso.allowedEmailDomains || []).join('\n'),
+      adminSubjects: (sso.adminSubjects || []).join('\n'), adminEmails: (sso.adminEmails || []).join('\n'),
+      callbackUrl: sso.callbackUrl || '', customCallback: Boolean(sso.callbackUrl),
+    };
+  }
+
+  const blank = (v) => String(v == null ? '' : v).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+  function effectReason(key) {
+    const s = S.settings || {};
+    if (key === 'huawei' && S.loginDraft.huawei && !s.huaweiConfigured) return '服务端未配置华为凭据';
+    if (key === 'register' && S.loginDraft.register && s.authMode === 'gateway' && !(s.effectiveMethods && s.effectiveMethods.register)) return '网关模式需配置注册地址';
+    if (key === 'register' && !S.loginDraft.password) return '关闭账号密码登录后注册自动失效';
+    const on = (s.effectiveMethods || {})[key] === true;
+    return on ? '实际生效' : '当前不生效';
+  }
+
+  function settingsHTML() {
+    const s = S.settings || {};
+    const eff = s.effectiveMethods || {};
+    const ai = s.ai || {};
+    const loginRows = [
+      ['password', '账号密码登录', '关闭后只能用 SSO 登录，请先确认已有一个可用的 SSO 管理员。'],
+      ['register', '开放注册', '关闭后前台不再显示注册入口。'],
+      ['huawei', '华为账号登录', '仅鸿蒙 App 内可用，网页端不支持。'],
+    ];
+    const loginPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>登录方式</h2><span class="small muted">' + esc(s.authMode === 'gateway' ? '网关认证' : '本地认证') + '</span></header><div class="admin-panel-body">'
+      + loginRows.map(([key, label, help]) => '<div class="admin-toggle-row">'
+        + check('login-' + key, label, help, S.loginDraft[key])
+        + '<span class="badge ' + ((eff[key] === true) ? 'admin-state-ok' : 'admin-state-muted') + '">' + esc(effectReason(key)) + '</span></div>').join('')
+      + '<p class="err" id="login-method-error" role="alert"' + (S.loginError ? '' : ' hidden') + '>' + esc(S.loginError || '') + '</p>'
+      + '<div class="admin-settings-actions"><button type="button" class="btn btn-primary" data-action="save-login-methods">保存登录方式</button>'
+      + '<button type="button" class="btn btn-quiet" data-action="undo-settings">撤销修改</button></div></div></section>';
+
+    const ssoPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>SSO 提供方</h2><span class="badge ' + (s.sso && s.sso.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (s.sso && s.sso.configured ? '配置完成' : '尚未配置完成') + '</span></header><div class="admin-panel-body">'
+      + check('sso-enabled', '开启 SSO 登录', '开启后登录页会显示“使用 {提供方} 登录”按钮。', S.ssoDraft.enabled)
+      + '<div class="form-grid">' + field('sso-name', '显示名称', S.ssoDraft.providerName, { attrs: 'maxlength="40" placeholder="例如 公司统一认证"' }) + field('sso-issuer', 'Issuer', S.ssoDraft.issuer, { type: 'url', attrs: 'placeholder="https://login.example.com"' }) + '</div>'
+      + '<div class="form-grid">' + field('sso-client-id', 'Client ID', S.ssoDraft.clientId, { attrs: 'autocomplete="off"' })
+      + '<div class="field"><label for="sso-client-secret">Client Secret</label><input class="input" type="password" id="sso-client-secret" autocomplete="new-password" value="" placeholder="' + (S.ssoDraft.secretSaved ? '已保存，留空不修改' : '未设置（公共客户端可留空）') + '" aria-describedby="sso-client-secret-hint sso-client-secret-error">'
+      + '<p class="hint" id="sso-client-secret-hint">密钥只在保存时提交一次，页面与服务端响应都不会回显明文。</p><p class="err" id="sso-client-secret-error" hidden></p>'
+      + (S.ssoDraft.secretSaved ? '<label class="admin-check"><input type="checkbox" id="sso-clear-secret"' + (S.ssoDraft.clearSecret ? ' checked' : '') + '><span class="od-field"><strong>清除已保存的密钥</strong><small>切换为公共客户端或重新配置时使用。</small></span></label>' : '')
+      + '</div></div>'
+      + '<div class="form-grid">' + field('sso-scope', 'Scope', S.ssoDraft.scope, { attrs: 'placeholder="openid profile email"' }) + '</div>'
+      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '" readonly><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
+      + '<p class="hint">把这个地址填到 IdP 的回调白名单。' + (S.ssoDraft.customCallback ? '' : '默认按部署地址自动生成。') + '</p>'
+      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
+      + check('sso-auto-create', '自动创建用户', '首次 SSO 登录时自动建号（不会按邮箱关联已有本地账号）。', S.ssoDraft.autoCreateUsers)
+      + '<div class="form-grid">' + field('sso-domains', '允许的邮箱域名', S.ssoDraft.allowedEmailDomains, { optional: true, textarea: true, rows: 3, hint: '每行一条；留空表示不限制域名。' })
+      + field('sso-admin-subjects', '管理员 Subject', S.ssoDraft.adminSubjects, { optional: true, textarea: true, rows: 3, hint: '每行一条，命中即授予管理员。' }) + '</div>'
+      + field('sso-admin-emails', '管理员邮箱', S.ssoDraft.adminEmails, { optional: true, textarea: true, rows: 3, hint: '每行一条，需邮箱已验证。' })
+      + (S.ssoTest ? '<div class="alert ' + (S.ssoTest.ok ? 'alert-ok' : 'alert-bad') + '" role="status">' + ic('info') + '<span>' + (S.ssoTest.ok
+        ? '连接成功：' + esc(S.ssoTest.issuer || S.ssoDraft.issuer) + '（授权端点 ' + esc(S.ssoTest.authorizationEndpoint || '未知') + '）'
+        : '连接失败：' + esc(ssoTestError(S.ssoTest))) + '</span></div>' : '')
+      + '<p class="err" id="sso-error" role="alert"' + (S.ssoError ? '' : ' hidden') + '>' + esc(S.ssoError || '') + '</p>'
+      + '<div class="admin-settings-actions"><button type="button" class="btn btn-quiet" data-action="test-sso">测试连接</button><button type="button" class="btn btn-primary" data-action="save-sso">保存 SSO 设置</button><button type="button" class="btn btn-quiet" data-action="undo-settings">撤销修改</button></div></div></section>';
+
+    const admins = S.ssoAdmins || { loading: true };
+    const step1Done = Boolean(s.sso && s.sso.configured);
+    const step2Done = S.ssoDraft.enabled && step1Done;
+    const step3Done = admins.count > 0;
+    const step4Done = !S.loginDraft.password && !S.loginDraft.huawei;
+    const steps = [
+      ['配置并测试 SSO 提供方', step1Done],
+      ['开启 SSO 登录', step2Done],
+      ['用 SSO 登录一个管理员账号', step3Done],
+      ['关闭账号密码登录与华为登录', step4Done],
+    ];
+    const stepHint = admins.loading ? '正在检查已通过 SSO 登录的管理员…'
+      : step3Done ? '已有 ' + admins.count + ' 个未停用的 SSO 管理员。'
+        : '还没有管理员通过 SSO 登录过，关闭账号密码会被服务端拒绝。';
+    const guide = '<section class="admin-panel"><header class="admin-panel-head"><h2>只保留 SSO 登录</h2></header><div class="admin-panel-body">'
+      + '<ol class="admin-steps">' + steps.map(([text, done], i) => '<li class="' + (done ? 'is-done' : '') + '">' + ic('check') + '<span><strong>第 ' + (i + 1) + ' 步</strong>' + esc(text) + (done ? '<span class="badge admin-state-ok">已完成</span>' : '') + '</span></li>').join('') + '</ol>'
+      + '<p class="small muted">' + esc(stepHint) + '</p>'
+      + '<p class="admin-settings-note">应急恢复：启动服务时设置环境变量 <span class="mono">FORCE_PASSWORD_LOGIN=1</span>，或在服务器执行 <span class="mono">node scripts/grant-admin.js &lt;账号&gt;</span> 指定一个管理员账号。关闭账号密码前请先确认 SSO 能成功登录。</p>'
+      + '</div></section>';
+
+    const aiPanel = '<section class="admin-panel"><header class="admin-panel-head"><h2>AI 服务状态</h2><button type="button" class="link-btn" data-action="reload-settings">刷新</button></header><div class="admin-panel-body admin-status-list">'
+      + '<div class="admin-status-row"><span class="od-field"><strong>' + (ai.configured ? '服务端已配置' : '服务端未配置') + '</strong><small>' + esc(ai.model || '未选择模型') + '</small></span>'
+      + '<span class="badge ' + (ai.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (ai.configured ? '可用' : '不可用') + '</span></div>'
+      + '<div class="admin-status-row"><span class="od-field"><strong>接口主机</strong><small>' + esc(ai.baseUrlHost || '未设置') + '</small></span></div>'
+      + '</div></section>';
+
+    return '<div class="admin-settings"><div class="admin-column">' + ssoPanel + loginPanel + '</div><div class="admin-column">' + guide + aiPanel + '</div></div>';
+  }
+
+  function ssoTestError(result) {
+    if (!result) return '未知错误';
+    return result.error_description || result.errorDescription || result.error || '未知错误';
+  }
+
+  async function readSsoAdmins() {
+    let count = 0;
+    let failed = false;
+    try {
+      const data = await TW.admin.users.list({ role: 'admin', status: 'active', page: 1, pageSize: 100 });
+      count = (data.items || []).filter((user) => user.source === 'sso' && !user.disabled).length;
+    } catch (e) { failed = true; }
+    S.ssoAdmins = { loading: false, count, failed };
+    if (S.view === 'settings' && S.settings) { S.body = settingsHTML(); renderMain(); }
+  }
+
+  function collectSso() {
+    const d = S.ssoDraft;
+    d.providerName = inputValue('sso-name');
+    d.issuer = inputValue('sso-issuer');
+    d.clientId = inputValue('sso-client-id');
+    d.clientSecret = inputValue('sso-client-secret');
+    d.scope = inputValue('sso-scope');
+    d.allowedEmailDomains = inputValue('sso-domains');
+    d.adminSubjects = inputValue('sso-admin-subjects');
+    d.adminEmails = inputValue('sso-admin-emails');
+    if ($('#sso-custom-callback')) d.customCallback = $('#sso-custom-callback').checked;
+    if (d.customCallback && $('#sso-callback')) d.callbackUrl = $('#sso-callback').value.trim();
+    const errors = {};
+    if (d.enabled || d.issuer || d.clientId) {
+      if (!d.providerName) errors['sso-name'] = '请填写显示名称';
+      if (!d.issuer) errors['sso-issuer'] = '请填写 Issuer';
+      else if (!/^https?:\/\//.test(d.issuer)) errors['sso-issuer'] = 'Issuer 需为完整 URL';
+      if (!d.clientId) errors['sso-client-id'] = '请填写 Client ID';
+    }
+    if (d.customCallback && !/^https?:\/\//.test(d.callbackUrl || '')) errors['sso-callback'] = '回调地址需为完整 URL';
+    return { value: d, errors };
+  }
+
+  function ssoPayload(d) {
+    const body = {
+      enabled: d.enabled, providerName: d.providerName, issuer: d.issuer, clientId: d.clientId, scope: d.scope,
+      autoCreateUsers: d.autoCreateUsers,
+      allowedEmailDomains: blank(d.allowedEmailDomains), adminSubjects: blank(d.adminSubjects), adminEmails: blank(d.adminEmails),
+    };
+    if (d.clientSecret) body.clientSecret = d.clientSecret;
+    else if (d.clearSecret) body.clientSecret = null;
+    if (d.customCallback && d.callbackUrl) body.callbackUrl = d.callbackUrl;
+    return body;
+  }
+
+  function setSsoError(message) {
+    S.ssoError = message || null;
+    const el = $('#sso-error');
+    if (el) { el.textContent = message || ''; el.hidden = !message; }
+  }
+
+  async function testSso() {
+    const form = collectSso();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    const button = $('[data-action="test-sso"]');
+    if (button) { button.disabled = true; button.textContent = '正在测试…'; }
+    try {
+      const result = await TW.admin.settings.testSso(ssoPayload(form.value));
+      S.ssoTest = result && result.ok ? result : { ok: false, ...(result || {}) };
+    } catch (e) {
+      if (e.status === 404 || e.code === 'not_found') S.ssoError = '服务端尚未支持 SSO 设置（需要 SSO 任务合并后可用）';
+      else S.ssoTest = { ok: false, error_description: e.message };
+    } finally {
+      S.body = settingsHTML();
+      renderMain();
+    }
+  }
+
+  async function saveSso() {
+    if (S.saving) return;
+    const form = collectSso();
+    if (Object.keys(form.errors).length) return showErrors(form.errors);
+    S.saving = true;
+    const button = $('[data-action="save-sso"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      await TW.admin.settings.updateSso(ssoPayload(form.value));
+      toast('SSO 设置已保存');
+      await loadSettings();
+    } catch (e) {
+      if (e.status === 404 || e.code === 'not_found') setSsoError('服务端尚未支持 SSO 设置（需要 SSO 任务合并后可用）');
+      else if (e.code === 'lockout_risk') setSsoError(e.message);
+      else setSsoError(e.message || '保存失败，请重试');
+    } finally {
+      S.saving = false;
+      const again = $('[data-action="save-sso"]');
+      if (again) { again.disabled = false; again.textContent = '保存 SSO 设置'; }
+    }
+  }
+
+  async function saveLoginMethods() {
+    if (S.saving) return;
+    const next = { password: S.loginDraft.password, register: S.loginDraft.register, huawei: S.loginDraft.huawei };
+    const admins = S.ssoAdmins || { count: 0 };
+    S.loginError = null;
+    // 被拦下时界面必须回到服务端真实状态，不能停在“已关闭”的假象上。
+    const restore = () => {
+      const saved = S.settings && S.settings.loginMethods ? S.settings.loginMethods : {};
+      S.loginDraft = { password: saved.password === true, register: saved.register === true, huawei: saved.huawei === true };
+      S.body = settingsHTML(); renderMain();
+    };
+    if (!next.password && !(S.ssoDraft && S.ssoDraft.enabled)) {
+      S.loginError = '关闭账号密码登录前请先开启 SSO 登录，否则将无法登录。';
+      restore(); return;
+    }
+    if (!next.password && !admins.count) {
+      S.loginError = '还没有管理员通过 SSO 登录过，关闭账号密码登录会被服务端拒绝。请先用 SSO 登录一个管理员账号。';
+      restore(); return;
+    }
+    S.saving = true;
+    const button = $('[data-action="save-login-methods"]');
+    if (button) { button.disabled = true; button.textContent = '正在保存…'; }
+    try {
+      await TW.admin.settings.updateLoginMethods(next);
+      toast('登录方式已保存');
+      await loadSettings();
+    } catch (e) {
+      S.loginError = e.message || '保存失败，请重试';
+      S.body = settingsHTML();
+      renderMain();
+    } finally {
+      S.saving = false;
+    }
+  }
+
+  async function copyCallback() {
+    const value = ($('#sso-callback') || {}).value || '';
+    if (!value) return toast('还没有回调地址', true);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(value);
+      else throw new Error('clipboard');
+      toast('回调地址已复制');
+    } catch (e) {
+      const el = $('#sso-callback');
+      if (el) { el.removeAttribute('readonly'); el.select(); toast('请手动复制已选中的地址'); el.setAttribute('readonly', 'readonly'); }
+      else toast('请手动复制回地址', true);
+    }
+  }
+
+  async function loadEvents(seq) {
+    const taken = seq || ++S.seq;
+    S.events = { items: [], done: false, loading: true, error: null };
+    try {
+      const data = await TW.admin.events.list({ limit: 30 });
+      if (taken !== S.seq) return;
+      S.events = { items: data.items || [], done: (data.items || []).length < 30, loading: false, error: null };
+    } catch (e) {
+      if (taken !== S.seq) return;
+      S.events = { items: [], done: true, loading: false, error: e.code === 'demo_unsupported' ? '离线演示不记录管理操作' : (e.message || '读取失败') };
+    }
+    S.body = eventsHTML();
+    renderMain();
+  }
+
+  async function loadMoreEvents() {
+    if (S.events.loading || S.events.done) return;
+    const last = S.events.items[S.events.items.length - 1];
+    S.events.loading = true;
+    S.body = eventsHTML();
+    renderMain();
+    try {
+      const data = await TW.admin.events.list({ limit: 30, before: last && last.at });
+      const added = (data.items || []).filter((event) => !S.events.items.some((item) => item.id === event.id));
+      S.events.items = S.events.items.concat(added);
+      S.events.done = added.length < 30;
+    } catch (e) { S.events.done = true; toast(e.message || '读取失败', true); }
+    S.events.loading = false;
+    S.body = eventsHTML();
+    renderMain();
+  }
+
+  function eventsHTML() {
+    if (S.events.error) return errorBox(S.events.error, true);
+    if (!S.events.items.length) {
+      return '<section class="admin-panel"><div class="admin-empty">' + ic('history') + '<h3>还没有操作记录</h3><p>管理员修改用户、行程、目的地或登录方式后会记录在这里。</p></div></section>';
+    }
+    const rows = S.events.items.map((event) => {
+      const actor = event.actor || {};
+      const target = event.target || {};
+      return '<tr><td data-label="时间"><span class="admin-nowrap">' + esc(dt(event.at)) + '</span></td>'
+        + '<td data-label="操作者">' + esc(actor.nickname || actor.account || '未知') + '</td>'
+        + '<td data-label="动作">' + esc(actionName(event.action)) + '</td>'
+        + '<td data-label="对象">' + esc(target.label || target.id || '—') + '<span class="admin-record-sub">' + esc(target.type || '') + '</span></td>'
+        + '<td data-label="描述">' + esc(event.detail || '—') + '</td></tr>';
+    }).join('');
+    return '<section class="admin-panel"><table class="admin-table admin-table-events"><caption class="sr-only">操作记录</caption><colgroup><col style="width:18%"><col style="width:16%"><col style="width:14%"><col style="width:22%"><col style="width:30%"></colgroup>'
+      + '<thead><tr><th scope="col">时间</th><th scope="col">操作者</th><th scope="col">动作</th><th scope="col">对象</th><th scope="col">描述</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="admin-list-footer"><span>共 ' + S.events.items.length + ' 条' + (S.events.done ? '' : '，还有更早的记录') + '</span>'
+      + (S.events.done ? '' : '<button type="button" class="btn btn-ghost" data-action="more-events"' + (S.events.loading ? ' disabled' : '') + '>' + (S.events.loading ? '正在加载…' : '加载更多') + '</button>')
+      + '</div></section>';
+  }
+
+  function openDetails(kind, id) {
+    if (kind === 'users') return showUserDetails(id);
+    if (kind === 'trips') return showTripDetails(id);
+    return showDestinationDetails(id);
+  }
+
+  function openEditor(kind, id) {
+    if (kind === 'users') return showUserEditor(id);
+    if (kind === 'trips') return showTripEditor(id);
+    return showDestinationEditor(id);
+  }
+
+  function askRemove(kind, id) {
+    const known = ((S.list.data && S.list.data.items) || []).find((entry) => entry.id === id);
+    if (!known) return toast('记录已不存在，请刷新列表', true);
+    confirmRemove(kind, id, known.nickname || known.title || known.name);
+  }
+
+  // ---------- 交互 ----------
+  function loginError(message) {
+    const el = $('#admin-login-error');
+    if (!el) return toast(message, true);
+    el.textContent = message;
+    el.hidden = false;
+  }
+
+  async function submitLogin() {
+    const button = $('#admin-login-submit');
+    const account = ($('#admin-acc') || {}).value || '';
+    const password = ($('#admin-pw') || {}).value || '';
+    if (!account.trim() || !password) return loginError('请输入账号和密码');
+    if (button) { button.disabled = true; button.textContent = '正在登录…'; }
+    try {
+      await TW.login(account.trim(), password);
+      S.notice = null;
+      const me = await readMe();
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
+      await enter();
+    } catch (e) {
+      loginError(e.message || '登录失败，请重试');
+    } finally {
+      const again = $('#admin-login-submit');
+      if (again) { again.disabled = false; again.textContent = '登录'; }
+    }
+  }
+
+  async function reconnect() {
+    const base = ($('#admin-base') || {}).value || '';
+    show('boot');
+    TW.connect(base.trim() || undefined).then(() => boot()).catch(() => boot());
+  }
+
+  async function signOut() {
+    await TW.logout();
+    S.me = null;
+    S.notice = '已退出登录。';
+    // 登出后重读登录方式：期间可能在设置页开启或关闭了 SSO/华为登录（authConfig 有缓存，必须强制刷新）。
+    try { S.auth = await TW.authConfig({ force: true }); } catch (_) { /* 保留旧快照，至少不阻断登录 */ }
+    show('login');
+    renderAuth('login');
+  }
+
+  function applyTheme(value) {
+    const mode = ['light', 'dark'].includes(value) ? value : 'system';
+    if (mode === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', mode);
+    const select = $('#admin-theme');
+    if (select) select.value = mode;
+  }
+
   document.addEventListener('click', (event) => {
     const nav = event.target.closest('[data-nav]');
-    if (nav) { navigate(nav.dataset.nav); if (matchMedia('(max-width:767px)').matches) { $('#admin-sidebar').dataset.open = 'false'; $('#admin-menu-toggle').setAttribute('aria-expanded', 'false'); } return; }
-    const button = event.target.closest('[data-action]'); if (!button || button.disabled) return; event.preventDefault();
-    const { action, kind, id } = button.dataset;
-    if (action === 'new') showEditor(kind);
-    else if (action === 'details') showDetails(kind, id);
-    else if (action === 'edit') showEditor(kind, id);
-    else if (action === 'remove') confirmRemove(kind, id);
-    else if (action === 'close-dialog') closeDialog();
-    else if (action === 'save-record') saveRecord();
+    if (nav) {
+      if (S.phase !== 'ready') return;
+      navigate(nav.dataset.nav);
+      return;
+    }
+    const button = event.target.closest('[data-action]');
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    const action = button.dataset.action;
+    if (action === 'login-submit') submitLogin();
+    else if (action === 'login-sso') TW.ssoLogin('/admin');
+    else if (action === 'login-huawei') loginError('华为账号登录需要在鸿蒙 App 内拉起授权，网页版暂不支持，请使用其他登录方式。');
+    else if (action === 'reconnect') reconnect();
+    else if (action === 'use-demo') { show('boot'); TW.useDemo().then(() => boot()).catch(() => boot()); }
+    else if (action === 'sign-out') signOut();
+    else if (action === 'reload') loadView();
+    else if (action === 'new') openEditor(button.dataset.kind || S.view);
+    else if (action === 'details') openDetails(button.dataset.kind || S.view, button.dataset.id);
+    else if (action === 'edit') openEditor(button.dataset.kind || S.view, button.dataset.id);
+    else if (action === 'remove') askRemove(button.dataset.kind || S.view, button.dataset.id);
+    else if (action === 'save-user') saveUser();
+    else if (action === 'save-trip') saveTrip();
+    else if (action === 'save-destination') saveDestination();
+    else if (action === 'save-login-methods') saveLoginMethods();
+    else if (action === 'save-sso') saveSso();
+    else if (action === 'test-sso') testSso();
+    else if (action === 'copy-callback') copyCallback();
+    else if (action === 'more-events') loadMoreEvents();
+    else if (action === 'reload-settings') loadSettings();
+    else if (action === 'undo-settings') {
+      S.loginDraft = { password: S.settings.loginMethods.password === true, register: S.settings.loginMethods.register === true, huawei: S.settings.loginMethods.huawei === true };
+      S.ssoDraft = ssoDraftFrom(S.settings.sso || {});
+      S.ssoTest = null; S.ssoError = null; S.loginError = null;
+      S.body = settingsHTML(); renderMain();
+    }
     else if (action === 'confirm-remove') removeRecord();
+    else if (action === 'close-dialog') closeDialog();
     else if (action === 'focus-field') { const el = $('#' + button.dataset.target); if (el) el.focus(); }
-    else if (action === 'clear-filters') { S.query = ''; S.filter = 'all'; S.page = 1; $('#admin-search').value = ''; $('#admin-filter').value = 'all'; renderRecords(); $('#admin-search').focus(); }
-    else if (action === 'page') { S.page = Number(button.dataset.page); renderRecords(); const next = $$('#admin-records [data-action="page"]').find((el) => !el.disabled); if (next) next.focus(); }
-    else if (action === 'save-sso') saveSSO();
-    else if (action === 'undo-sso') { S.settingsDraft = null; render(); $('#sso-name').focus(); }
-    else if (action === 'refresh-ai') readAI();
-    else if (action === 'toggle-nav') { const sidebar = $('#admin-sidebar'); const open = sidebar.dataset.open !== 'true'; sidebar.dataset.open = String(open); button.setAttribute('aria-expanded', String(open)); }
+    else if (action === 'clear-filters') {
+      S.list = { q: '', filter: 'all', role: 'all', page: 1, size: S.list.size, data: null, loading: false, error: null };
+      loadList().then(() => $('#admin-search').focus());
+    }
+    else if (action === 'page') { S.list.page = Number(button.dataset.page); loadList().then(() => { const next = $$('#admin-records [data-action="page"]').find((el) => !el.disabled); if (next) next.focus(); }); }
+    else if (action === 'toggle-nav') {
+      const sidebar = $('#admin-sidebar');
+      const open = sidebar.dataset.open !== 'true';
+      sidebar.dataset.open = String(open);
+      button.setAttribute('aria-expanded', String(open));
+    }
   });
-  document.addEventListener('input', (event) => {
-    const el = event.target; if (el.id === 'admin-search') { S.query = el.value; S.page = 1; renderRecords(); }
-    if (el.id.startsWith('sso-') && $('#sso-enabled')) draftSSO();
-    if (el.id.startsWith('edit-')) el.dataset.dirty = 'true';
-  });
+
   document.addEventListener('change', (event) => {
-    const el = event.target; if (el.id === 'admin-filter') { S.filter = el.value; S.page = 1; renderRecords(); }
-    else if (el.id === 'admin-theme') { TW.store.set('tw.theme', el.value); applyTheme(el.value); }
-    else if (el.id.startsWith('sso-') && $('#sso-enabled')) draftSSO();
+    const el = event.target;
+    if (el.id === 'admin-theme') { TW.store.set('tw.theme', el.value); applyTheme(el.value); }
+    else if (el.id === 'admin-filter') { S.list.filter = el.value; S.list.page = 1; loadList(); }
+    else if (el.id === 'admin-role') { S.list.role = el.value; S.list.page = 1; loadList(); }
+    else if (/^login-(password|register|huawei)$/.test(el.id)) { S.loginDraft[el.id.replace('login-', '')] = el.checked; }
+    else if (el.id === 'sso-enabled') { S.ssoDraft.enabled = el.checked; }
+    else if (el.id === 'sso-auto-create') { S.ssoDraft.autoCreateUsers = el.checked; }
+    else if (el.id === 'sso-clear-secret') { S.ssoDraft.clearSecret = el.checked; }
+    else if (el.id === 'sso-custom-callback') {
+      S.ssoDraft.customCallback = el.checked;
+      if (!el.checked) S.ssoDraft.callbackUrl = S.settings.sso && S.settings.sso.callbackUrl || '';
+      S.body = settingsHTML(); renderMain();
+    }
   });
-  document.addEventListener('focusout', (event) => { const el = event.target; if (S.dialog && S.dialog.mode === 'edit' && el.dataset.dirty && el.id.startsWith('edit-') && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) fieldError(el.id, collect().errors[el.id]); });
-  document.addEventListener('keydown', (event) => { if (event.key !== 'Enter' || event.isComposing || !/^(INPUT|SELECT)$/.test(event.target.tagName)) return; if ($('#admin-dialog').open && S.dialog && S.dialog.mode === 'edit') { event.preventDefault(); saveRecord(); } else if (event.target.id.startsWith('sso-')) { event.preventDefault(); saveSSO(); } });
+
+  let searchTimer = null;
+  document.addEventListener('input', (event) => {
+    const el = event.target;
+    if (el.id !== 'admin-search') return;
+    S.list.q = el.value;
+    S.list.page = 1;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadList(), 260);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    if (S.phase === 'login' && (event.target.id === 'admin-acc' || event.target.id === 'admin-pw')) { event.preventDefault(); submitLogin(); return; }
+    const dialog = $('#admin-dialog');
+    if (dialog.open && S.dialog && S.dialog.mode === 'edit' && /^(INPUT|SELECT)$/.test(event.target.tagName)) {
+      const action = { users: 'save-user', trips: 'save-trip', destinations: 'save-destination' }[S.dialog.kind];
+      if (action && $('[data-action="' + action + '"]')) {
+        event.preventDefault();
+        if (action === 'save-user') saveUser();
+        else if (action === 'save-trip') saveTrip();
+        else saveDestination();
+      }
+    }
+  });
+
   $('#admin-dialog').addEventListener('click', (event) => { if (event.target === $('#admin-dialog')) closeDialog(); });
   $('#admin-dialog').addEventListener('close', () => {
-    const prior = S.returnTo; S.returnTo = null; S.dialog = null; $('#admin-dialog').innerHTML = '';
-    requestAnimationFrame(() => { if ($('#admin-dialog').open) return; let target = prior && prior.element && prior.element.isConnected ? prior.element : null; if (!target && prior && prior.id) target = $$('[data-action]').find((el) => el.dataset.action === prior.action && el.dataset.kind === prior.kind && el.dataset.id === prior.id); (target || $('#admin-main .btn-primary') || $('#admin-main')).focus({ preventScroll: true }); });
+    const prior = S.returnTo;
+    S.returnTo = null;
+    S.dialog = null;
+    $('#admin-dialog').innerHTML = '';
+    requestAnimationFrame(() => {
+      if ($('#admin-dialog').open) return;
+      let target = prior && prior.element && prior.element.isConnected ? prior.element : null;
+      if (!target && prior && prior.id) target = $$('[data-action]').find((el) => el.dataset.action === prior.action && el.dataset.kind === prior.kind && el.dataset.id === prior.id);
+      (target || $('#admin-main .btn-primary') || $('#admin-main')).focus({ preventScroll: true });
+    });
   });
-  window.addEventListener('hashchange', () => { const view = location.hash.slice(1); if (meta[view] && view !== S.view) navigate(view); });
-  window.addEventListener('storage', (event) => { if (event.key === 'tw.demo.changed' && !$('#admin-dialog').open) { refresh(); if (['users', 'trips', 'destinations'].includes(S.view)) { navigation(); renderRecords(); } else render(); } else if (event.key === 'tw.theme') applyTheme(TW.store.get('tw.theme')); });
-  refresh(); applyTheme(TW.store.get('tw.theme')); render();
-  TW.connect().then((connection) => { S.connection = connection; if (S.view === 'settings') readAI(); }).catch(() => {});
-})();
 
+  window.addEventListener('hashchange', () => {
+    const target = readHash();
+    if (!target || S.phase !== 'ready') return;
+    applyHash(target.view, target.params);
+    navigation();
+    loadView().then(() => $('#admin-main').focus({ preventScroll: true }));
+  });
+
+  TW.onAuthLost(() => {
+    if (S.phase !== 'ready') return;
+    S.notice = '登录已过期，请重新登录。';
+    S.me = null;
+    show('login');
+    renderAuth('login');
+  });
+
+  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });
+})();

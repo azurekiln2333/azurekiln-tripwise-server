@@ -31,14 +31,24 @@
 
 ## Acceptance Criteria
 
-- [ ] 保留原管理面板功能清单（父 design 末节）：指定归属新建行程、本地用户账号编辑、创建停用、备注及完整每日安排、昵称/标签搜索、目的地草稿默认与发布筛选；原详情入口、AI 刷新、清除筛选、指标跳转、主题/键盘/焦点/移动卡片均保留。
+- [x] 保留原管理面板功能清单（父 design 末节）：指定归属新建行程、本地用户账号编辑、创建停用、备注及完整每日安排、昵称/标签搜索、目的地草稿默认与发布筛选；原详情入口、AI 刷新、清除筛选、指标跳转、主题/键盘/焦点/移动卡片均保留。
+  - 证据：`research/c5-acceptance-result.json` 68/68（`research/c5-acceptance-20261204.js`）；含指定归属新建、改账号改名、创建即停用、真实每日活动与备注、标签筛选、目的地草稿→发布、AI 刷新真实请求、三态主题、Esc 焦点回归、390 窄屏卡片与菜单。
 
-- [ ] `npm test` 全绿；`node --check web/assets/admin.js web/assets/admin-api.js web/assets/api.js` 通过。
-- [ ] 未登录访问 `/admin` 显示登录卡片；普通用户登录后显示无权限状态且任何 `/api/admin/*` 都未被请求成功。
-- [ ] 管理员可完成：新增用户 → 停用 → 该用户登录 403；重置密码；删除用户；编辑并转移行程；新增草稿目的地 → 前台 `/api/destinations` 不出现 → 发布后出现。
-- [ ] 在只剩账号密码且无 SSO 管理员时关闭账号密码登录，面板显示 409 的中文说明，设置未改变。
-- [ ] C3 合并后：在设置页配置 mock/真实 IdP → 测试连接成功 → 开启 → 用 SSO 登录管理员 → 关闭账号密码与华为 → 前台和 `/admin` 登录卡片只剩“使用 {providerName} 登录”。
-- [ ] `GET /api/admin/settings` 返回的 secret 状态只体现为“已保存”，页面源码与网络响应中无明文 secret。
-- [ ] `git grep -n "TW.sso\|SSO_KEY" web/` 无结果（C4 合并后执行）。
-- [ ] 390px 与 1280px、浅色与深色下无横向滚动、无控制台错误。
-- [ ] 分支 CI success；提交规范、无署名。
+- [x] `npm test` 全绿；`node --check web/assets/admin.js web/assets/admin-api.js web/assets/api.js` 通过。
+  - 证据：合入 C3 `b124cdd` 后本地 **167/167 + smoke 120/120**，`ENOENT`/`save failed` 命中 0。完整日志 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-integration-audit-20261204/c5-merge-b124cdd-npm-test-full.log`；三文件 `node --check` 均 exit=0。
+- [x] 未登录访问 `/admin` 显示登录卡片；普通用户登录后显示无权限状态且任何 `/api/admin/*` 都未被请求成功。
+  - 证据：`[gate] 未登录显示登录卡片`、`[gate] 普通用户显示无权限且不请求管理接口 — admin 请求 0 次`。
+- [x] 管理员可完成：新增用户 → 停用 → 该用户登录 403；重置密码；删除用户；编辑并转移行程；新增草稿目的地 → 前台 `/api/destinations` 不出现 → 发布后出现。
+  - 证据：`[users] 停用账号登录返回 403`、`重置密码后旧密码失效`/`重新启用后新密码可登录`、`删除用户后管理列表不再返回该账号`、`[trips] 转移后目标用户在前台能读到该行程`（1 条）/`原拥有者读不到`（0 条）、`[destinations] 草稿不出现在前台目录`→`发布后出现在前台目录`。
+- [x] 在只剩账号密码且无 SSO 管理员时关闭账号密码登录，面板显示 409 的中文说明，设置未改变。
+  - 证据：`[settings] 无 SSO 管理员时拒绝关闭账号密码`（开关保持开启）、`服务端 409 lockout_risk 兼底`。
+- [x] C3 合并后：在设置页配置 mock/真实 IdP → 测试连接成功 → 开启 → 用 SSO 登录管理员 → 关闭账号密码与华为 → 前台和 `/admin` 登录卡片只剩“使用 {providerName} 登录”。
+  - 证据：`research/c5-sso-acceptance-result.json` 29/29（`research/c5-sso-acceptance-20261204.js`，mock-idp）；含保存/测试连接/SSO 管理员登录（`source=sso`、`role=admin`、PKCE S256+nonce+state）、三项全关持久值+effective 只剩 sso、密码登录精确 403 `login_method_disabled`、关闭 SSO 锁死精确 409 `lockout_risk`、`/admin` 与前台 `/` 均只剩 SSO。
+- [x] `GET /api/admin/settings` 返回的 secret 状态只体现为“已保存”，页面源码与网络响应中无明文 secret。
+  - 证据：`[sso] 设置响应标记已保存密钥且不回传密钥`（`hasClientSecret===true`）、`保存后密钥输入框为空且提示已保存`、`页面文本不含测试密钥`。
+- [x] `git grep -n "TW.sso\|SSO_KEY" web/` 无结果（C4 合并后执行）。
+  - 证据：实测 `TW.sso` 属性形式 exit=1、`SSO_KEY` exit=1；仅剩保留的 `TW.ssoLogin` 跳转方法（非被清理的遗留对象）。
+- [x] 390px 与 1280px、浅色与深色下无横向滚动、无控制台错误。
+  - 证据：6 项 `[layout]` 检查 + SSO `390 宽无横向滚动`（溢出 0px），`[console] 无控制台错误`；截图见 `research/c5-*.png`。
+- [x] 分支 CI success；提交规范、无署名。
+  - [x] 合入 C3 `b124cdd` 的提交 `e61cd99`：push run `47342035848` 与 pull_request run `47342046909` 均 `completed success`（已核对 `head_sha=e61cd99`）。提交规范已核：`3aba060..e61cd99` 均为 Conventional、且零署名。

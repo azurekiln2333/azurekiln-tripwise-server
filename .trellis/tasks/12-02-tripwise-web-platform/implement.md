@@ -156,3 +156,20 @@
 - [ ] C5 `cc65e1e` 已完成 API/UI 并有 97/97 + smoke120、push `47296365516` / PR `47296373642` success，但尚未包含 C3。32/32 浏览器记录未验证真实 SSO 流程，行程转移断言仅检查匿名401。已派 Pi4 合入 C3并保留 C4 CSP 解析，再补真实归属、SSO及原功能操作证据；主线合并门不变。
 - [x] GHCR 决策已答复（2026-12-04）：用户从未要求私有；该限制是规划者误写的假设，已作废。保留现有 public 镜像包与地址，不创建新私有包；PR #6 已合入且 main 发布门恢复。默认部署匿名拉取，private override 仅为自选私有镜像的可选项。
 - C2 已在 C6 发布门尚未恢复时合入；这一操作未遵守逐次主线全绿顺序。保留 `69dc169` 与 run `47307162808` 事实记录，不改写 main；后续主线合并必须等发布门通过。
+
+### 2026-12-04 13:15 UTC C3 定版与 C5 合入（来源：主 agent 复核）
+
+以下事实由主 agent 复核后提供，本 Pi 据实记录；主线合并门不变，`main` 未动。
+
+- [x] **C3 最终 `b124cdd`**（含 C2 `9c7cd92`）：C3 完整 **116/116 + smoke 120/120**；push `47337169612` / PR `47337181548` success；**PR #5 ready**。
+  - TTL 行为验证：交换码 60 秒（59999/60000 ms）、授权事务 10 分钟（599999/600000 ms）边界 —— 对应 `test/oidc-ttl.test.js`。
+  - `2897184` 修复 gateway 测试夹具清理（先停服务再回收临时目录）。
+  - `9996854` 修复 SSO 配置夹具延迟写盘（`test/sso-config.test.js` 的 saveNow → 回收顺序）。
+- [x] **C4 `f7cdbfc`** push/PR 双绿（同前记录，未变）。
+- [x] **C5 已合入 C3 `b124cdd`**（`git merge --no-ff`，零冲突；`src/config.js` 同时保留 C4 `parseWebApiOrigins`/`webApiOrigins` 与 C3 `splitList`）。本地 **167/167 + smoke 120/120**，`ENOENT`/`save failed` 命中 0（修复已验证）。
+- C5 浏览器验收保持已通过的 **68/68 + 29/29**（`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json`），未重跑、未扩大范围。
+- 早期一次 `npm test` 出现 `fail 1`（167/166），当时未保存完整 stdout/stderr，**失败用例与原因均未确定**；后续完整日志运行均为 167/167。不以重跑成功代替对那次失败的说明。
+- 已归档备份 tag `archive/backup/pre-merge-msg-rewrite`。
+- `main` `6b9b1e4`：run `47310166407` 的 test 与 docker-smoke 成功；image 包已 public，故预期 private 的断言失败（已知，等 GHCR 决策）。
+- 合并状态：C1/C6/C2 已合入 `main`；**C3/C4/C5 尚未合入**；C7 未启动。
+- 发布流程备注：当前流程先 push image 再验可见性，因此在等待 GHCR 明示选择期间，主 agent 把进度随本 C5 记录提交推 feature 分支，避免文档单独推 `main` 触发另一次公开镜像发布。后续上传走已有授权的 feature 分支，不新开分支。

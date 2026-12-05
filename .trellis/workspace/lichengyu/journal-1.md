@@ -88,27 +88,6 @@ Private repository main established; PR 1 merged; 9 integration tests and 120 sm
 
 ## 2026-12-04 — C4 接续（tw-pi-3，deepseek-v4.1-flash / max）
 
-- 上一会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换；核实模型 
-ewapi/deepseek-v4.1-flash、thinking max，cwd 为本 worktree、分支 eat/tw-web-frontend，不切回 sol。
-- 接续核对：本地 HEAD 已到 af4249，远端分支仍停在旧头 5732650（未推）；main..HEAD DAG 正确，未做任何历史改写、未 rebase。
-- **发现主 agent 复核时未落盘的缺陷**：af4249 已给 efreshing entry 写入 uthGeneration 字段，但复用比较只比了 session/connection 代数与 sameIdentity，漏比 efreshing.authGeneration === expectedAuthGeneration。后果：旧 refresh 在飞时同账号重登，重登后的 401 仍会复用挂起 entry，	est/web-api.test.js 新增用例  refresh started before a re-login is not shared with the new session 直接挂死（此前 
-pm test 卡住即此因）。
-- 修复只补一行比较；
-ode --check 通过，
-pm test 44/44 + smoke 120/120 全绿；反向验证：临时移除该比较项时用例挂起（回归确实守住）。
-- 保留的 5 项在制文档/验收脚本更新：implement.md 勾选（44/44、baf4249 三次回归修复、清理、merge 标题修正、docs 轮换说明）、docs/web.md 重登不复用旧 refresh、c4-token-rotation-browser.js 改用 TW.session() 并新增 relogin 用例、两份 c4-*-result.json 证据刷新。
-- 收尾会话（接续 UND_ERR_SOCKET 后第 N 次轮换）：复核发现 af4249 只写了 uthGeneration 字段未比较，导致 relogin 回归挂起；补比较（ aad42c），并整合 5 项在制文档/验收（885595c）。
-pm test 44/44 + smoke 120/120、
-ode --check 通过。
-- 推送受阻：远端 PR #3 分支停在重写前旧链 5732650，本地为合法重写链（merge 标题修正）。只读核对：旧头与本地 HEAD 相较仅 8 个文件差异、无远端独有文件与内容（新增均为本轮修复/证据），合并会把 30 个旧提交重复引入，故不走 merge。
-- 收尾复验（HEAD 9f0a49）：
-ode --check 三个脚本均通过；
-pm test 44/44 + smoke 120/120，此前挂起问题已随  aad42c 消失。
-- git push origin feat/tw-web-frontend 再次失败：
-on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属分支分叉而非连接中断，故不触发重试轮换；未 force-push、未 merge、未合 main。等主 agent 决定以 force-with-lease 或 merge 方式对齐远端 PR #3。
-- 用户授权后执行 git push --force-with-lease（显式 lease 锁定旧头 5732650）：5732650...e0a406b (forced update) 成功，仅在 eat/tw-web-frontend，origin/main 仍  233bab 未动。
-- 推送前遇一次 schannel SSL 握手失败，等 20s 后 ls-remote 恢复即继续，未无限重试。
-- PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/elease skipped（符合 PR 触发预期）。
 ## 2026-12-04 — 可见性来源更正与 GHCR 决策已答复
 
 - 用户明确更正：仓库和 GHCR 私有并非用户要求，而是 Claude 规划时加入并误作用户要求的保守假设，现已作废。GitHub 仓库与现有 GHCR 镜像包均保持 public，不创建新私有包；默认部署匿名拉取，免 `docker login`，私有 override 仅可选。改变可见性、新增协作者或 Deploy Key 前须先征得用户同意。
@@ -246,6 +225,27 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 推送遇 schannel TLS 握手失败，只读 ls-remote 确认远端仍 3f6e317 后单次重试成功 3f6e317..2276a65。
 - CI（同 HEAD 2276a65）：PR #2 run 47245477742 completed success（test 21s、docker-smoke 18s，image/release 按设计仅 main）；push run 47245471693 长时间 queued，平台排队非代码问题，未循环轮询。
 - 余项（范围外，报主 agent）：test/auth-platform.test.js 用 users[0] 断言 lastLoginAt，首次失败即此例 flaky，未改。
+- 上一会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换；核实模型 
+ewapi/deepseek-v4.1-flash、thinking max，cwd 为本 worktree、分支 eat/tw-web-frontend，不切回 sol。
+- 接续核对：本地 HEAD 已到 af4249，远端分支仍停在旧头 5732650（未推）；main..HEAD DAG 正确，未做任何历史改写、未 rebase。
+- **发现主 agent 复核时未落盘的缺陷**：af4249 已给 efreshing entry 写入 uthGeneration 字段，但复用比较只比了 session/connection 代数与 sameIdentity，漏比 efreshing.authGeneration === expectedAuthGeneration。后果：旧 refresh 在飞时同账号重登，重登后的 401 仍会复用挂起 entry，	est/web-api.test.js 新增用例  refresh started before a re-login is not shared with the new session 直接挂死（此前 
+pm test 卡住即此因）。
+- 修复只补一行比较；
+ode --check 通过，
+pm test 44/44 + smoke 120/120 全绿；反向验证：临时移除该比较项时用例挂起（回归确实守住）。
+- 保留的 5 项在制文档/验收脚本更新：implement.md 勾选（44/44、baf4249 三次回归修复、清理、merge 标题修正、docs 轮换说明）、docs/web.md 重登不复用旧 refresh、c4-token-rotation-browser.js 改用 TW.session() 并新增 relogin 用例、两份 c4-*-result.json 证据刷新。
+- 收尾会话（接续 UND_ERR_SOCKET 后第 N 次轮换）：复核发现 af4249 只写了 uthGeneration 字段未比较，导致 relogin 回归挂起；补比较（ aad42c），并整合 5 项在制文档/验收（885595c）。
+pm test 44/44 + smoke 120/120、
+ode --check 通过。
+- 推送受阻：远端 PR #3 分支停在重写前旧链 5732650，本地为合法重写链（merge 标题修正）。只读核对：旧头与本地 HEAD 相较仅 8 个文件差异、无远端独有文件与内容（新增均为本轮修复/证据），合并会把 30 个旧提交重复引入，故不走 merge。
+- 收尾复验（HEAD 9f0a49）：
+ode --check 三个脚本均通过；
+pm test 44/44 + smoke 120/120，此前挂起问题已随  aad42c 消失。
+- git push origin feat/tw-web-frontend 再次失败：
+on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属分支分叉而非连接中断，故不触发重试轮换；未 force-push、未 merge、未合 main。等主 agent 决定以 force-with-lease 或 merge 方式对齐远端 PR #3。
+- 用户授权后执行 git push --force-with-lease（显式 lease 锁定旧头 5732650）：5732650...e0a406b (forced update) 成功，仅在 eat/tw-web-frontend，origin/main 仍  233bab 未动。
+- 推送前遇一次 schannel SSL 握手失败，等 20s 后 ls-remote 恢复即继续，未无限重试。
+- PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/elease skipped（符合 PR 触发预期）。
 
 ## 2026-12-04 — C3 OIDC 轮换接续（tw-pi-2，newapi/deepseek-v4.1-flash / max）
 
@@ -320,6 +320,30 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 推送与 CI：TLS 间歇故障，重试后 git push 成功 94379d1..4dccae9；PR #5 headRefOid=4dccae9，OPEN、draft=true、MERGEABLE。
 - 读 CI 时 GitHub API 连续 EOF（gh auth status 也 X Failed to log in，属本机到 api.github.com 的网络故障，非 token 失效）。未提前宣布 C3 完成；待 API 恢复后需复核 4dccae9 的 push/pull_request 两个 run。
 - 本地最终确认：HEAD=4dccae9，工作树干净，main..HEAD 无任何署名尾部，npm test 114/114 + smoke 120/120。
+
+## 2026-12-04 — C5 合入 C3 并补真实 SSO/归属验收证据（tw-pi-4）
+
+- 合并：`git merge --no-commit --no-ff origin/feat/tw-sso-oidc`（0a28fbb）→ `327852e`。唯一冲突 `src/config.js` 两侧都保留：C3 的 `splitList` 与 C4 的 `parseWebApiOrigins`/`webApiOrigins`，无偏选。合并后 npm test 165/165 + smoke 120/120。
+- 修复 `29472f1` fix(admin-web): refresh login methods after sign out：`TW.authConfig()` 有缓存，登出后登录卡片沿用页面加载时的配置，设置页刚开启的 SSO 登录按钮不出现；登出改为 `authConfig({ force: true })`。
+- 真实 SSO 验收（新增 `research/c5-sso-acceptance-20261204.js`，mock-idp + 真实服务 + Edge headless）：21/21 通过。关键断言：保存后 `configured=true` 且密钥不回显；测试连接命中发现文档；复制按钮写入剪贴板的地址与实际传给 IdP 的 `redirect_uri` 一致；SSO 管理员登录后会话 `source=sso`/`role=admin` 且授权请求含 S256+nonce+state；关闭账号密码后 `/api/auth/config` 为 `password:false, sso:true`，密码登录 403，登录页隐藏密码表单（390 宽溢出 0px）。
+- 归属转移改为真实数据断言：转移后分别用目标用户与原拥有者令牌读 `/api/trips`（响应字段是 `trips` 非 `items`），目标用户命中该行程 1 条、原拥有者 0 条且列表 200。此前脚本只断言匿名 401，不能证明转移。
+- 主验收扩充到 56/56：密码重置后旧密码 401/新密码 200 且 `disabled=false`、删除用户后列表命中 0、弹窗焦点 `edit-nickname` 与 Esc 关闭、行程详情显示归属/备注/每日安排/`¥1,200`、目的地详情亮点与 `。、,，` 标签拆分、清除筛选、AI 刷新、三态主题、hash 直达 `aria-current=page`、窄屏菜单展开。
+- 证据：`research/c5-acceptance-result.json`、`research/c5-sso-acceptance-result.json` 与截图；逐项操作/断言/截图列在任务 `implement.md`。
+- 推送与 CI：`327852e`→`7ef6382`；run 47307989127（merge）、47312811162（test）、47313584562（docs）均 completed success。PR #7 保持 OPEN 未合并（mergeable=CONFLICTING，因未纳入 C3 主集成）。
+- 未勾选：`implement.md` 第 13 项（主线合并门）保留 `[ ]`，等主线发布门变绿。
+
+## 2026-12-04 — C5 审查阻塞复验补齐（tw-pi-4）
+
+- 基线同步：PR #7 的 base 仍是 `31ca6f4`，实际 `origin/main` 已到 `6b9b1e4`（含 C2 合并 `69dc169`）。`git merge --no-commit --no-ff origin/main` 零冲突 → `b108fe0`，合并后 npm test 165/165 + smoke 120/120。
+- 退出码：两个浏览器验收脚本此前只写 JSON 看总计；现在任一用例失败都会设置 `process.exitCode = 1` 并打印失败清单。实测失败场景退出码 1、全通过退出码 0。
+- 用户相关断言改为真实数据：改名改账号走编辑路径（新建时账号前端/后端都必填，原先“留空新建”的设计不成立），并证明新账号可登录、旧账号 401；新增“创建即停用”用例（落库 `disabled=true` 且登录 403）；Esc 关闭弹窗后断言焦点回到触发按钮。
+- 行程/关联行程改为真实内容：用原拥有者令牌写入两条每日活动（`清水寺参拜` 09:30 带备注、`岚山竹林小火车` 14:00），详情断言标题+时间+按天分组+活动备注；用户详情在归属转移后用持有者查，断言真实标题/京都/起止日期，原拥有者显示空占位。此前只查“关联行程”“每日安排”标题，无法证明能力存在。
+- AI 刷新改为断言真实网络请求：监听 `/api/admin/settings` 响应，要求至少 1 次 200，并比页面状态与 `ai.configured`。
+- SSO 关键纠正：关闭账号密码必须精确 403 `login_method_disabled`（原先接受 400）；关闭 SSO 造成锁死必须精确 409 `lockout_risk`（原先根本没测这条，且顺序颠倒导致拿不到 409）。三项全关后 persistent/effective/`/api/auth/config` 都只剩 sso，四步清单 4/4；再测锁死 409 并确认 SSO 仍可用。前台 `/` 与 `/admin` 登录页都验证只剩 SSO。
+- 密钥断言改为三项：保存后 `#sso-client-secret` 的 `value` 为空且 placeholder 提示“已保存”；`GET /api/admin/settings` 返回 `sso.hasClientSecret === true`；该响应与页面文本都不含测试密钥明文。
+- 复验结果：主脚本 68/68、SSO 脚本 29/29，退出码均为 0，控制台零错误。
+- 未扩大验收范围；PR #7 保持 OPEN，未动 main / GHCR / 仓库设置。
+## 2026-12-04 — GHCR 可见性后续分支 fix/tw-ghcr-visibility（tw-pi-4，deepseek-v4.1-flash / max）
 
 ## 2026-12-04 — C4 分支同步已验收依赖（tw-pi-3）
 
