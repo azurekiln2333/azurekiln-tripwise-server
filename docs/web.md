@@ -57,7 +57,7 @@
 ## 管理后台
 
 `/admin` 是独立页面，使用自己的客户端 `web/assets/admin-api.js`（`window.TW.admin`）访问 `/api/admin/*`；
-页面功能、只保留 SSO 的操作顺序与应急恢复见 `docs/admin-panel.md`。
+页面功能、只保留 SSO 的操作顺序与应急恢复见[管理后台说明](admin-panel.md)。
 
 浏览器端不再保存 SSO 入口配置（已删除旧的 `TW.sso` 与 `tw.sso.entry.v1` 存储）：登录按钮完全由
 `GET /api/auth/config` 的 `methods` 决定，SSO 提供方配置只保存在服务端并可在管理后台修改。
@@ -65,3 +65,5 @@
 ## 行程分享
 
 分享链接默认以当前网站 origin 为基址，指向同源 `/share.html`，因此部署后的分享页与 API 使用同一个站点。使用本地文件或本机服务测试时，页面会提示该地址通常无法被其他人访问；本机测试可在分享对话框填写已部署的网站首页地址。分享 URL 仅携带用户明确选择的行程快照，不包含预订确认号、费用明细、日记、同行人或账号会话。
+
+相关文档：[项目入口](../README.md) · [SSO 配置](sso.md) · [管理员与恢复](admin.md) · [部署](deploy.md)。
