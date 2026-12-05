@@ -73,7 +73,12 @@ test('admin users CRUD enforces permissions, safe shapes, session resets and cas
 
 test('sso-only mode keeps one enabled sso administrator against a stale local session', async (t) => {
   const directory = makeTempDir('admin-sso-only-');
-  t.after(() => recycleTempDir(directory));
+  let server;
+  t.after(async () => {
+    // 先停写入进程，再回收外部数据目录，避免 Windows 文件锁及退出时重新落盘。
+    if (server) await server.stop();
+    recycleTempDir(directory);
+  });
   const seed = spawnSync(process.execPath, ['-e', `
     const db = require('./src/db');
     const passwords = require('./src/passwords');
@@ -90,8 +95,7 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
   `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory, ADMIN_ACCOUNTS: '', OAUTH2_TOKEN_URL: '' }, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   assert.equal(seed.stdout.trim().split('\n').pop(), '{"password":false,"register":true,"huawei":true}', seed.stdout);
-  const server = await startServer({ DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' });
-  t.after(() => server.stop());
+  server = await startServer({ DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' });
   async function call(method, url, body, token) {
     const response = await fetch(server.base + url, {
       method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -305,15 +309,18 @@ test('admin renames a local account keeping id and data while gateway sources st
 
   // 非本地来源（网关/华为/SSO）的账号由外部身份提供方确定，管理端不允许改写。
   const directory = makeTempDir('admin-rename-gateway-');
-  t.after(() => recycleTempDir(directory));
+  let gatewayServer;
+  t.after(async () => {
+    if (gatewayServer) await gatewayServer.stop();
+    recycleTempDir(directory);
+  });
   const fs = require('node:fs');
   fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
     users: [
       { id: 'user-gateway', account: 'gw@example.com', nickname: '网关用户', role: 'user', disabled: false, source: 'gateway' },
     ],
   }));
-  const gatewayServer = await startServer({ DATA_DIR: directory, ADMIN_ACCOUNTS: 'root@example.com' });
-  t.after(() => gatewayServer.stop());
+  gatewayServer = await startServer({ DATA_DIR: directory, ADMIN_ACCOUNTS: 'root@example.com' });
   const call = async (method, url, body, token) => {
     const res = await fetch(gatewayServer.base + url, {
       method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
