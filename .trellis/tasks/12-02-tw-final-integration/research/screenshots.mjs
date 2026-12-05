@@ -92,6 +92,7 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to/.test(message.text())) errors.push(message.text()); });
     await page.goto(server.base + '/');
     await page.waitForSelector('#login:not([hidden]) [data-act="sso-login"]');
     assert.equal(await page.locator('#login input[type="password"]').count(), 0);
@@ -109,7 +110,8 @@ try {
     await context.close();
   }
   assert.equal(login.user.role, 'admin');
-  fs.writeFileSync(path.join(out, 'visual.md'), '# C7 浏览器回归\n\n命令：`node .trellis/tasks/12-02-tw-final-integration/research/screenshots.mjs`。无头 Edge + 仓库外 Playwright；真实后端与本地 mock IdP。\n\n' + passed.map(label => '- PASS ' + label).join('\n') + '\n\n24 张截图；每页断言无横向溢出，检查 JS/CSP 错误；实际浏览器走通 SSO 登录、fragment 清除和 SSO-only 管理员登录，设置页不回显密钥。\n');
+  const command = `node ${path.relative(repo, fileURLToPath(import.meta.url)).split(path.sep).join('/')}`;
+  fs.writeFileSync(path.join(out, 'visual.md'), '# C7 浏览器回归\n\n命令：`' + command + '`。无头 Edge + 仓库外 Playwright；真实后端与本地 mock IdP。\n\n' + passed.map(label => '- PASS ' + label).join('\n') + '\n\n24 张截图；每页断言无横向溢出，检查 JS/CSP 错误；实际浏览器走通 SSO 登录、fragment 清除和 SSO-only 管理员登录，设置页不回显密钥。\n');
 } finally {
   if (browser) await browser.close();
   if (server) await server.stop();

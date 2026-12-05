@@ -172,7 +172,8 @@ try {
   assert.equal(recovery.status, 200); assert.equal(recovery.data.user.role, 'admin');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'db.json'), 'utf8')).settings.loginMethods.password, false);
   pass('same persisted database: emergency password login works without changing stored switch');
-  fs.writeFileSync(path.join(out, 'regression.md'), '# C7 总集成 API 回归\n\n基线：`a05d444`（C1–C6 全部合入）。命令：`node .trellis/tasks/12-02-tw-final-integration/research/regression.mjs`。\n\n' + checks.map(label => '- PASS ' + label).join('\n') + `\n\n合计 ${checks.length} 组通过；临时服务、IdP 与数据目录均关闭/回收，不调用真实 IdP。\n`);
+  const command = `node ${path.relative(repo, fileURLToPath(import.meta.url)).split(path.sep).join('/')}`;
+  fs.writeFileSync(path.join(out, 'regression.md'), '# C7 总集成 API 回归\n\n基线：`a05d444`（C1–C6 全部合入）。命令：`' + command + '`。\n\n' + checks.map(label => '- PASS ' + label).join('\n') + `\n\n合计 ${checks.length} 组通过；临时服务、IdP 与数据目录均关闭/回收，不调用真实 IdP。\n`);
 } finally {
   if (restarted) await restarted.stop();
   if (server) await server.stop();
