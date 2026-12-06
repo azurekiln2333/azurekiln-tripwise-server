@@ -354,6 +354,222 @@ test('demo trip writes keep notes, days and ownership on partial updates', async
   assert.ok(owned.items.some((item) => item.id === created.trip.id), '新归属用户能查到该行程');
 });
 
+/** 仅在 vm 中暴露视图；最小 DOM 记录局部替换，避免把测试入口发布到页面。 */
+function adminViews() {
+  const api = loadApi({ href: 'https://trip.example.com/admin' });
+  const elements = new Map();
+  const listeners = new Map();
+  const element = (id, value = '') => {
+    if (elements.has(id)) return elements.get(id);
+    const node = { id, value, checked: false, hidden: false, disabled: false, textContent: '', innerHTML: '', outerHTML: '',
+      attrs: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute(name, val) { this.attrs[name] = val; }, removeAttribute(name) { delete this.attrs[name]; },
+      focus() { this.focused = true; }, closest() { return null; }, addEventListener() {} };
+    elements.set(id, node);
+    return node;
+  };
+  for (const id of ['admin-dialog', 'admin-auth', 'admin-boot', 'admin-shell', 'admin-me', 'admin-toast']) element(id);
+  api.context.document = {
+    querySelector(selector) { return selector.startsWith('#') ? elements.get(selector.slice(1)) || null : null; },
+    querySelectorAll() { return []; },
+    addEventListener(name, handler) { listeners.set(name, handler); },
+  };
+  api.context.addEventListener = () => {};
+  // 不等待 toast 动画，测试仍检查其文本。
+  api.context.setTimeout = () => 0;
+  api.context.clearTimeout = () => {};
+  const source = fs.readFileSync(path.resolve(__dirname, '../web/assets/admin.js'), 'utf8').replace(/\r\n/g, '\n');
+  const marker = "  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });";
+  assert.equal(source.split(marker).length, 2, 'admin startup marker stays unique');
+  vm.runInContext(source.replace(marker,
+    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, submitBootstrap };'), api.context);
+  const v = api.context.adminViews;
+  v.S.phase = 'ready'; v.S.view = 'settings'; v.S.seq = 1;
+  v.S.settings = {
+    loginMethods: { password: true, register: true, huawei: false },
+    effectiveMethods: { password: true, register: true, huawei: false, sso: false },
+    sso: { configured: false }, ai: { configured: true, hasApiKey: true }, huawei: { configured: true, hasClientSecret: true }, access: {}, sessions: {},
+  };
+  v.S.loginDraft = { ...v.S.settings.loginMethods };
+  v.S.ssoDraft = { providerName: '', issuer: '', clientId: '', clientSecret: '', scope: 'openid profile email' };
+  v.S.aiDraft = v.aiDraftFrom(v.S.settings.ai);
+  v.S.huaweiDraft = v.huaweiDraftFrom(v.S.settings.huawei);
+  v.S.accessDraft = v.accessDraftFrom({});
+  v.S.sessionsDraft = v.sessionsDraftFrom({});
+  for (const [id, value] of Object.entries({ 'ai-base-url': 'https://llm.example.test/v1', 'ai-model': 'test-model', 'ai-timeout': '60000',
+    'ai-api-key': '', 'huawei-client-id': 'test-client', 'huawei-client-secret': '',
+    'huawei-token-url': 'https://huawei.example.test/token', 'huawei-userinfo-url': 'https://huawei.example.test/userinfo',
+    'access-cors-origins': '', 'access-web-api-origins': '', 'sessions-access-ttl': '7200', 'sessions-refresh-ttl': '2592000' })) {
+    element(id, value); element(id + '-error');
+  }
+  for (const group of ['ai', 'huawei', 'access', 'sessions']) { element(group + '-error'); element('settings-' + group); }
+  return { ...v, api, element, listeners };
+}
+
+test('admin settings render the specified panel order and never refill secret inputs', () => {
+  const { S, settingsHTML } = adminViews();
+  S.aiDraft.apiKey = 'dummy-must-not-render';
+  S.huaweiDraft.clientSecret = 'dummy-secret-must-not-render';
+  S.aiDraft.model = '<img src=x>';
+  const html = settingsHTML();
+  const titles = ['SSO 提供方', '登录方式', '只保留 SSO 登录', 'AI 行程助手', '华为账号', '跨域与连接', '登录会话'];
+  const positions = titles.map((title) => html.indexOf('<h2>' + title + '</h2>'));
+  assert.ok(positions.every((position, index) => position >= 0 && (!index || position > positions[index - 1])));
+  for (const id of ['ai-api-key', 'huawei-client-secret']) {
+    assert.match(html, new RegExp('type="password" value="" id="' + id + '"'));
+  }
+  assert.match(html, /已保存，留空不修改/);
+  assert.match(html, /<details class="admin-details"><summary>高级地址/);
+  assert.match(html, /当前约 2 小时/);
+  assert.match(html, /当前约 30 天/);
+  assert.match(html, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(html, /dummy-must-not-render|dummy-secret-must-not-render|网关认证|本地认证|ADMIN_ACCOUNTS/);
+});
+
+test('settings forms keep, replace and explicitly clear secrets without storing their text in drafts', () => {
+  const { S, collectAppSettings, element } = adminViews();
+  for (const [group, key, id] of [['ai', 'apiKey', 'ai-api-key'], ['huawei', 'clientSecret', 'huawei-client-secret']]) {
+    assert.equal(key in collectAppSettings(group).body, false);
+    element(group + '-clear-secret').checked = true;
+    assert.equal(collectAppSettings(group).body[key], null);
+    element(id).value = 'dummy-replacement';
+    const form = collectAppSettings(group);
+    assert.equal(form.body[key], 'dummy-replacement');
+    assert.deepEqual(Object.keys(form.errors), []);
+    assert.equal(key in S[group + 'Draft'], false);
+  }
+});
+
+test('origin and session forms normalize valid values and reject field-level invalid input', () => {
+  const { collectAppSettings, element } = adminViews();
+  element('access-cors-origins').value = 'https://front.example.test/\n https://front.example.test\nhttp://localhost:17652';
+  const access = collectAppSettings('access');
+  assert.deepEqual(JSON.parse(JSON.stringify(access.body)), { corsOrigins: ['https://front.example.test', 'http://localhost:17652'], webApiOrigins: [] });
+  assert.deepEqual(Object.keys(access.errors), []);
+  for (const invalid of ['https://front.example.test/path', 'https://user:dummy@example.test', 'https://*.example.test', 'https://api.example.test?x=1', 'ftp://api.example.test']) {
+    element('access-web-api-origins').value = invalid;
+    assert.match(collectAppSettings('access').errors.webApiOrigins, /第 1 行/);
+  }
+  element('access-cors-origins').value = Array.from({ length: 51 }, (_, n) => 'https://host' + n + '.example.test').join('\n');
+  assert.match(collectAppSettings('access').errors.corsOrigins, /50/);
+  assert.deepEqual(JSON.parse(JSON.stringify(collectAppSettings('sessions').body)), { accessTokenTtl: 7200, refreshTokenTtl: 2592000 });
+  element('sessions-access-ttl').value = '299';
+  assert.ok(collectAppSettings('sessions').errors.accessTokenTtl);
+  element('sessions-access-ttl').value = '86400';
+  element('sessions-refresh-ttl').value = '3600';
+  assert.match(collectAppSettings('sessions').errors.refreshTokenTtl, /不得短于/);
+  element('ai-timeout').value = '120001';
+  assert.ok(collectAppSettings('ai').errors.timeoutMs);
+  element('huawei-token-url').value = 'http://huawei.example.test/token';
+  assert.ok(collectAppSettings('huawei').errors.tokenUrl);
+});
+
+test('saving one settings panel preserves other inputs and server field errors target their controls', async () => {
+  const { S, api, element, saveAppSettings, settingsError } = adminViews();
+  element('huawei-client-secret').value = 'dummy-unsaved-huawei';
+  element('admin-main', '');
+  element('admin-main').innerHTML = 'untouched main';
+  api.TW.admin = { settings: { updateAi: async (body) => ({ ai: { ...body, hasApiKey: true, configured: true } }) } };
+  await saveAppSettings('ai');
+  assert.equal(element('huawei-client-secret').value, 'dummy-unsaved-huawei');
+  assert.equal(element('admin-main').innerHTML, 'untouched main');
+  assert.match(element('settings-ai').outerHTML, /AI 行程助手/);
+  assert.equal(S.aiDraft.secretSaved, true);
+  settingsError('access', { 'access.corsOrigins': '来源无效' }, '请修正来源');
+  assert.equal(element('access-cors-origins').attrs['aria-invalid'], 'true');
+  assert.equal(element('access-cors-origins-error').textContent, '来源无效');
+  assert.equal(element('access-cors-origins').focused, true);
+  assert.equal(element('access-error').textContent, '请修正来源');
+  settingsError('access', {});
+  assert.equal(element('access-cors-origins').attrs['aria-invalid'], undefined);
+  assert.equal(element('access-error').hidden, true);
+});
+
+test('AI test checks the ok flag, escapes result text and does not replace inputs', async () => {
+  const { api, element, testAi } = adminViews();
+  const result = element('ai-test-result');
+  element('ai-api-key').value = 'dummy-draft-key';
+  let draft;
+  api.TW.admin = { settings: { testAi: async (body) => { draft = body; return { ok: false, error_description: '<bad-provider>' }; } } };
+  await testAi();
+  assert.equal(draft.apiKey, 'dummy-draft-key');
+  assert.match(result.innerHTML, /连接失败：&lt;bad-provider&gt;/);
+  assert.equal(element('ai-api-key').value, 'dummy-draft-key');
+  api.TW.admin.settings.testAi = async () => ({ ok: true, model: 'test-model' });
+  await testAi();
+  assert.match(result.innerHTML, /连接成功：test-model/);
+});
+
+test('signed-in non-admin gets bootstrap only when open and success returns to login', async () => {
+  const { S, api, element, boot, submitBootstrap } = adminViews();
+  const user = { id: 'u-first', nickname: '<first-user>', role: 'user' };
+  api.TW.connect = async () => ({ mode: 'remote' });
+  api.TW.finishSsoReturn = async () => null;
+  api.TW.authConfig = async () => ({ methods: { password: true }, bootstrapOpen: true });
+  api.TW.session = () => ({ user });
+  api.TW.me = async () => user;
+  await boot();
+  assert.equal(S.phase, 'bootstrap');
+  assert.match(element('admin-auth').innerHTML, /输入初始化码/);
+  assert.match(element('admin-auth').innerHTML, /初始化码在服务启动日志里/);
+  assert.match(element('admin-auth').innerHTML, /&lt;first-user&gt;/);
+  element('admin-bootstrap-code', 'dummy-bootstrap-code');
+  element('admin-bootstrap-submit');
+  element('admin-bootstrap-error');
+  let submitted;
+  let loggedOut = 0;
+  api.TW.admin = { bootstrap: async (body) => { submitted = body; return { user: { ...user, role: 'admin' } }; } };
+  api.TW.logout = async () => { loggedOut += 1; };
+  api.TW.authConfig = async () => ({ methods: { password: true }, bootstrapOpen: false });
+  await submitBootstrap();
+  assert.equal(submitted.code, 'dummy-bootstrap-code');
+  assert.equal(loggedOut, 1);
+  assert.equal(S.me, null);
+  assert.equal(S.phase, 'login');
+  assert.match(element('admin-auth').innerHTML, /初始化成功，请重新登录/);
+  assert.doesNotMatch(element('admin-auth').innerHTML, /dummy-bootstrap-code/);
+  await boot();
+  assert.equal(S.phase, 'forbidden');
+  assert.doesNotMatch(element('admin-auth').innerHTML, /admin-bootstrap-code/);
+});
+
+test('password login refreshes bootstrap status and rejected codes keep the form available', async () => {
+  const { S, api, element, submitLogin, submitBootstrap } = adminViews();
+  S.phase = 'login';
+  S.auth = { methods: { password: true }, bootstrapOpen: false };
+  element('admin-acc', 'first@example.test');
+  element('admin-pw', 'dummy-password');
+  api.TW.login = async () => ({});
+  api.TW.me = async () => ({ id: 'first-user', role: 'user' });
+  let forced = false;
+  api.TW.authConfig = async ({ force }) => { forced = force; return { methods: { password: true }, bootstrapOpen: true }; };
+  await submitLogin();
+  assert.equal(forced, true);
+  assert.equal(S.phase, 'bootstrap');
+  element('admin-bootstrap-code', 'dummy-invalid-code');
+  element('admin-bootstrap-submit');
+  const error = element('admin-bootstrap-error');
+  api.TW.admin = { bootstrap: async () => { throw new api.TW.ApiError(403, 'invalid_code', '初始化码无效'); } };
+  await submitBootstrap();
+  assert.equal(S.phase, 'bootstrap');
+  assert.equal(error.textContent, '初始化码无效');
+  assert.equal(error.hidden, false);
+  assert.equal(element('admin-bootstrap-submit').disabled, false);
+});
+
+test('background SSO admin statistics update only their guide and ignore stale responses', async () => {
+  const { S, api, element, readSsoAdmins } = adminViews();
+  const guide = element('settings-sso-guide');
+  element('ai-api-key').value = 'dummy-unsaved-key';
+  api.TW.admin = { users: { list: async () => ({ items: [{ source: 'sso', disabled: false }] }) } };
+  await readSsoAdmins(S.seq);
+  assert.match(guide.outerHTML, /已有 1 个/);
+  assert.equal(element('ai-api-key').value, 'dummy-unsaved-key');
+  guide.outerHTML = 'unchanged';
+  await readSsoAdmins(S.seq - 1);
+  assert.equal(guide.outerHTML, 'unchanged');
+});
+
 test('the admin client stays dependency free and parses as a single IIFE', () => {
   assert.match(adminSource, /^\/\* 行程有谱 · 管理 API 客户端/);
   assert.equal(adminSource.includes('require('), false);

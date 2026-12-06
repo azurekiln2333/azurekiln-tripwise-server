@@ -118,7 +118,10 @@
 .admin-event p { font-size: 13px; color: var(--ink-2); }
 .admin-event time { font-size: 12px; color: var(--muted); }
 .admin-settings { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(256px, 1fr); gap: 24px; align-items: start; }
-.admin-settings .field { gap: 8px; }
+.admin-settings > .admin-panel:first-child { grid-column: 1 / -1; }
+.admin-settings .field { min-width: 0; gap: 8px; }
+.admin-settings .hint, .admin-auth-card .hint { overflow-wrap: anywhere; }
+.admin-settings .admin-details > .od-stack { --od-gap: 16px; }
 .admin-settings .hint { font-size: 12px; line-height: 1.6; }
 .admin-check { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; padding-block: 8px; min-height: 44px; }
 .admin-check input { width: 20px; height: 20px; flex: none; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
