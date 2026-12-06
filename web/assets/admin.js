@@ -1034,6 +1034,15 @@
     return loginPanel;
   }
 
+  // 自动生成的地址来自请求头；反向代理没传对外域名时会变成 localhost 或 http，IdP 无法回跳。
+  function callbackHint(url, custom) {
+    if (custom) return '把这个地址填到 IdP 的回调白名单。保存后生效。';
+    const value = String(url || '');
+    const local = /^http:\/\//i.test(value) || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(value);
+    return '把这个地址填到 IdP 的回调白名单。默认按部署地址自动生成。'
+      + (local ? '当前地址是 localhost 或 http：请在部署配置里设置 PUBLIC_URL=https://你的域名，或勾选下方的自定义回调地址。' : '');
+  }
+
   function ssoPanelHTML() {
     const s = S.settings || {};
     const ssoPanel = '<section class="admin-panel" id="settings-sso"><header class="admin-panel-head"><h2>SSO 提供方</h2><span class="badge ' + (s.sso && s.sso.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (s.sso && s.sso.configured ? '配置完成' : '尚未配置完成') + '</span></header><div class="admin-panel-body">'
@@ -1045,9 +1054,9 @@
       + (S.ssoDraft.secretSaved ? '<label class="admin-check"><input type="checkbox" id="sso-clear-secret"' + (S.ssoDraft.clearSecret ? ' checked' : '') + '><span class="od-field"><strong>清除已保存的密钥</strong><small>切换为公共客户端或重新配置时使用。</small></span></label>' : '')
       + '</div></div>'
       + '<div class="form-grid">' + field('sso-scope', 'Scope', S.ssoDraft.scope, { attrs: 'placeholder="openid profile email"' }) + '</div>'
-      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '" readonly><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
-      + '<p class="hint">把这个地址填到 IdP 的回调白名单。' + (S.ssoDraft.customCallback ? '' : '默认按部署地址自动生成。') + '</p>'
-      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
+      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '"' + (S.ssoDraft.customCallback ? '' : ' readonly') + ' placeholder="https://你的域名/api/auth/oidc/callback" aria-describedby="sso-callback-hint sso-callback-error"><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
+      + '<p class="hint" id="sso-callback-hint">' + esc(callbackHint(s.callbackUrl, S.ssoDraft.customCallback)) + '</p><p class="err" id="sso-callback-error" hidden></p>'
+      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '勾选后可以直接编辑上面的地址。反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
       + check('sso-auto-create', '自动创建用户', '首次 SSO 登录时自动建号（不会按邮箱关联已有本地账号）。', S.ssoDraft.autoCreateUsers)
       + '<div class="form-grid">' + field('sso-domains', '允许的邮箱域名', S.ssoDraft.allowedEmailDomains, { optional: true, textarea: true, rows: 3, hint: '每行一条；留空表示不限制域名。' })
       + field('sso-admin-subjects', '管理员 Subject', S.ssoDraft.adminSubjects, { optional: true, textarea: true, rows: 3, hint: '每行一条，命中即授予管理员。' }) + '</div>'
@@ -1303,7 +1312,9 @@
     };
     if (d.clientSecret) body.clientSecret = d.clientSecret;
     else if (d.clearSecret) body.clientSecret = null;
+    // 取消自定义时显式提交空值，服务端才会清掉已保存的自定义地址。
     if (d.customCallback && d.callbackUrl) body.callbackUrl = d.callbackUrl;
+    else if (!d.customCallback) body.callbackUrl = '';
     return body;
   }
 
@@ -1661,10 +1672,20 @@
     else if (el.id === 'sso-auto-create') { S.ssoDraft.autoCreateUsers = el.checked; }
     else if (el.id === 'sso-clear-secret') { S.ssoDraft.clearSecret = el.checked; }
     else if (el.id === 'sso-custom-callback') {
+      // 原地切换只读，不重绘面板：重绘会丢掉尚未保存的 Issuer、Client ID 与密钥输入。
+      const derived = (S.settings && S.settings.callbackUrl) || '';
+      const input = $('#sso-callback');
       S.ssoDraft.customCallback = el.checked;
-      if (!el.checked) S.ssoDraft.callbackUrl = S.settings.sso && S.settings.sso.callbackUrl || '';
-      const panel = $('#settings-sso');
-      if (panel) panel.outerHTML = ssoPanelHTML();
+      if (input) {
+        input.readOnly = !el.checked;
+        if (el.checked) input.removeAttribute('readonly'); else input.setAttribute('readonly', '');
+        if (!el.checked) input.value = derived;
+        else input.focus();
+      }
+      S.ssoDraft.callbackUrl = el.checked && input ? input.value.trim() : '';
+      const hint = $('#sso-callback-hint');
+      if (hint) hint.textContent = callbackHint(derived, el.checked);
+      fieldError('sso-callback', '');
     }
   });
 
