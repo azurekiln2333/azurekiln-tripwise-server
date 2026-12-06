@@ -40,7 +40,7 @@ function emptyState() {
 let state = null;
 let adapter = null;
 let verify = false;
-const dirty = new Map();
+let dirty = new Map();
 let queue = Promise.resolve();
 
 // ---------- 脏记录跟踪 ----------
@@ -83,10 +83,10 @@ function isDirty() {
   return false;
 }
 
-function changeSet() {
+function changeSetOf(entries) {
   const out = {};
   for (const collection of COLLECTIONS) {
-    const current = dirty.get(collection);
+    const current = entries.get(collection);
     if (!current || (!current.set.size && !current.del.size)) continue;
     out[collection] = { set: [...current.set.values()], del: [...current.del] };
   }
@@ -168,11 +168,13 @@ function load() {
 
 async function doFlush() {
   if (!adapter) return;
-  if (isDirty()) {
-    const pending = changeSet();
-    await adapter.write(pending);
-    dirty.clear();
-  }
+  // 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
+  // 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
+  const pending = dirty;
+  dirty = new Map();
+  const changes = changeSetOf(pending);
+  const hasChanges = Object.keys(changes).length > 0;
+  if (hasChanges) await adapter.write(changes);
   if (verify) await verifyState();
 }
 
@@ -189,6 +191,9 @@ async function reload() {
   state = loaded;
   migrate(state);
 }
+
+/** 测试专用：用包装过的适配器替换内部适配器（用于注入延迟或写失败）。 */
+function __setAdapterForTests(next) { adapter = next; }
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -487,6 +492,7 @@ module.exports = {
   flush,
   close,
   isDirty,
+  __setAdapterForTests,
   load,
   scheduleSave,
   listUsers,
