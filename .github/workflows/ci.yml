@@ -57,6 +57,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # 临时目录 helper 会经 src/store 加载 pg / mysql2。
+      - run: npm ci --no-audit --no-fund
       - name: Build and verify the runtime image
         run: bash scripts/ci-docker-smoke.sh
 
