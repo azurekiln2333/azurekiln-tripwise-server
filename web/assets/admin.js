@@ -162,7 +162,7 @@
       }
     } catch (e) {
       if (e && e.status === 403) { show('forbidden'); return renderAuth('forbidden'); }
-      // 本地残留的无效会话（如缺少用户信息的旧记录）：清掉再登录，不能当成“无权限”。
+      // 会话已过期或被吊销：清掉本地凭证再登录，不能当成“无权限”。
       if (e && (e.status === 401 || e.code === 'invalid_token' || e.code === 'session_expired')) await TW.logout();
       S.me = null;
       S.notice = '登录已过期，请重新登录。';
@@ -454,7 +454,7 @@
       + '<button type="button" class="btn btn-ghost" data-action="page" data-page="' + (S.list.page + 1) + '"' + (S.list.page >= pages ? ' disabled' : '') + '>下一页</button></div></div>';
   }
 
-  const SOURCE_LABEL = { local: '账号密码', gateway: '网关（旧）', huawei: '华为', sso: 'SSO' };
+  const SOURCE_LABEL = { local: '账号密码', huawei: '华为', sso: 'SSO' };
   const sourceText = (source) => SOURCE_LABEL[source] || source || '未知来源';
 
   function recordRow(item) {

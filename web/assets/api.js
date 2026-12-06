@@ -325,14 +325,12 @@
 
   // ---------- 认证 ----------
   const DEMO_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: false, sso: false }, sso: null };
-  const LEGACY_AUTH_CONFIG = { authMode: 'local', methods: { password: true, register: true, huawei: true, sso: false }, sso: null };
   async function authConfig({ force = false } = {}) {
     if (authCfg && !force) return clone(authCfg);
     if (C.mode === 'demo') authCfg = clone(DEMO_AUTH_CONFIG);
     else {
       const r = await raw('GET', '/api/auth/config');
-      if (r.status === 404) authCfg = { ...clone(LEGACY_AUTH_CONFIG), authMode: C.authMode };
-      else if (r.status === 200 && r.data && r.data.methods) authCfg = r.data;
+      if (r.status === 200 && r.data && r.data.methods) authCfg = r.data;
       else throw new ApiError(r.status, r.data && r.data.error || 'auth_config_failed',
         r.data && r.data.error_description || '无法读取登录方式，请重新检测连接');
     }

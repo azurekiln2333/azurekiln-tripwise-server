@@ -1610,7 +1610,7 @@
       const it = res[1];
       S.user = u;
       renderChrome();
-      const src = { local: '账号密码', gateway: '网关（旧）', huawei: '华为账号', sso: 'SSO 单点登录' };
+      const src = { local: '账号密码', huawei: '华为账号', sso: 'SSO 单点登录' };
       const mins = it.active && it.exp ? Math.max(0, Math.round((it.exp * 1000 - Date.now()) / 60000)) : null;
       const body = $('#acct-body');
       if (!body) return;
