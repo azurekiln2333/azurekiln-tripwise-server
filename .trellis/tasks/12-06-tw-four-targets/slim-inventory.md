@@ -17,29 +17,36 @@ Signals: function coverage = **executed at least once** by `node --test "test/**
 
 ## 1. Line counts by area
 
-| Area | Files | Lines | Non-blank |
-|---|---|---|---|
-| Backend `src/` | 30 `.js` | 4412 | 3770 |
-| Web assets `web/assets/*.js` | 5 | 6036 | 5778 |
-| Web assets `web/assets/*.css` | 3 | 1124 | 1061 |
-| Web HTML `web/*.html` | 3 | 136 | 132 |
-| Web images + `credits.json` | 7 | 86 (credits.json) | — |
-| Tests `test/` | 31 | 5098 | 4579 |
-| Scripts `scripts/` | 4 | 799 | 723 |
-| Docs `docs/` | 5 | 589 | 399 |
+Counted from git blobs (`.bench-scratch/areas.js`), so CRLF and a blank last line cannot skew it:
 
-`web/assets` total (JS+CSS) = 7229 lines. `dup.js`: 7205 non-comment lines, **130 (1.8 %)** inside repeated
-8-line windows (top: `api.js` 110 — the duplicated destination catalog, see §5). After the dedupe commit
-(`5995ad7`): `src` 45 (1.1 %), `web/assets` 53 (0.7 %) — the rest is test scaffolding and a few layout rules.
+| Area | Files | Lines (base `bf4f385`) | Lines (after this line) | Delta |
+|---|---|---|---|---|
+| Backend `src/**/*.js` | 28 | 4193 | 4093 | −100 |
+| `web/assets/*.js` | 5 → 6 | 6073 | 6079 | +6 |
+| `web/assets/*.css` | 3 | 1124 | 1096 | −28 |
+| `web/*.html` | 3 | 136 | 138 | +2 |
+| `web/assets/stock/` images + `credits.json` | 7 | 86 (credits.json) | unchanged | — |
+| Tests `test/**/*.js` | 28 | 5135 | 5143 | +8 |
+| Scripts `scripts/` | 4 | 799 | 799 | 0 |
+| Docs `docs/*.md` | 5 | 589 | 588 | −1 |
+| **Total** | | **18 049** | **17 936** | **−113** |
+
+Individually: `web/assets/api.js` 1403 → 1307, `src/catalog.js` 105 → 5, new
+`web/assets/destinations.js` 112, `app.js` 2516 → 2514, `admin.js` 1742 → 1734,
+`style.css` 878 → 852, `admin.css` 187 → 185.
+
+`web/assets` JS+CSS before: 7197 lines; 7205 non-comment lines, **130 (1.8 %)** inside repeated 8-line
+windows — 110 of them the duplicated destination catalog (§5). After the dedupe (`5995ad7`): `src` 45
+(1.1 %), `web/assets` 53 (0.7 %); the rest is OIDC test scaffolding and a few layout rules.
 
 ## 2. Feature inventory
 
 `app.js` / `api.js` / `admin.js` are attributed line-by-line with explicit ranges
-(`.bench-scratch/features.js`); the three ranges cover 2517/2517, 1404/1404 and 1743/1743 lines.
+(`.bench-scratch/features.js`); the three ranges cover 2516/2516, 1403/1403 and 1742/1742 lines.
 
 Columns: lines · user visible · coverage evidence · impact if deleted.
 
-### 2.1 User web — `web/assets/app.js` (2517 lines)
+### 2.1 User web — `web/assets/app.js` (2516 lines)
 
 | Feature | Lines | Visible | Coverage evidence | Impact if removed |
 |---|---|---|---|---|
@@ -50,7 +57,7 @@ Columns: lines · user visible · coverage evidence · impact if deleted.
 | AI (`aiHTML`, chat, itinerary edit/save, suggestions) | 258 | yes (needs a key or demo) | not covered | AI generate + travel chat disappear |
 | "Destination catalog UI" duplicates nothing in the backend; the *data* is the duplicate (§5) | — | — | — | — |
 
-### 2.2 User web — `web/assets/api.js` (1404 lines)
+### 2.2 User web — `web/assets/api.js` (1403 lines)
 
 | Feature | Lines | Visible | Coverage evidence | Impact if removed |
 |---|---|---|---|---|
@@ -60,7 +67,7 @@ Columns: lines · user visible · coverage evidence · impact if deleted.
 | Demo backend (seed, `loadDb`, demo routes for every endpoint, demo AI) | 858 (516–1373) | only with `?demo=1`, `file://` or explicit choice — **not deleted** | 65 never-called inner functions ≈ 429 lines, but the whole demo router is only exercised through `admin-api` demo tests and `TW.useDemo` handshake; per-request demo data path has no test that drives it | user loses the offline demo (decision: keep, only list the size) |
 | Duplicated destination catalog inside demo section | 113 (403–515) | — | identical data to `src/catalog.js` (JSON-identical, checked) | see §5 |
 
-### 2.3 Admin web — `web/assets/admin.js` (1743 lines), `admin-api.js` (281)
+### 2.3 Admin web — `web/assets/admin.js` (1742 lines), `admin-api.js` (280)
 
 | Feature | Lines | Visible | Coverage evidence | Impact if removed |
 |---|---|---|---|---|
@@ -94,7 +101,7 @@ Only consumer: `src/db.js:81` seeds `data.destinations` on first run; `routes/ca
 | Trips / favorites / catalog routes | `routes/trips.js` 464, `routes/catalog.js` 96 | `routes/trips.js:296 updatePacking` (12 lines), `routes/catalog.js:42 removeFavorite` (4 lines) |
 | DB / settings / misc | `db.js` 334, `app-settings.js` 169, `settings.js` 72, `secretbox.js` 110, `jwt.js` 50, `passwords.js` 34, `static.js` 89, `server.js` 159, `config.js` 61, `router.js` 44, `validators.js` 26, `admin-shape.js` | `db.js:112 findUserByHuaweiId` (7), `db.js:147 updateNickname` (6), `server.js:151` (5) |
 
-Total `src`: **270/284 functions executed (95.1 %), ~37 of 5965 lines never executed (0.6 %).**
+Total `src`: **270/284 functions executed (95.1 %), ~37 of 5886 lines never executed (0.6 %).**
 The never-executed set is missing tests, not dead code: every one of them is reachable from a route or a db helper that a test does call. → list only, don't delete (owned by other lines anyway).
 
 ### 2.7 Tests and scripts
@@ -162,6 +169,8 @@ fresh clone.
 | `refactor(web): dedupe the destination catalog into one shared asset` (`5995ad7`) | catalog `api.js` copy → `assets/destinations.js`; `src/catalog.js` re-exports it | JSON-identical copies; `api.js` 1403→1309, `src/catalog.js` 106→5, new asset 112; repeated 8-line lines `src` 122→45, `web/assets` 130→53 |
 | `style(css): drop selectors no view can emit, merge od-clamp-2 rules` (`f16c7e0`) | 25 selectors, `renderRecords()` | 0 references each; `style.css` 878→852, `admin.css` 187→185, `admin.js` 1742→1736 |
 | `refactor(web): drop legacy auth-config fallback and gateway source label` (`02d2be8`) | `LEGACY_AUTH_CONFIG` + 404 branch, `gateway` label, stale comment | server always answers 200 (`routes/auth.js`); `db.js:134` stores only local\|huawei\|sso; `web-api.test.js:122` updated |
+| `style(web): drop icon entries no call site requests` (`02e9882`) | `ICONS.sparkle`, `ICONS.server`, `icons.menu` | literal grep over `web/**` = 0 uses; every other icon key is a literal `ic('x')` argument or a table value (TYPE/CAT/BOOK_ICON/NAV/meta), enumerated |
+| `style(web): drop admin reload-settings action no button emits` (`33b8123`) | 1 dispatch line | 0 `data-action="reload-settings"` in `admin.js`/`admin.html`; the settings error panel emits `data-action="reload"` instead |
 
 CSS proof (references counted outside the CSS file itself, so `.btn-sm` inside `.btn-icon.btn-sm` does not
 count): `.chip-sm`, `.btn-sm` (0 refs; `field-sm` also 0 but its rule is scoped `.inline-form .field-sm` and
@@ -186,11 +195,14 @@ Kept on purpose: `bk-flight/hotel/train/other` are emitted dynamically (`app.js:
 | `share.js` `window.TW ?` guard for the share-dialog base URL | 1 | `share.js` also loads on `share.html` without `TW` | keep — **not** legacy, `share.html` has no `api.js` |
 | `src/db.js` gateway fields/session helpers, `auth-legacy-data.test.js` | src-side | another line's file; still asserted by 110-line test | report only |
 
+
+
+- 后端列表（§2.6）统计的是 `src/**` 所有 `.js`，含空行与注释；测试与脚本同口径。
+- `web/assets/destinations.js`（112 行）是 §5 去重后的唯一目的地副本，服务器与浏览器共用。
 ## 8. To delete 50 % of the code: what would have to go
 
-Total measured: src 4412 + web/assets 7229 + test 5098 + scripts 799 + docs 589 = **18 127 lines**.
-50 % = ~9 000 lines. Deleting only dead/duplicated code removes ~160 lines (0.9 %). Reaching 50 % means
-removing whole features; ordered by what they cost:
+Total measured (git blobs): src 4193 + web/assets 7197 + web HTML 136 + test 5135 + scripts 799 + docs 589 = **18 049 lines**.
+50 % = ~9 000 lines. Deleting only dead/duplicated code removes 113 lines, 0.6 % (`areas.js`). Reaching 50 % means removing\r\nwhole features; ordered by what they cost:
 
 | Rank | Feature to remove | Lines | Why it is the cheapest big cut | What users lose |
 |---|---|---|---|---|

@@ -64,8 +64,7 @@
 
 管理设置页集中配置 SSO、登录方式、AI 行程助手、华为账号、跨域与连接及登录会话，业务设置不放在 `.env`。页面功能、只保留 SSO 的操作顺序与应急恢复见[管理后台说明](admin-panel.md)。
 
-浏览器端不再保存 SSO 入口配置（已删除旧的 `TW.sso` 与 `tw.sso.entry.v1` 存储）：登录按钮完全由
-`GET /api/auth/config` 的 `methods` 决定，SSO 提供方配置只保存在服务端并可在管理后台修改。
+浏览器端不再保存 SSO 入口配置（已删除旧的 `TW.sso` 与 `tw.sso.entry.v1` 存储）：登录按钮完全由 `GET /api/auth/config` 的 `methods` 决定，SSO 提供方配置只保存在服务端并可在管理后台修改。
 
 ## 行程分享
 
