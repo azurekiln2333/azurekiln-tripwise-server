@@ -24,9 +24,20 @@ function recycleTempDir(directory) {
   } else fs.rmSync(directory, { recursive: true, force: true });
 }
 
+/**
+ * @param {object} extraEnv 额外环境变量；特殊键 `seed` 不进环境，而是传给 seedDataDir
+ *   在启动前预置管理员 / 面板设置，例如 `{ seed: { admins: [{ account, password }] } }`。
+ * @param {object|null} initialData 直接写入自建 dataDir 的 db.json 初始内容。
+ */
 async function startServer(extraEnv = {}, initialData = null) {
+  const { seed, ...env } = extraEnv;
+  extraEnv = env;
+  // dataDir 仍是本函数自建、由 stop() 回收的临时目录；调用方传入的 DATA_DIR 由调用方自己回收。
   const dataDir = makeTempDir();
   if (initialData) fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify(initialData));
+  if (seed) {
+    require('./seed').seedDataDir(extraEnv.DATA_DIR || dataDir, { ...seed, env: { ...extraEnv, ...(seed.env || {}) } });
+  }
   const child = spawn(process.execPath, [path.join(repo, 'src/server.js')], {
     cwd: repo,
     env: {
@@ -63,7 +74,7 @@ async function startServer(extraEnv = {}, initialData = null) {
         if (found) { clearTimeout(timer); resolve(`http://127.0.0.1:${found[1]}`); }
       });
     });
-    return { base, child, dataDir, stop };
+    return { base, child, dataDir, stop, output: () => output };
   } catch (err) { await stop(); throw err; }
 }
 

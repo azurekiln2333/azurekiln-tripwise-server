@@ -206,45 +206,13 @@ test('validate 不修改传入的存储对象', () => {
   assert.equal(JSON.stringify(current), snapshot);
 });
 
-test('env 只在 issuer 为空时播种，且面板配置优先', () => {
-  const seed = {
-    enabled: true,
-    providerName: '统一身份认证',
-    issuer: ISSUER,
-    clientId: 'env-client',
-    clientSecret: 'env-secret',
-    scope: 'openid profile',
-    adminSubjects: ['env-sub'],
-    adminEmails: ['env@example.test'],
-  };
-  const first = ssoConfig.seedFromEnv(stored(), { seed, allowInsecureHttp: false });
-  assert.equal(first.changed, true);
-  assert.equal(first.stored.enabled, true);
-  assert.equal(first.stored.clientId, 'env-client');
-  assert.equal(secretbox.decrypt(first.stored.clientSecretEnc), 'env-secret');
-  assert.deepEqual(first.stored.adminSubjects, ['env-sub']);
-
-  const second = ssoConfig.seedFromEnv(first.stored, { seed: { ...seed, clientId: 'other-client' } });
-  assert.equal(second.changed, false);
-  assert.equal(second.stored.clientId, 'env-client');
-
-  const untouched = ssoConfig.seedFromEnv(stored(), { seed: { issuer: '', clientId: '' } });
-  assert.equal(untouched.changed, false);
-
-  // 环境变量内容非法时不阻断启动，只给出告警。
-  const rejected = ssoConfig.seedFromEnv(stored(), { seed: { ...seed, issuer: 'http://id.example.test' } });
-  assert.equal(rejected.changed, false);
-  assert.equal(rejected.warnings.length, 1);
-  assert.match(rejected.warnings[0], /环境变量未生效/);
-});
-
-test('config 暴露 SSO/代理 相关项且默认关闭', () => {
+test('config 只暴露部署项，SSO 设置不再来自环境变量', () => {
   assert.equal(typeof config.publicUrl, 'string');
   assert.equal(typeof config.trustProxy, 'boolean');
   assert.equal(typeof config.oidcAllowInsecureHttp, 'boolean');
-  assert.equal(config.sso.enabled, false);
-  assert.deepEqual(config.sso.adminSubjects, []);
   assert.equal(config.oidcAllowInsecureHttp, false);
+  assert.equal('sso' in config, false);
+  assert.equal('seedFromEnv' in ssoConfig, false);
 });
 
 test('createSsoConfig 绑定 C2 的 db.settings.sso 并落盘、写审计', () => {
@@ -292,17 +260,6 @@ test('createSsoConfig 关闭 SSO 时走 C2 防锁死护栏', () => {
   const closed = sso.save({ enabled: false }, { id: 'admin-1', account: 'admin' });
   assert.equal(closed.enabled, false);
   assert.equal(db.load().settings.sso.enabled, false);
-});
-
-test('applySeed 写入 C2 存储且面板配置优先', () => {
-  const { db, settings } = makeC2();
-  const sso = ssoConfig.createSsoConfig(db, settings);
-  const saved = sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
-  assert.equal(saved.enabled, true);
-
-  const seeded = sso.applySeed();
-  assert.equal(seeded.changed, false);
-  assert.equal(db.load().settings.sso.issuer, ISSUER);
 });
 
 test('FORCE_PASSWORD_LOGIN=1 且持久 password=false 时关闭 SSO 仍须 409 且存储原样', () => {

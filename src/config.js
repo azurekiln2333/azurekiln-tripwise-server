@@ -23,10 +23,6 @@ function resolveJwtSecret() {
   }
 }
 
-function splitList(value) {
-  return String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
-}
-
 // PUBLIC_URL 用于计算 SSO 回调地址;写法错误时不阻断启动,只是不生效。
 function resolvePublicUrl() {
   const raw = (process.env.PUBLIC_URL || '').trim();
@@ -51,7 +47,6 @@ module.exports = {
 
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',
-  adminAccounts: (process.env.ADMIN_ACCOUNTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   forcePasswordLogin: process.env.FORCE_PASSWORD_LOGIN === '1',
 
   // ---- azurekiln-oauth2 登录网关联动 ----
@@ -77,16 +72,4 @@ module.exports = {
   // 仅开发/测试:允许 http://localhost 与 http://127.0.0.1 作为 issuer。
   oidcAllowInsecureHttp: process.env.OIDC_ALLOW_INSECURE_HTTP === '1',
 
-  // ---- SSO 首次播种（仅当 db.settings.sso.issuer 为空时生效） ----
-  // 面板保存的配置优先,这里只负责容器化部署时不进面板也能用环境变量打开 SSO。
-  sso: {
-    enabled: process.env.SSO_ENABLED === '1',
-    providerName: (process.env.SSO_PROVIDER_NAME || '').trim(),
-    issuer: (process.env.OIDC_ISSUER || '').trim(),
-    clientId: (process.env.OIDC_CLIENT_ID || '').trim(),
-    clientSecret: (process.env.OIDC_CLIENT_SECRET || '').trim(),
-    scopes: (process.env.OIDC_SCOPES || '').trim(),
-    adminSubjects: splitList(process.env.OIDC_ADMIN_SUBJECTS),
-    adminEmails: splitList(process.env.OIDC_ADMIN_EMAILS).map((item) => item.toLowerCase()),
-  },
 };
