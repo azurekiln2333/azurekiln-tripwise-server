@@ -418,3 +418,12 @@ C1-C7 merged and archived; 167 unit/integration tests, 120 smoke checks, 21 API 
 - 本记录只含文档与 Trellis 状态；提交后主 agent 继续 gh run watch 并复核 origin/main，最终 SHA/run 在本面板最终回复给出。
 
 - 最终文档提交前一次 Windows 全量测试 166/167：auth-gateway-compat.test.js:87 等待删除结果落盘 5 秒超时。原始 final-record-npm.log 与回收目录 tripwise-gateway-owners-mSiKQm-1796479493561 保留；db.json 仍为旧数据，db.json.tmp 已正确删除用户/行程/收藏并记录 user.delete，证据定位到原子替换未完成，原日志未捕获子进程错误码，未确定具体失败原因。新增 Temp 日志采集后单文件 10 轮（20/20 用例）通过、完整 final-record-npm-diagnostic.log 167/167 + smoke120/120 通过，无 db save failed；未更改产品数据层，未把复验通过当作原失败根因已解决。
+
+
+## 2026-12-06 env-deploy-only 完成
+
+- [x] 5 条线并行：Claude feat/env-auth（初始化码替代 ADMIN_ACCOUNTS 与 SSO 环境变量种子）、p2 feat/env-deploy-only（app-settings 存储、运行时读面板、管理 API、smoke）、p3 feat/env-gateway（删除网关模式）、p4 feat/env-ui（设置面板与初始化码 UI）、p5 feat/env-docs（文档、.env.example、spec）。
+- [x] 集成在 feat/env-deploy-only 上逐个合并，解决 config.js / server.js / helpers/server.js / auth.js / settings.js / routes/admin.js / routes/auth.js / admin.test.js / auth-platform.test.js 冲突；188/188 + smoke 120/120。PR #12 CI 全绿 → main@df5f835，main CI 47662793730 test/docker-smoke/image success。
+- [x] PRD grep 验收：src、.env.example 零命中；README.md、docs/deploy.md 仅迁移表命中（有意保留）。
+- [ ] 未做真实浏览器 390/1280 明暗视觉验证（只做了静态 CSS 核查），PRD 对应项保持未勾。
+- 合并后 main 上首轮全量 185 项中 1 项失败（输出未保留），随后两轮 188/188；与 p2/p4 报告的偶发失败同类，转入下一任务定位。
