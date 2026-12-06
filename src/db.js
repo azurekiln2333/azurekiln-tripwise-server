@@ -287,8 +287,9 @@ async function init({ onFatal } = {}) {
   adapter = created;
   try {
     await created.migrate();
+    // 先清空脏记录，再 normalize：normalize 里对超出上限的事件的 markDelete 必须留下。
+    dirty = new Map();
     state = normalize(await created.readAll());
-    dirty.clear();
     migrate(state);
     pruneRevoked();
     failed = null;
