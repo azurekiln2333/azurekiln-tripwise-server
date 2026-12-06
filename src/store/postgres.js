@@ -133,8 +133,9 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
       for (const collection of Object.keys(TABLES)) {
         const change = changeSet && changeSet[collection];
         if (!change) continue;
-        await upsert(client, collection, change.set);
+        // 先删后插：同一次 flush 里“删旧用户 + 建同账号新用户”不会撞唯一约束。
         await remove(client, collection, change.del);
+        await upsert(client, collection, change.set);
       }
       await client.query('COMMIT');
     } catch (err) {

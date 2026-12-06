@@ -130,8 +130,9 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
       for (const collection of Object.keys(TABLES)) {
         const change = changeSet && changeSet[collection];
         if (!change) continue;
-        await upsert(connection, collection, change.set);
+        // 先删后插：同一次 flush 里“删旧用户 + 建同账号新用户”不会撞唯一约束。
         await remove(connection, collection, change.del);
+        await upsert(connection, collection, change.set);
       }
       await connection.commit();
     } catch (err) {
