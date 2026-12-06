@@ -61,18 +61,28 @@ async function login(ctx) {
   if (!user || !user.passwordHash) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
   }
-  // 等待前快照身份与口令；异步哈希期间管理员可能停用/删除/重置该用户或关掉密码登录，
-  // 返回后必须复核“仍是同一用户、同一口令、仍可登录”才签发令牌(历史竞态修复 694cd79/0608828/42b1d12 的同一模式)。
-  const snapshot = { id: user.id, passwordHash: user.passwordHash };
+  // 等待前快照身份、与签发令牌有关的全部字段（账号名 / 口令 / 会话版本）。
+  // 异步哈希期间管理员可能停用/删除/重命名/重置该用户或关掉密码登录；返回后必须复核
+  // “仍是同一对象、四项都没变、仍可登录”才签发令牌，否则签出的令牌不可线性化
+  // （历史竞态修复 694cd79/0608828/42b1d12 的同一模式）。
+  const snapshot = {
+    id: user.id,
+    user,
+    account: user.account,
+    passwordHash: user.passwordHash,
+    tokensValidAfter: user.tokensValidAfter || null,
+  };
   if (!(await passwords.verifyPassword(password, snapshot.passwordHash))) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
   }
   const current = db.findUserById(snapshot.id);
-  if (!current) {
+  if (!current || current !== snapshot.user) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
   }
   if (current.disabled) return accountDisabled(ctx);
-  if (current.passwordHash !== snapshot.passwordHash) {
+  if (String(current.account || '') !== String(snapshot.account || '')
+    || current.passwordHash !== snapshot.passwordHash
+    || (current.tokensValidAfter || null) !== snapshot.tokensValidAfter) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
   }
   if (!settings.getEffectiveMethods().password) return methodDisabled(ctx, '账号密码登录已关闭，请使用 SSO 登录');
@@ -109,6 +119,9 @@ async function huaweiLogin(ctx) {
   }
   try {
     const identity = await huawei.exchangeAuthorizationCode(code);
+    // 上游兑换等待期间管理员可能关掉了华为登录：与 SSO 回调/换码同规则(42b1d12)，
+    // 下发本地令牌前复核实时开关。
+    if (!settings.getEffectiveMethods().huawei) return methodDisabled(ctx, '华为账号登录已关闭');
     let user = db.findUserByHuaweiId(identity.unionId, identity.openId);
     if (!user) {
       const stableId = identity.unionId || identity.openId;

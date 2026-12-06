@@ -55,9 +55,8 @@ async function createUser(ctx) {
   if (error) return invalid(ctx, error);
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
-  if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
+  // 先 await 算完哈希，再做状态检查与写入：检查(findUserByAccount)与创建之间不得再有 await。
   const passwordHash = await passwords.hashPassword(body.password);
-  // 哈希等待期间同名账号可能已被创建：新建前再看一次，避免两个账号覆盖同一 account。
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
   const user = db.createUser({
     account: body.account, nickname: String(body.nickname).trim(),
@@ -97,7 +96,7 @@ function protectUser(ctx, user, role, disabling) {
 }
 
 async function updateUser(ctx) {
-  const user = db.findUserById(ctx.params.id);
+  let user = db.findUserById(ctx.params.id);
   if (!user) return missing(ctx, '用户不存在');
   const body = ctx.body;
   if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
@@ -105,10 +104,17 @@ async function updateUser(ctx) {
   if (body.password !== undefined && validatePassword(body.password)) return invalid(ctx, validatePassword(body.password));
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
+  if (body.account !== undefined && validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
+  // 异步哈希必须在所有状态检查之前先算完：await 之后到本次修改完成之间不得再有 await。
+  // 否则两个管理员并发互相降级时，各自都在对方仍是管理员时通过 protectUser，哈希后一起落地，最终 0 个管理员。
+  let passwordHash = null;
+  if (body.password !== undefined) passwordHash = await passwords.hashPassword(body.password);
+  // 等待期间用户可能被删除/重命名：按 id 重新读取，之后全程同步。
+  user = db.findUserById(ctx.params.id);
+  if (!user) return missing(ctx, '用户不存在');
   // 账号改名：只有本地账号可改；同值视为无操作，真正变更时保持用户 id 与关联数据并吊销旧会话。
   let account = null;
   if (body.account !== undefined) {
-    if (validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
     const next = String(body.account).trim().toLowerCase();
     if (next !== String(user.account || '').toLowerCase()) {
       if ((user.source || 'local') !== 'local') return fail(ctx, 409, 'conflict', '仅本地账号可以修改登录账号');
@@ -117,15 +123,7 @@ async function updateUser(ctx) {
     }
   }
   if (!protectUser(ctx, user, body.role, body.disabled)) return;
-  // 重置密码要等异步哈希：等待期间目标用户可能被删除/停用/降级或改走 SSO，返回后按实时状态复核。
-  let passwordHash = null;
-  if (body.password !== undefined) {
-    passwordHash = await passwords.hashPassword(body.password);
-    const current = db.findUserById(user.id);
-    if (!current) return missing(ctx, '用户不存在');
-    if (current !== user) return fail(ctx, 409, 'conflict', '用户已被修改，请刷新后重试');
-    if (!protectUser(ctx, user, body.role, body.disabled)) return;
-  }
+  // ---- 以下检查已通过，到写入完成之间无 await，检查与修改原子 ----
   if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
   if (account) user.account = account;
   if (body.role !== undefined) user.role = body.role;
