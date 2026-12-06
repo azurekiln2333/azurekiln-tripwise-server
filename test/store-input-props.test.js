@@ -11,14 +11,15 @@ if (bailWithoutDatabase()) return;
 /**
  * 用户可控字符串不得让写入失败（失败会触发 fail-stop 停进程）。
  *
- * 覆盖：NUL、控制字符、lone surrogate、emoji、超长文本，写进注册账号/昵称、
+ * 覆盖：NUL、控制字符、lone surrogate、emoji、转小写变长的 'İ'、超长文本，写进注册账号/昵称、
  * 行程标题/备注、日记、目的地字段与 SSO 显示名。每个请求只允许 2xx 或 4xx，
  * 进程不得退出，verify 模式不得报错。
  */
 
-// 故意包含会让 jsonb / VARCHAR 出问题的字符：NUL、DEL、孤立代理对、四字节 emoji、超长。
-const NASTY = 'a\u0000b\u001fc\u007fd\uD800e\uDC00f😀g' + 'x'.repeat(200);
-const ALPHABET = 'aZ09-_.@ \u0000\u0001\u007f\uD800\uDC00😀中文\n\t';
+// 故意包含会让 jsonb / VARCHAR / utf8mb4 出问题的字符：
+// NUL、DEL、孤立代理对（编码时变 U+FFFD）、四字节 emoji、转小写会变长的 'İ'（U+0130）、超长。
+const NASTY = 'a\u0000b\u001fc\u007fd\uD800e\uDC00f\u{1F600}g\u0130\u0130h' + 'x'.repeat(200);
+const ALPHABET = 'aZ09-_.@ \u0000\u0001\u007f\uD800\uDC00\u{1F600}\u0130中文\n\tßé';
 
 const nastyString = () => gen.frequency(
   [2, NASTY],
