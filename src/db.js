@@ -42,7 +42,11 @@ let adapter = null;
 let verify = false;
 let dirty = new Map();
 let markCount = 0;
+let failed = null;
 let queue = Promise.resolve();
+
+// 提交失败重试：写事务幂等（整文档 upsert + delete），可以安全重放。
+const RETRY_DELAYS_MS = [200, 500, 1000];
 
 // ---------- 脏记录跟踪 ----------
 
@@ -171,15 +175,41 @@ function load() {
 
 // ---------- 提交 / 载入 ----------
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 把当前脏记录取出提交。
+ *
+ * 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
+ * 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
+ */
 async function doFlush() {
+  if (failed) throw failed;
   if (!adapter) return;
-  // 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
-  // 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
   const pending = dirty;
   dirty = new Map();
   const changes = changeSetOf(pending);
   const hasChanges = Object.keys(changes).length > 0;
-  if (hasChanges) await adapter.write(changes);
+  if (hasChanges) {
+    let last;
+    let written = false;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        await adapter.write(changes);
+        written = true;
+        break;
+      } catch (err) {
+        last = err;
+        if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+    if (!written) {
+      // 失败即停机：内存已被并发请求共享，重载会丢掉别人尚未提交的修改。
+      failed = last instanceof Error ? last : new Error('数据库提交失败');
+      failed.code = failed.code || 'storage_unavailable';
+      throw failed;
+    }
+  }
   if (verify && !hasChanges) await verifyState();
 }
 
@@ -189,13 +219,17 @@ function flush() {
   return next;
 }
 
+/** 测试/运维用：从数据库重新载入（不在请求路径上使用）。 */
 async function reload() {
   if (!adapter) throw new Error('db.reload() 在 db.init() 之前被调用');
-  const loaded = normalize(await adapter.readAll());
-  dirty.clear();
-  state = loaded;
+  dirty = new Map();
+  state = normalize(await adapter.readAll());
   migrate(state);
+  failed = null;
 }
+
+function isFailed() { return Boolean(failed); }
+function failure() { return failed; }
 
 /** 测试专用：用包装过的适配器替换内部适配器（用于注入延迟或写失败）。 */
 function __setAdapterForTests(next) { adapter = next; }
@@ -244,10 +278,10 @@ async function verifyState() {
   }
 }
 
-async function init() {
+async function init({ onFatal } = {}) {
   if (adapter) return;
   verify = config.storeVerify;
-  const created = openStore(config.databaseUrl, { logger: console });
+  const created = openStore(config.databaseUrl, { logger: console, onFatal });
   await created.connect({ timeoutMs: config.databaseConnectTimeoutMs, retryMs: 2000 });
   await created.lock();
   adapter = created;
@@ -257,6 +291,7 @@ async function init() {
     dirty.clear();
     migrate(state);
     pruneRevoked();
+    failed = null;
     await doFlush();
   } catch (err) {
     adapter = null;
@@ -498,11 +533,11 @@ function pruneRevoked() {
 
 let pruneTimer = null;
 
-/** 每小时清理已过期吊销记录（定时器 unref，不阻塞退出）。 */
+/** 每小时清理已过期吊销记录（定时器 unref，不阻塞退出；失败走 fail-stop 规则）。 */
 function startPruneTimer(intervalMs = 60 * 60 * 1000) {
   if (pruneTimer) return;
   pruneTimer = setInterval(() => {
-    if (!adapter) return;
+    if (failed || !adapter) return;
     pruneRevoked();
     flush().catch((err) => console.error('[db] revoked-token prune failed:', err.message));
   }, intervalMs);
@@ -520,6 +555,8 @@ module.exports = {
   flush,
   close,
   isDirty,
+  isFailed,
+  failure,
   __setAdapterForTests,
   startPruneTimer,
   stopPruneTimer,

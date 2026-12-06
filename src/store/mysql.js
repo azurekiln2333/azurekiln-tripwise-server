@@ -16,7 +16,7 @@ const parse = (value) => {
 };
 
 /** MySQL 方言适配器：连接（带启动重试）、GET_LOCK 实例锁、迁移、全量读、事务写。 */
-function createMysqlAdapter(connectionString, { logger = console } = {}) {
+function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}) {
   const pool = mysql.createPool({
     uri: connectionString,
     waitForConnections: true,
@@ -27,6 +27,16 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
   });
   let lockConnection = null;
   let lockName = null;
+  let lockLost = false;
+
+  // GET_LOCK 跟着持有连接走；该连接一断，锁就没了，必须让进程退出。
+  function loseLock(err) {
+    if (lockLost) return;
+    lockLost = true;
+    const error = err instanceof Error ? err : new Error('MySQL 实例锁连接断开');
+    if (typeof onFatal === 'function') onFatal(error);
+    else logger.error('[store] 实例锁连接断开:', error.message);
+  }
 
   async function connect({ timeoutMs = 60000, retryMs = 2000 } = {}) {
     const deadline = Date.now() + Math.max(0, timeoutMs);
@@ -57,6 +67,11 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
       }
       lockConnection = connection;
       lockName = name;
+      // mysql2 的池连接是 EventEmitter；断线/被服务端杀掉时触发。
+      if (typeof connection.on === 'function') {
+        connection.on('error', loseLock);
+        connection.on('end', () => loseLock(new Error('MySQL 实例锁连接已关闭')));
+      }
     } catch (err) {
       connection.release();
       throw err;
@@ -69,6 +84,12 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
     const name = lockName;
     lockConnection = null;
     lockName = null;
+    // 主动释放不算丢锁。
+    lockLost = true;
+    if (typeof connection.removeAllListeners === 'function') {
+      connection.removeAllListeners('error');
+      connection.removeAllListeners('end');
+    }
     try { await connection.query('SELECT RELEASE_LOCK(?)', [name]); } catch (_) { /* 连接关闭时自动释放 */ }
     connection.release();
   }

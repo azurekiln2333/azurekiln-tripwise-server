@@ -1,0 +1,140 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
+/** 旁路读回整库（服务仍在运行时用）。 */
+async function readAll(url) {
+  const { openStore } = require('../src/store');
+  const store = openStore(url);
+  try {
+    await store.connect({ timeoutMs: 10000, retryMs: 200 });
+    return await store.readAll();
+  } finally {
+    await store.close();
+  }
+}
+
+/** 让 db.js 用测试适配器（包装真实适配器，可注入写失败）。 */
+async function useTestAdapter(database, wrap) {
+  const { openStore } = require('../src/store');
+  const db = require('../src/db');
+  const adapter = openStore(database.url);
+  await adapter.connect({ timeoutMs: 10000, retryMs: 200 });
+  await adapter.lock();
+  await adapter.migrate();
+  const realWrite = adapter.write.bind(adapter);
+  adapter.write = wrap(realWrite);
+  db.__setAdapterForTests(adapter);
+  return adapter;
+}
+
+async function api(server, method, pathname, body, token) {
+  const response = await fetch(server.base + pathname, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+/** 让 trip 写入必然失败（表不存在），启动与登录路径仍然可用；两种方言都支持。 */
+async function dropTrips(database) {
+  if (database.url.startsWith('mysql')) {
+    const mysql = require('mysql2/promise');
+    const connection = await mysql.createConnection(database.url);
+    try {
+      await connection.query('DROP TABLE tw_trips');
+    } finally {
+      await connection.end();
+    }
+    return;
+  }
+  const { Client } = require('pg');
+  const client = new Client({ connectionString: database.url });
+  await client.connect();
+  try {
+    await client.query('DROP TABLE tw_trips');
+  } finally {
+    await client.end();
+  }
+}
+
+test('a write that fails twice commits on the third attempt without stopping', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const database = await createDatabase();
+  t.after(() => database.drop().catch(() => {}));
+  process.env.DATABASE_URL = database.url;
+  const db = require('../src/db');
+  await db.init();
+  t.after(() => db.close().catch(() => {}));
+
+  let attempts = 0;
+  await useTestAdapter(database, (realWrite) => async (changes) => {
+    attempts += 1;
+    if (attempts <= 2) throw new Error('transient write failure');
+    return realWrite(changes);
+  });
+
+  db.createUser({ account: 'retry@example.com', nickname: '重试' });
+  await db.flush();
+  assert.equal(attempts, 3, 'two failures are retried, the third attempt commits');
+  assert.equal(db.isFailed(), false);
+  await db.close();
+  const stored = await readAll(database.url);
+  assert.deepEqual(stored.users.map((user) => user.account), ['retry@example.com']);
+});
+
+test('a request whose commit keeps failing gets 503 and the process exits non-zero', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const database = await createDatabase();
+  t.after(() => database.drop().catch(() => {}));
+  const server = await startServer({ DATABASE_URL: database.url });
+  t.after(() => server.stop());
+
+  const created = await api(server, 'POST', '/api/auth/register', { account: 'first@example.com', nickname: '用户', password: '123456' });
+  assert.equal(created.status, 201);
+  const login = await api(server, 'POST', '/api/auth/login', { account: 'first@example.com', password: '123456' });
+  const token = login.body.access_token;
+  assert.ok(token, JSON.stringify(login.body));
+
+  await dropTrips(database);
+  const exit = new Promise((resolve) => server.child.once('exit', (code) => resolve(code)));
+  const failed = await api(server, 'POST', '/api/trips', {
+    title: 'x', destination: 'y', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, token);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.error, 'storage_unavailable');
+
+  const code = await Promise.race([exit, new Promise((resolve) => setTimeout(() => resolve('timeout'), 20000))]);
+  assert.equal(code, 1, 'a fail-stop must exit non-zero so the supervisor restarts the process');
+  assert.match(server.stderr() + server.output(), /数据库提交失败，进程退出以从数据库重新载入/);
+});
+
+test('after a fail-stop the failed write is absent and earlier writes are present', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const database = await createDatabase();
+  t.after(() => database.drop().catch(() => {}));
+  const server = await startServer({ DATABASE_URL: database.url });
+  const created = await api(server, 'POST', '/api/auth/register', { account: 'keep@example.com', nickname: '用户', password: '123456' });
+  assert.equal(created.status, 201);
+  const login = await api(server, 'POST', '/api/auth/login', { account: 'keep@example.com', password: '123456' });
+  const token = login.body.access_token;
+  await dropTrips(database);
+
+  const exit = new Promise((resolve) => server.child.once('exit', () => resolve(true)));
+  const failed = await api(server, 'POST', '/api/trips', {
+    title: '永远不会落库', destination: 'y', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, token);
+  assert.equal(failed.status, 503);
+  await Promise.race([exit, new Promise((resolve) => setTimeout(resolve, 20000))]);
+  await server.stop();
+
+  const stored = await readAll(database.url);
+  assert.deepEqual(stored.users.map((user) => user.account), ['keep@example.com'], 'the 201 register must persist');
+  assert.deepEqual(stored.trips, [], 'the 503 trip must never reach the database');
+});

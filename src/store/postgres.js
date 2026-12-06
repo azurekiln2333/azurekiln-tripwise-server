@@ -9,10 +9,21 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
 /** PostgreSQL 方言适配器：连接（带启动重试）、实例锁、迁移、全量读、事务写。 */
-function createPostgresAdapter(connectionString, { logger = console } = {}) {
+function createPostgresAdapter(connectionString, { logger = console, onFatal } = {}) {
   const pool = new Pool({ connectionString, max: 8, connectionTimeoutMillis: 5000 });
   let lockClient = null;
+  let lockLost = false;
+  let lockKey = null;
   pool.on('error', (err) => logger.error('[store] postgres 空闲连接出错:', err.message));
+
+  // 实例锁连接断开 = 锁丢了：别的实例可能拿到锁写库，必须让进程退出。
+  function loseLock(err) {
+    if (lockLost) return;
+    lockLost = true;
+    const error = err instanceof Error ? err : new Error('PostgreSQL 实例锁连接断开');
+    if (typeof onFatal === 'function') onFatal(error);
+    else logger.error('[store] 实例锁连接断开:', error.message);
+  }
 
   async function connect({ timeoutMs = 60000, retryMs = 2000 } = {}) {
     const deadline = Date.now() + Math.max(0, timeoutMs);
@@ -35,11 +46,14 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
     const client = await pool.connect();
     try {
       const { rows } = await client.query('SELECT hashtext(current_database())::bigint AS key');
-      const result = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [rows[0].key]);
+      lockKey = rows[0].key;
+      const result = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [lockKey]);
       if (!result.rows[0].locked) {
         throw new StoreLockError('数据库已被另一个 Tripwise 实例占用（PostgreSQL advisory lock）');
       }
       lockClient = client;
+      client.on('error', loseLock);
+      client.on('end', () => loseLock(new Error('PostgreSQL 实例锁连接已关闭')));
     } catch (err) {
       client.release();
       throw err;
@@ -50,6 +64,10 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
     if (!lockClient) return;
     const client = lockClient;
     lockClient = null;
+    // 主动释放不算丢锁。
+    lockLost = true;
+    client.removeAllListeners('error');
+    client.removeAllListeners('end');
     try {
       await client.query('SELECT pg_advisory_unlock_all()');
     } catch (_) {
