@@ -33,9 +33,10 @@ jobs:
           POSTGRES_PASSWORD: tripwise
           POSTGRES_DB: tripwise_test
           MYSQL_ROOT_PASSWORD: root
+          # root 必须能从 runner（容器外）连进来：镜像默认只建 root@localhost，
+          # 而测试 helper 要 CREATE/DROP 每个用例的 tw_t_* 库，只有 root 有权限。
+          MYSQL_ROOT_HOST: '%'
           MYSQL_DATABASE: tripwise_test
-          # 不建非 root 用户：镜像只给 MYSQL_USER 授权 MYSQL_DATABASE 这一个库，
-          # 而测试 helper 要 CREATE/DROP 每个用例自己的 tw_t_* 库，需要 root。
         ports:
           - 5432:5432
           - 3306:3306
