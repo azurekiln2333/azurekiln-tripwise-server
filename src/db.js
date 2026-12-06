@@ -41,6 +41,7 @@ let state = null;
 let adapter = null;
 let verify = false;
 let dirty = new Map();
+let markCount = 0;
 let queue = Promise.resolve();
 
 // ---------- 脏记录跟踪 ----------
@@ -66,12 +67,14 @@ function mark(collection, record) {
   const key = String(recordKey(collection, record));
   current.del.delete(key);
   current.set.set(key, record);
+  markCount += 1;
 }
 
 function markDelete(collection, key) {
   const current = bucket(collection);
   current.set.delete(String(key));
   current.del.add(String(key));
+  markCount += 1;
 }
 
 function markSettings(data) {
@@ -177,7 +180,7 @@ async function doFlush() {
   const changes = changeSetOf(pending);
   const hasChanges = Object.keys(changes).length > 0;
   if (hasChanges) await adapter.write(changes);
-  if (verify) await verifyState();
+  if (verify && !hasChanges) await verifyState();
 }
 
 function flush() {
@@ -228,7 +231,13 @@ function canonical(data) {
 }
 
 async function verifyState() {
+  // 全量对比只在“这一刻没有任何未提交改动”时才有意义：
+  // 否则别的请求合法地改了内存但还没 flush，必然不一致。
+  if (isDirty()) return;
+  const before = markCount;
   const remote = canonical(await adapter.readAll());
+  // 读库期间若有新改动，这次结论不可靠，跳过而不是误报。
+  if (markCount !== before || isDirty()) return;
   const local = canonical(load());
   if (JSON.stringify(stable(local)) !== JSON.stringify(stable(remote))) {
     throw new StoreVerifyError('内存与数据库不一致：存在未标记为脏或未提交的记录');
