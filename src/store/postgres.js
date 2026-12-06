@@ -69,9 +69,9 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
         if (migration.version <= current) continue;
         for (const statement of migration.postgres) await client.query(statement);
         await client.query(
-          "INSERT INTO tw_meta (name, value) VALUES ('schema_version', $1::jsonb) "
+          "INSERT INTO tw_meta (name, value) VALUES ('schema_version', $1) "
           + 'ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value',
-          [JSON.stringify(migration.version)],
+          [String(migration.version)],
         );
       }
       await client.query('COMMIT');

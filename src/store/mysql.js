@@ -83,7 +83,7 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
       for (const statement of migration.mysql) await pool.query(statement);
       await pool.query(
         'INSERT INTO tw_meta (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)',
-        ['schema_version', JSON.stringify(migration.version)],
+        ['schema_version', String(migration.version)],
       );
     }
   }
