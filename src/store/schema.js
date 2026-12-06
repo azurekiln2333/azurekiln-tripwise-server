@@ -30,7 +30,7 @@ const META = {
   mysql: `CREATE TABLE IF NOT EXISTS tw_meta (
      name VARCHAR(64) PRIMARY KEY,
      value LONGTEXT NOT NULL
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
 };
 
 const POSTGRES = [
@@ -80,36 +80,36 @@ const MYSQL = [
      doc LONGTEXT NOT NULL,
      updated_at BIGINT NOT NULL,
      UNIQUE KEY tw_users_account_idx (account)
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_trips (
      id VARCHAR(64) PRIMARY KEY,
      user_id VARCHAR(64) NOT NULL,
      doc LONGTEXT NOT NULL,
      updated_at BIGINT NOT NULL,
      KEY tw_trips_user_id_idx (user_id)
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_favorites (
      user_id VARCHAR(64) PRIMARY KEY,
      doc LONGTEXT NOT NULL
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_destinations (
      id VARCHAR(64) PRIMARY KEY,
      doc LONGTEXT NOT NULL
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_settings (
      name VARCHAR(64) PRIMARY KEY,
      doc LONGTEXT NOT NULL
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_events (
      id VARCHAR(64) PRIMARY KEY,
      at VARCHAR(40) NOT NULL,
      doc LONGTEXT NOT NULL,
      KEY tw_events_at_idx (at)
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
   `CREATE TABLE IF NOT EXISTS tw_revoked_tokens (
      jti VARCHAR(191) PRIMARY KEY,
      expires_at BIGINT NOT NULL
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
 ];
 
 /** 版本化迁移：版本号只增不减，每步可重复执行（CREATE ... IF NOT EXISTS）。 */

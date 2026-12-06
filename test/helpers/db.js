@@ -85,7 +85,8 @@ async function createDatabase() {
       const connection = await mysql.createConnection({ uri: url });
       try {
         await connection.query(`CREATE DATABASE IF NOT EXISTS ${quoteIdentifier(name, 'mysql')} `
-          + 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
+      // utf8mb4_0900_bin：NO PAD、逐字节比较，和 JS 的 === 一样；utf8mb4_bin 是 PAD SPACE（'a' 等于 'a '）。
+          + 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin');
       } finally {
         await connection.end();
       }
