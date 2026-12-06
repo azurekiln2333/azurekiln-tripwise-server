@@ -24,7 +24,7 @@ jobs:
             test_database_url: postgres://tripwise:tripwise@127.0.0.1:5432/tripwise_test
           - dialect: mysql
             image: mysql:8.4
-            test_database_url: mysql://tripwise:tripwise@127.0.0.1:3306/tripwise_test
+            test_database_url: mysql://root:root@127.0.0.1:3306/tripwise_test
     services:
       database:
         image: ${{ matrix.image }}
@@ -34,13 +34,13 @@ jobs:
           POSTGRES_DB: tripwise_test
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: tripwise_test
-          MYSQL_USER: tripwise
-          MYSQL_PASSWORD: tripwise
+          # 不建非 root 用户：镜像只给 MYSQL_USER 授权 MYSQL_DATABASE 这一个库，
+          # 而测试 helper 要 CREATE/DROP 每个用例自己的 tw_t_* 库，需要 root。
         ports:
           - 5432:5432
           - 3306:3306
         options: >-
-          --health-cmd "${{ matrix.dialect == 'postgres' && 'pg_isready -U tripwise' || 'mysqladmin ping -h 127.0.0.1 -utripwise -ptripwise' }}"
+          --health-cmd "${{ matrix.dialect == 'postgres' && 'pg_isready -U tripwise' || 'mysqladmin ping -h 127.0.0.1 -uroot -proot' }}"
           --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       TEST_DATABASE_URL: ${{ matrix.test_database_url }}
