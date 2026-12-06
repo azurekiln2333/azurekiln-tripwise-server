@@ -3,6 +3,7 @@
 const mysql = require('mysql2/promise');
 const { MIGRATIONS, META } = require('./schema');
 const { TABLES, rowOf } = require('./rows');
+const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -131,17 +132,21 @@ function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}
   async function upsert(connection, collection, records) {
     if (!records || !records.length) return;
     const { table, columns, key } = TABLES[collection];
-    const values = records.map((record) => rowOf(collection, record));
     const updates = columns.filter((column) => column !== key)
       .map((column) => `${column} = VALUES(${column})`).join(', ');
     const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES ? ON DUPLICATE KEY UPDATE ${updates}`;
-    await connection.query(sql, [values]);
+    // 分批：单条语句的包大小受 max_allowed_packet（默认 64 MB）限制。
+    for (const batch of batches(records, { sizeOf: (record) => rowOf(collection, record)[2].length })) {
+      await connection.query(sql, [batch.map((record) => rowOf(collection, record))]);
+    }
   }
 
   async function remove(connection, collection, keys) {
     if (!keys || !keys.length) return;
     const { table, key } = TABLES[collection];
-    await connection.query(`DELETE FROM ${table} WHERE ${key} IN (?)`, [keys.map(String)]);
+    for (const batch of batches(keys)) {
+      await connection.query(`DELETE FROM ${table} WHERE ${key} IN (?)`, [batch.map(String)]);
+    }
   }
 
   async function write(changeSet) {

@@ -3,6 +3,7 @@
 const { Pool } = require('pg');
 const { MIGRATIONS, META } = require('./schema');
 const { TABLES, rowOf } = require('./rows');
+const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -125,23 +126,29 @@ function createPostgresAdapter(connectionString, { logger = console, onFatal } =
   async function upsert(client, collection, records) {
     if (!records || !records.length) return;
     const { table, columns, key } = TABLES[collection];
-    const values = [];
-    const tuples = records.map((record) => {
-      const row = rowOf(collection, record);
-      return `(${row.map((value) => `$${values.push(value)}`).join(', ')})`;
-    });
     const updates = columns.filter((column) => column !== key).map((column) => `${column} = EXCLUDED.${column}`);
-    await client.query(
-      `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples.join(', ')} `
-      + `ON CONFLICT (${key}) DO UPDATE SET ${updates.join(', ')}`,
-      values,
-    );
+    // 分批：PostgreSQL 每条语句最多 65535 个绑定参数（users 4 列，约 16000 行就超）。
+    for (const batch of batches(records, { sizeOf: (record) => rowOf(collection, record)[2].length })) {
+      const values = [];
+      const tuples = batch.map((record) => {
+        const row = rowOf(collection, record);
+        return `(${row.map((value) => `$${values.push(value)}`).join(', ')})`;
+      });
+      await client.query(
+        `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples.join(', ')} `
+        + `ON CONFLICT (${key}) DO UPDATE SET ${updates.join(', ')}`,
+        values,
+      );
+    }
   }
 
   async function remove(client, collection, keys) {
     if (!keys || !keys.length) return;
     const { table, key } = TABLES[collection];
-    await client.query(`DELETE FROM ${table} WHERE ${key} = ANY($1::text[])`, [keys.map(String)]);
+    // 同样分批：in-list 与绑定参数数量受单语句上限约束。
+    for (const batch of batches(keys)) {
+      await client.query(`DELETE FROM ${table} WHERE ${key} = ANY($1::text[])`, [batch.map(String)]);
+    }
   }
 
   async function write(changeSet) {
