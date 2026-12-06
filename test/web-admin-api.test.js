@@ -382,7 +382,7 @@ function adminViews() {
   const marker = "  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });";
   assert.equal(source.split(marker).length, 2, 'admin startup marker stays unique');
   vm.runInContext(source.replace(marker,
-    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, submitBootstrap };'), api.context);
+    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, submitBootstrap, ssoPanelHTML, collectSso, ssoPayload };'), api.context);
   const v = api.context.adminViews;
   v.S.phase = 'ready'; v.S.view = 'settings'; v.S.seq = 1;
   v.S.settings = {
@@ -568,6 +568,43 @@ test('background SSO admin statistics update only their guide and ignore stale r
   guide.outerHTML = 'unchanged';
   await readSsoAdmins(S.seq - 1);
   assert.equal(guide.outerHTML, 'unchanged');
+});
+
+test('custom SSO callback becomes editable in place, keeps unsaved inputs and can be cleared again', () => {
+  const { S, element, listeners, ssoPanelHTML, collectSso, ssoPayload } = adminViews();
+  S.settings.callbackUrl = 'http://localhost/api/auth/oidc/callback';
+  S.ssoDraft = { ...S.ssoDraft, enabled: false, autoCreateUsers: true, callbackUrl: '', customCallback: false };
+  // 自动生成的地址只读，并提示 localhost 需要设置对外地址。
+  assert.match(ssoPanelHTML(), /id="sso-callback"[^>]*" readonly/);
+  assert.match(ssoPanelHTML(), /PUBLIC_URL=https:\/\/你的域名/);
+  for (const id of ['sso-client-secret', 'sso-scope', 'sso-domains', 'sso-admin-subjects', 'sso-admin-emails']) element(id, '');
+  element('sso-name', '公司 SSO');
+  element('sso-client-id', 'tripwise');
+  element('sso-issuer', 'https://login.example.test');
+  const input = element('sso-callback', S.settings.callbackUrl);
+  const hint = element('sso-callback-hint');
+  const panel = element('settings-sso');
+  panel.outerHTML = 'untouched panel';
+  const box = element('sso-custom-callback');
+
+  box.checked = true;
+  listeners.get('change')({ target: box });
+  assert.equal(input.readOnly, false, 'checking custom callback must make the input editable');
+  assert.equal(panel.outerHTML, 'untouched panel', 'toggling must not re-render the panel');
+  assert.equal(element('sso-issuer').value, 'https://login.example.test');
+  assert.doesNotMatch(hint.textContent, /PUBLIC_URL/);
+  input.value = 'https://trip.example.com/api/auth/oidc/callback';
+  const custom = collectSso();
+  assert.deepEqual(Object.keys(custom.errors), []);
+  assert.equal(ssoPayload(custom.value).callbackUrl, 'https://trip.example.com/api/auth/oidc/callback');
+  assert.doesNotMatch(ssoPanelHTML(), /id="sso-callback"[^>]*" readonly/);
+
+  box.checked = false;
+  listeners.get('change')({ target: box });
+  assert.equal(input.readOnly, true);
+  assert.equal(input.value, S.settings.callbackUrl);
+  // 取消自定义必须提交空值，否则服务端保留旧的自定义地址。
+  assert.equal(ssoPayload(collectSso().value).callbackUrl, '');
 });
 
 test('the admin client stays dependency free and parses as a single IIFE', () => {
