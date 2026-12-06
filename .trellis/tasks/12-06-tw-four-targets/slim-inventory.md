@@ -28,8 +28,8 @@ Counted from git blobs (`.bench-scratch/areas.js`), so CRLF and a blank last lin
 | `web/assets/stock/` images + `credits.json` | 7 | 86 (credits.json) | unchanged | — |
 | Tests `test/**/*.js` | 28 | 5135 | 5143 | +8 |
 | Scripts `scripts/` | 4 | 799 | 799 | 0 |
-| Docs `docs/*.md` | 5 | 589 | 588 | −1 |
-| **Total** | | **18 049** | **17 936** | **−113** |
+| Docs `docs/*.md` | 5 | 589 | 548 | −41 |
+| **Total** | | **18 049** | **17 896** | **−153** |
 
 Individually: `web/assets/api.js` 1403 → 1307, `src/catalog.js` 105 → 5, new
 `web/assets/destinations.js` 112, `app.js` 2516 → 2514, `admin.js` 1742 → 1734,
@@ -171,7 +171,7 @@ fresh clone.
 | `refactor(web): drop legacy auth-config fallback and gateway source label` (`02d2be8`) | `LEGACY_AUTH_CONFIG` + 404 branch, `gateway` label, stale comment | server always answers 200 (`routes/auth.js`); `db.js:134` stores only local\|huawei\|sso; `web-api.test.js:122` updated |
 | `style(web): drop icon entries no call site requests` (`02e9882`) | `ICONS.sparkle`, `ICONS.server`, `icons.menu` | literal grep over `web/**` = 0 uses; every other icon key is a literal `ic('x')` argument or a table value (TYPE/CAT/BOOK_ICON/NAV/meta), enumerated |
 | `style(web): drop admin reload-settings action no button emits` (`33b8123`) | 1 dispatch line | 0 `data-action="reload-settings"` in `admin.js`/`admin.html`; the settings error panel emits `data-action="reload"` instead |
-
+| `docs(deploy): drop the upgrade-from-.env section and its migration table` (`aecafea`) | `deploy.md` 42 lines, `sso.md` 4 lines | never deployed ⇒ no operator upgrades from a pre-panel `.env`; the 28-row old-variable table and the OAuth2-gateway paragraph describe a migration nobody performs; the rollback line stays under "自动更新与固定版本" |
 CSS proof (references counted outside the CSS file itself, so `.btn-sm` inside `.btn-icon.btn-sm` does not
 count): `.chip-sm`, `.btn-sm` (0 refs; `field-sm` also 0 but its rule is scoped `.inline-form .field-sm` and
 `inline-form` is used), `.od-touch`, `.od-screen`, `.od-scroll`, `.od-spacer`, `.od-keep`, `.od-lines-2`,
