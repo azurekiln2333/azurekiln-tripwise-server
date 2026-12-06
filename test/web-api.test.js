@@ -11,7 +11,7 @@ const tokens = { access_token: 'test-access', refresh_token: 'test-refresh', exp
 test('browser sandbox loads the client and connects to a healthy API', async () => {
   const { TW, requests } = loadApi({ fetchImpl: healthy });
   assert.equal((await TW.connect()).mode, 'remote');
-  assert.equal(requests[0].url, 'http://localhost:8787/api/health');
+  assert.equal(requests[0].url, 'http://localhost:17652/api/health');
   assert.equal(TW.session(), null);
   assert.equal(typeof TW.authConfig, 'function');
   assert.equal('sso' in TW, false, '浏览器端 SSO 入口存储已移除，改由管理设置与服务端配置');
@@ -19,13 +19,13 @@ test('browser sandbox loads the client and connects to a healthy API', async () 
 
 test('http pages use their own origin and ignore a stale saved base', async () => {
   const { TW, requests, localStorage } = loadApi({ href: 'https://trip.example.com/', fetchImpl: healthy,
-    storage: { 'tw.base': JSON.stringify('http://localhost:8787') } });
+    storage: { 'tw.base': JSON.stringify('http://localhost:17652') } });
   const c = await TW.connect();
   assert.equal(c.base, 'https://trip.example.com');
   assert.equal(c.sameOrigin, true);
   assert.equal(c.explicitBase, false);
   assert.equal(requests[0].url, c.base + '/api/health');
-  assert.equal(JSON.parse(localStorage.getItem('tw.base')), 'http://localhost:8787');
+  assert.equal(JSON.parse(localStorage.getItem('tw.base')), 'http://localhost:17652');
 });
 
 test('only an explicit api override is saved', async () => {
@@ -63,7 +63,7 @@ test('demo requires a query or a tab-scoped explicit opt-in', async () => {
 test('a local file may enter demo when localhost is unreachable', async () => {
   const { TW, requests } = loadApi({ href: 'file:///C:/web/index.html' });
   assert.equal((await TW.connect()).mode, 'demo');
-  assert.equal(requests[0].url, 'http://localhost:8787/api/health');
+  assert.equal(requests[0].url, 'http://localhost:17652/api/health');
 });
 
 test('SSO code is captured synchronously, exchanged once without bearer, and persisted', async () => {

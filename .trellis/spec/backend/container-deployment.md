@@ -7,18 +7,17 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 ## 2. Signatures
 
 - Runtime command: `docker-entrypoint.sh <command...>`; root invocation prepares `DATA_DIR`, best-effort assigns it to `node:node`, then uses `setpriv` to execute as `node`. Non-root invocation executes the command directly.
-- Pull deployment: `docker compose -f docker-compose.yaml up -d`. The default GHCR package is public and pulls anonymously without Docker login.
-- Optional custom private image: add `-f docker-compose.private.yaml` so Watchtower can read `config.json`.
-- Source build: `docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build`.
-- Admin recovery: stop `tripwise`, run `docker compose -f docker-compose.yaml run --rm --no-deps tripwise node scripts/grant-admin.js <account>`, then start it again. Never access the JSON store concurrently from this one-off writer.
+- Exactly two Compose files: `docker-compose.yml` (pull) and `docker-compose.build.yml` (build override). Both use the `.yml` extension; there is no private-image override.
+- Pull deployment: `docker compose -f docker-compose.yml up -d`. The default GHCR package is public and pulls anonymously without Docker login.
+- Source build: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+- Admin recovery: stop `tripwise`, run `docker compose -f docker-compose.yml run --rm --no-deps tripwise node scripts/grant-admin.js <account>`, then start it again. Never access the JSON store concurrently from this one-off writer.
 
 ## 3. Contracts
 
-- Image listens on container port `8787`; `HOST=0.0.0.0`, `PORT=8787`, `DATA_DIR=/app/data`. Persistent host data is `./data`.
-- `TRIPWISE_IMAGE` selects the pull image; unset or empty uses the GHCR `latest` default. Use `sha-<short-commit>` for a fixed rollback image.
-- `TRIPWISE_BIND_HOST` defaults to `127.0.0.1`; `TRIPWISE_PORT` defaults to `8787`.
-- `COMPOSE_PROJECT_NAME` defaults to `tripwise` and is also the Watchtower scope. `WATCHTOWER_POLL_INTERVAL` defaults to `600` seconds. The pull deployment enables Watchtower for the Tripwise service; the build override disables it and places the Watchtower service behind the `auto-update` profile.
-- `DOCKER_CONFIG_DIR` is optional. It only matters when the GHCR package is private and `docker-compose.private.yaml` is layered on; it then points at the host directory containing `config.json`, and Watchtower reads that file at `/config.json`. Log in with a credential that has package-read access; do not store the token in the project `.env`. The default `docker-compose.yaml` must not reference `config.json`, so a public image runs out of the box without any Docker credential file.
+- Every tunable Compose value is a `${VAR:-default}` reference, read from `.env` or the shell environment. Never hard-code a value that a deployer could need to change. The `.env` file is optional (`env_file: [{path: .env, required: false}]`, Docker Compose ≥ 2.24): with no `.env`, with the template copied verbatim, or with any variable left empty, Compose must resolve to the defaults below and the stack must start.
+- Application defaults: `HOST=0.0.0.0`, `PORT=17652`, `DATA_DIR=/app/data` in the image. Compose passes the same `${HOST:-0.0.0.0}`, `${PORT:-17652}` and `${DATA_DIR:-/app/data}` into `environment`, and uses `${PORT}` as the container side of the port mapping and `${DATA_DIR}` as the mount target. One variable therefore drives both the server and the wiring around it, whether it comes from `.env` or the shell. The image `HEALTHCHECK` reads `process.env.PORT`.
+- Host-side variables: `TRIPWISE_BIND_HOST` (`127.0.0.1`), `TRIPWISE_PORT` (`17652`), `TRIPWISE_DATA_DIR` (`./data`), `TRIPWISE_IMAGE` (GHCR `latest`; use `sha-<short-commit>` to pin a rollback), `TRIPWISE_BUILD_IMAGE` (`tripwise:local`), `TRIPWISE_RESTART` (`unless-stopped`), `TRIPWISE_AUTO_UPDATE` (`true`), `TRIPWISE_LOG_MAX_SIZE` (`10m`), `TRIPWISE_LOG_MAX_FILE` (`3`).
+- Watchtower variables: `COMPOSE_PROJECT_NAME` (`tripwise`, also the Watchtower scope), `WATCHTOWER_IMAGE` (`nickfedor/watchtower:1.23.2`), `WATCHTOWER_RESTART`, `WATCHTOWER_POLL_INTERVAL` (`600` s), `WATCHTOWER_CLEANUP` (`true`), `DOCKER_SOCKET` (`/var/run/docker.sock`). `WATCHTOWER_LABEL_ENABLE` stays fixed at `true`; making it configurable would let one setting update every container on the host. Watchtower mounts only the Docker socket and reads no credential file. The build override disables Watchtower for the app and puts the Watchtower service behind the `auto-update` profile.
 - `JWT_SECRET` is required for production. `SETTINGS_ENCRYPTION_KEY` is recommended. Behind a TLS reverse proxy set `PUBLIC_URL=https://<host>` and `TRUST_PROXY=1`.
 - `.env.example` leaves `APP_VERSION` commented out. Compose `env_file: .env` injects empty values too, so an uncommented empty `APP_VERSION` would override the version baked into the image. Override only with an explicit value; the template path is asserted in the smoke test and the published image.
 - `.dockerignore` is allowlist-based. The image includes only app files and the explicitly approved scripts; runtime `data/`, `.env`, `.trellis/`, reference material, and test-only scripts must not enter the image.
@@ -35,13 +34,16 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 | CI registration data invalid | Smoke test uses an email accepted by the real auth validator and fails on non-2xx |
 | Image has an unapproved root/script file | Fail the image allowlist assertion |
 | Template `.env.example` used as compose `env_file` | `APP_VERSION` stays absent from the resolved environment; an explicit value still overrides |
+| No `.env` file at all | Both Compose files still parse; every value resolves to its default and the service becomes healthy |
+| `.env` sets `PORT` / `DATA_DIR` | Container env, port-mapping target and mount target all follow the same value; HEALTHCHECK stays healthy |
 | Published package is not public, expected tag missing from digest, or either architecture missing | Fail the publication check; do not attempt to change visibility |
 | Package is public | Default pull deployment and Watchtower update anonymously; publication check pulls with an empty Docker credential config |
 | Release target already exists | Skip creation; otherwise create it using explicit `--repo` and `--verify-tag` |
 
 ## 5. Good / base / bad cases
 
-- Good: pull deployment starts with `docker compose -f docker-compose.yaml up -d` and persists `./data`; a public image needs no login, a private one adds `docker-compose.private.yaml` so Watchtower can read the same Docker credential configuration.
+- Good: pull deployment starts with `docker compose -f docker-compose.yml up -d`, with or without `.env`, and persists `TRIPWISE_DATA_DIR`; the public image needs no login.
+- Bad: hard-code `PORT: "17652"` in Compose `environment` or as the mapping target. A `.env` `PORT` is then silently overridden, or the server listens on a port nothing maps to.
 - Base: build deployment works offline from source and does not run Watchtower by default.
 - Bad: bind `./data` without checking `db.json` ownership, or execute `grant-admin.js` beside the live server; concurrent JSON writes can lose data.
 - Bad: use broad `!scripts/**` dockerignore exceptions. Exclude `scripts/**` first, then re-include only approved files to keep test scripts out of production images.
@@ -50,7 +52,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 
 - `npm test` remains green before each commit.
 - `bash -n scripts/ci-docker-smoke.sh`; parse `.github/workflows/ci.yml` as YAML and statically verify the image conditions, explicit latest flavor, default-branch-only sha tag, explicit GH repo, and email test fixture.
-- GitHub Actions `docker-smoke`: build image; assert image and script allowlist; verify root and non-root entrypoint behavior, application PID 1 UID, persistent directory and DB ownership, healthcheck, HTML/API routes, both Compose configurations plus the private override, that the template `.env.example` does not inject `APP_VERSION`, that the default Compose Watchtower mounts only the Docker socket, and that only the private override mounts `config.json`.
+- GitHub Actions `docker-smoke`: build image; assert image and script allowlist; verify root and non-root entrypoint behavior, application PID 1 UID, persistent directory and DB ownership, healthcheck, HTML/API routes; resolve both Compose files with no `.env`, with the template, and with a custom `.env` (defaults, `APP_VERSION` absent unless set, port/mount/env following `PORT`/`DATA_DIR`, Watchtower mounting only the Docker socket); then `compose up` the built image with no `.env` and with a custom `PORT` until healthy.
 - On main/tag publication, verify repository public, package visibility exactly `public`, actual digest tags, amd64+arm64, image payload and an exact `APP_VERSION`, then write the redacted summary.
 
 ## 7. Wrong vs correct

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const DEFAULT_BASE = 'http://localhost:8787';
+  const DEFAULT_BASE = 'http://localhost:17652';
   const DEMO_ACCOUNT = { account: '13800138000', password: 'tripwise' };
   const SSO_ERRORS = Object.freeze({
     sso_disabled: 'SSO 登录未开启',

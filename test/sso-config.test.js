@@ -169,7 +169,7 @@ test('callbackUrl 校验与计算顺序：存储值 → PUBLIC_URL → 请求头
     'https://trip.example.test/api/auth/oidc/callback',
   );
 
-  const request = { headers: { host: 'internal:8787', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'trip.example.test' }, socket: {} };
+  const request = { headers: { host: 'internal:17652', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'trip.example.test' }, socket: {} };
   assert.equal(
     ssoConfig.computeCallbackUrl(request, stored({ callbackUrl: 'https://explicit.test/cb' }), { trustProxy: true }),
     'https://explicit.test/cb',
@@ -185,7 +185,7 @@ test('callbackUrl 校验与计算顺序：存储值 → PUBLIC_URL → 请求头
   // TRUST_PROXY 关闭时不信任转发头。
   assert.equal(
     ssoConfig.computeCallbackUrl(request, stored(), { publicUrl: '', trustProxy: false }),
-    'http://internal:8787/api/auth/oidc/callback',
+    'http://internal:17652/api/auth/oidc/callback',
   );
 });
 

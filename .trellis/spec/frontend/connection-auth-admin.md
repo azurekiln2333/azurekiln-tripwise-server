@@ -43,7 +43,7 @@ loadApi({ href, fetchImpl, storage, sessionStorage } = {})
 | `offline` | HTTP(S) probe failed | Display connection failure/retry; never create demo data |
 | `demo` | `?demo=1`, explicit tab opt-in, or failed `file://` probe | Browser demo store only |
 
-- HTTP(S) initial base is `location.origin`, ignoring stale saved `tw.base`. `?api=` or an explicit connect base overrides it and is persisted. File preview may use stored base or `http://localhost:8787`.
+- HTTP(S) initial base is `location.origin`, ignoring stale saved `tw.base`. `?api=` or an explicit connect base overrides it and is persisted. File preview may use stored base or `http://localhost:17652`.
 - `connect` probes health with a 4-second abort timer and ignores stale probe completion via `connectionGeneration`. It resets session and auth-config cache before establishing the new connection.
 - `useDemo` stores `tw.demo.optin=1` in **sessionStorage**. `leaveDemo` removes it and `?demo=1`, then reconnects. Do not turn a persistent localStorage marker into production demo opt-in.
 - Sessions use `tw.session.remote@<base>` or `tw.session.demo` and include `{ access_token, refresh_token, expires_at, user, scope, uid }`. If localStorage is unavailable, the shared store falls back to memory. Views and admin-api must not maintain another token store.

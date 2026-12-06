@@ -2,7 +2,7 @@
 
 ## 服务连接
 
-通过 HTTP 或 HTTPS 打开网站时，客户端默认请求当前页面的同源服务；旧版浏览器保存的 API 地址不会覆盖同源地址。需要临时连接其他 API 时，可使用 `?api=https%3A%2F%2Fapi.example.com`，连接成功后该显式地址会保存为 `tw.base`。使用 `file://` 打开静态文件时，客户端探测 `http://localhost:8787`。
+通过 HTTP 或 HTTPS 打开网站时，客户端默认请求当前页面的同源服务；旧版浏览器保存的 API 地址不会覆盖同源地址。需要临时连接其他 API 时，可使用 `?api=https%3A%2F%2Fapi.example.com`，连接成功后该显式地址会保存为 `tw.base`。使用 `file://` 打开静态文件时，客户端探测 `http://localhost:17652`。
 
 ### 跨源 API 的可信来源
 

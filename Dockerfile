@@ -12,7 +12,7 @@ LABEL org.opencontainers.image.title="azurekiln-tripwise-server" \
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    PORT=8787 \
+    PORT=17652 \
     DATA_DIR=/app/data \
     APP_VERSION=${APP_VERSION}
 
@@ -24,8 +24,8 @@ COPY scripts/ ./scripts/
 COPY --chmod=0755 docker-entrypoint.sh ./docker-entrypoint.sh
 RUN command -v setpriv
 
-EXPOSE 8787
+EXPOSE 17652
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:8787/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||17652)+'/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["node", "src/server.js"]
