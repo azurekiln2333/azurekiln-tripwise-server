@@ -31,8 +31,6 @@ test('public config and server enforce effective disabled login methods before v
   assert.deepEqual(config, {
     authMode: 'local', methods: { password: false, register: false, huawei: false, sso: true },
     sso: { providerName: '测试 SSO', loginUrl: '/api/auth/oidc/login' },
-    // 该 DATA_DIR 里没有管理员，所以初始化码入口开放。
-    bootstrapOpen: true,
   });
   for (const endpoint of ['login', 'register', 'huawei']) {
     const response = await post(server, '/api/auth/' + endpoint);

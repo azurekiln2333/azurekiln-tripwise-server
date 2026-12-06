@@ -70,8 +70,6 @@ function authConfig(ctx) {
   ctx.json(200, {
     authMode: 'local', methods,
     sso: methods.sso ? { providerName: settings.getSsoStatus().providerName, loginUrl: '/api/auth/oidc/login' } : null,
-    // 还没有管理员时为 true，管理后台据此给已登录用户显示「输入初始化码」。
-    bootstrapOpen: require('../bootstrap').isOpen(),
   });
 }
 

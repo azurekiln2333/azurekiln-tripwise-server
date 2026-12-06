@@ -32,7 +32,6 @@ require('./routes/admin').registerRoutes(router);
 require('./routes/oidc').registerRoutes(router);
 require('./routes/admin-sso').registerRoutes(router);
 require('./routes/admin-settings').registerRoutes(router);
-require('./routes/bootstrap').registerRoutes(router);
 
 function cors(req, res) {
   const origins = appSettings.corsOrigins();
@@ -187,15 +186,20 @@ async function shutdown() {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);
 
 async function main() {
+  // 连接、实例锁、迁移、全量载入都要在监听之前完成。
   await db.init();
-  const bootstrapCode = require('./bootstrap').prepareOnStartup();
+  // 没有可用管理员时创建初始管理员，初始密码只打印到启动日志，数据库只存哈希。
+  const initialAdmin = require('./bootstrap').ensureAdmin();
+  // 启动期的写入（初始管理员、审计）在监听前提交，失败即不启动。
+  await db.flush();
   server.listen(config.port, config.host, () => {
+    // 初始管理员行先于 listening 行输出：等待 listening 的脚本和测试此时已能读到它。
+    if (initialAdmin) {
+      console.log(`[tripwise-server] 初始管理员账号 ${initialAdmin.account} 初始密码 ${initialAdmin.password}（打开 /admin 登录后请立即修改密码）`);
+    }
     console.log(`[tripwise-server] listening on http://localhost:${server.address().port}`);
     console.log(`[tripwise-server] authMode=local`);
     console.log(`[tripwise-server] store=sql`);
-    if (bootstrapCode) {
-      console.log(`[tripwise-server] 尚无管理员：登录后打开 /admin 输入初始化码 ${bootstrapCode}（单次有效，重启后更换）`);
-    }
   });
 }
 

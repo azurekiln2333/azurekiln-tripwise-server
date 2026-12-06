@@ -45,8 +45,8 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
   try {
     const initial = initialData ? structuredClone(initialData) : {};
     if (seed) {
-      seed.admins = seed.admins || [];
-      initial.users = [...(initial.users || []), ...seed.admins.map((admin) => ({
+      const admins = seed.admins || [];
+      initial.users = [...(initial.users || []), ...admins.map((admin) => ({
         id: admin.id || `seed-admin-${admin.account}`,
         account: String(admin.account).trim().toLowerCase(),
         nickname: admin.nickname || '管理员',
@@ -116,7 +116,7 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
     child,
     dataDir,
     database: database.url,
-    dataDirPath: extraEnv.DATA_DIR || dataDir,
+    databaseName: database.database,
     stop,
     output: () => output,
     stderr: () => errors,

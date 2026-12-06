@@ -262,12 +262,6 @@ function scheduleSave() {
   markSettings(load());
 }
 
-/** 保留同步签名；调用方应优先改用 `await db.flush()`。 */
-function saveNow() {
-  scheduleSave();
-  if (adapter) flush().catch((err) => console.error('[db] flush failed:', err.message));
-}
-
 // ---------- users ----------
 
 function findUserByHuaweiId(unionId, openId) {
@@ -493,7 +487,6 @@ module.exports = {
   close,
   isDirty,
   load,
-  saveNow,
   scheduleSave,
   listUsers,
   saveUser,
