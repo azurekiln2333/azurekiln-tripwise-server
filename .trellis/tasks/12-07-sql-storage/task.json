@@ -12,7 +12,7 @@
   "assignee": "lichengyu",
   "createdAt": "2026-12-07",
   "completedAt": null,
-  "branch": "main",
+  "branch": "feat/sql-storage",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
