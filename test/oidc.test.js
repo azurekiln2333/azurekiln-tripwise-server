@@ -39,6 +39,21 @@ async function beginLogin(base, { next = '/admin', cookie = '' } = {}) {
   return { login, authorize, callback };
 }
 
+const ROOT_ADMIN = { account: 'root@corp.test', password: 'root-pass-1', nickname: 'Root' };
+
+/** 预置一份已保存的 SSO 设置（替代已移除的 SSO_ENABLED / OIDC_* 环境变量播种）。 */
+function ssoSeed(idp, { enabled = true, adminSubjects = [] } = {}) {
+  return {
+    OIDC_ALLOW_INSECURE_HTTP: '1',
+    seed: {
+      sso: {
+        enabled, issuer: idp.issuer, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
+        scope: 'openid profile email', autoCreateUsers: true, adminSubjects,
+      },
+    },
+  };
+}
+
 async function firstServer(extraEnv) {
   const server = await startServer(extraEnv);
   return server;
@@ -46,14 +61,7 @@ async function firstServer(extraEnv) {
 
 test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-    OIDC_ADMIN_SUBJECTS: 'mock-subject',
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true, adminSubjects: ['mock-subject'] }));
   try {
     const { login, callback } = await beginLogin(server.base);
     assert.equal(login.status, 302);
@@ -97,13 +105,7 @@ test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', asyn
 
 test('失败原因码：state 不匹配、事务缺失、IdP 报错', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     // 没有事务 cookie 直接打回调 → transaction_expired
     const noCookie = await fetch(`${server.base}/api/auth/oidc/callback?code=x&state=y`, { redirect: 'manual' });
@@ -137,13 +139,7 @@ test('失败原因码：state 不匹配、事务缺失、IdP 报错', async () =
 
 test('失败原因码：ID Token 被篡改时 invalid_id_token', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, tamper: 'badSignature' });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     const { callback } = await beginLogin(server.base, { next: '/' });
     assert.equal(callback.status, 302);
@@ -156,13 +152,7 @@ test('失败原因码：ID Token 被篡改时 invalid_id_token', async () => {
 
 test('SSO 未启用时 login 返回 sso_disabled', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '0',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: false }));
   try {
     const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
     assert.equal(login.status, 302);
@@ -175,13 +165,7 @@ test('SSO 未启用时 login 返回 sso_disabled', async () => {
 
 test('next 不在白名单时回落到 /', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     const login = await fetch(`${server.base}/api/auth/oidc/login?next=${encodeURIComponent('https://evil.test')}`, {
       redirect: 'manual',
@@ -202,13 +186,7 @@ test('next 不在白名单时回落到 /', async () => {
 
 test('ID Token 篡改：nonce/aud/iss/过期/签名一律 invalid_id_token', async (t) => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     for (const tamper of ['wrongNonce', 'wrongAud', 'wrongIss', 'expired', 'badSignature']) {
       await t.test(tamper, async () => {
@@ -232,13 +210,7 @@ test('ID Token 篡改：nonce/aud/iss/过期/签名一律 invalid_id_token', asy
 
 test('回调缺少授权码时 missing_code', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
     const jar = cookieFrom(login);
@@ -257,13 +229,7 @@ test('回调缺少授权码时 missing_code', async () => {
 
 test('事务只能使用一次：同一 cookie 重复回调为 transaction_expired', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     const login = await fetch(`${server.base}/api/auth/oidc/login?next=/`, { redirect: 'manual' });
     const jar = cookieFrom(login);
@@ -283,13 +249,7 @@ test('事务只能使用一次：同一 cookie 重复回调为 transaction_expir
 
 test('坏 cookie（无法 percent-decode）按缺失事务处理，返回 transaction_expired 而非 500', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    SSO_ENABLED: '1',
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT_ID,
-    OIDC_CLIENT_SECRET: CLIENT_SECRET,
-  });
+  const server = await firstServer(ssoSeed(idp, { enabled: true }));
   try {
     const login = await fetch(`${server.base}/api/auth/oidc/login?next=/admin`, { redirect: 'manual' });
     assert.equal(login.status, 302);
@@ -311,7 +271,7 @@ test('坏 cookie（无法 percent-decode）按缺失事务处理，返回 transa
 
 test('管理员关闭 SSO 后，进行中的 callback 与 exchange 都被拒绝', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
@@ -340,7 +300,7 @@ test('管理员关闭 SSO 后，进行中的 callback 与 exchange 都被拒绝'
 
 test('关闭 SSO 前已签发的 sso_code 在 exchange 时被拒绝', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
@@ -372,7 +332,7 @@ test('域名白名单要求 email_verified === true：未验证为 not_allowed',
     clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
     claims: { sub: 'unverified-sub', email: 'user@corp.test', email_verified: false },
   });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     const saved = await putSettings(server.base, token, ssoPayload(idp, { allowedEmailDomains: ['corp.test'] }));
@@ -392,7 +352,7 @@ test('本地同邮箱账号不会被 SSO 登录接管', async () => {
     clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
     claims: { sub: 'takeover-sub', email: 'victim@corp.test', email_verified: true },
   });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     // 先注册一个本地账号，account 与 SSO email 本地部分一致。
     const local = await fetch(`${server.base}/api/auth/register`, {
@@ -435,7 +395,7 @@ test('本地同邮箱账号不会被 SSO 登录接管', async () => {
 
 test('停用的 SSO 账号登录为 account_disabled', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     await putSettings(server.base, token, ssoPayload(idp, { adminSubjects: [] }));
@@ -469,7 +429,7 @@ test('停用的 SSO 账号登录为 account_disabled', async () => {
 
 test('任何响应、审计与 db.json 都不含 clientSecret 明文', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     const saved = await putSettings(server.base, token, ssoPayload(idp));
@@ -515,7 +475,7 @@ test('任何响应、审计与 db.json 都不含 clientSecret 明文', async () 
 
 test('丢失 master.key 时登录返回 discovery_failed 而不是崩溃', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);
@@ -536,14 +496,8 @@ test('丢失 master.key 时登录返回 discovery_failed 而不是崩溃', async
   }
 });
 
-async function adminToken(base, account = 'root@corp.test') {
-  const registered = await fetch(`${base}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ account, nickname: 'Root', password: 'root-pass-1' }),
-  });
-  assert.equal(registered.status, 201);
-  // ADMIN_ACCOUNTS 在启动时提权，注册后直接登录拿令牌。
+async function adminToken(base, account = ROOT_ADMIN.account) {
+  // 管理员已由 seed 预置，直接登录拿令牌。
   const login = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -579,10 +533,7 @@ async function putSettings(base, token, payload) {
 
 test('管理端保存 SSO 设置、测试连接，并隐藏 secret', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({
-    OIDC_ALLOW_INSECURE_HTTP: '1',
-    ADMIN_ACCOUNTS: 'root@corp.test',
-  });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
 
@@ -624,7 +575,7 @@ test('域名白名单拒绝时回调返回 not_allowed', async () => {
     clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
     claims: { sub: 'outside-sub', email: 'user@blocked.test', email_verified: true },
   });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     const saved = await putSettings(server.base, token, ssoPayload(idp, { allowedEmailDomains: ['corp.test'] }));
@@ -641,7 +592,7 @@ test('域名白名单拒绝时回调返回 not_allowed', async () => {
 
 test('只会 SSO 登录的端到端：adminSubjects 提权后关闭密码登录', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     await putSettings(server.base, token, ssoPayload(idp, { adminSubjects: [] }));
@@ -704,7 +655,7 @@ test('只会 SSO 登录的端到端：adminSubjects 提权后关闭密码登录'
 
 test('上游 /token 等待期间管理员关闭 SSO：回调不得创建用户或签发 sso_code', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', ADMIN_ACCOUNTS: 'root@corp.test' });
+  const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
     const token = await adminToken(server.base);
     assert.equal((await putSettings(server.base, token, ssoPayload(idp))).status, 200);

@@ -252,50 +252,6 @@ function requestIsSecure(req, options = {}) {
   return Boolean(req && req.socket && req.socket.encrypted);
 }
 
-// ---------- env 首次播种 ----------
-
-function envSeed() {
-  const sso = config.sso || {};
-  return {
-    enabled: sso.enabled === true,
-    providerName: sso.providerName,
-    issuer: sso.issuer,
-    clientId: sso.clientId,
-    clientSecret: sso.clientSecret,
-    scope: sso.scopes,
-    adminSubjects: sso.adminSubjects,
-    adminEmails: sso.adminEmails,
-  };
-}
-
-function seedFromEnv(current, options = {}) {
-  const stored = normalizeStored(current);
-  // 面板保存的配置优先：只要已有 issuer 就不再让环境变量覆盖。
-  if (stored.issuer) return { stored, changed: false, warnings: [] };
-  const seed = options.seed || envSeed();
-  if (!text(seed.issuer) && !text(seed.clientId)) return { stored, changed: false, warnings: [] };
-  const warnings = [];
-  let validated;
-  const encrypt = options.encrypt || secretbox.encrypt;
-  try {
-    validated = validate({
-      enabled: seed.enabled === true,
-      providerName: seed.providerName,
-      issuer: seed.issuer,
-      clientId: seed.clientId,
-      clientSecret: text(seed.clientSecret) || null,
-      scope: seed.scope,
-      adminSubjects: seed.adminSubjects || [],
-      adminEmails: seed.adminEmails || [],
-    }, stored, { ...options, encrypt });
-  } catch (error) {
-    if (!(error instanceof SsoConfigError)) throw error;
-    // 环境变量写错时不要阻断启动：保留空配置并提示。
-    return { stored, changed: false, warnings: [`SSO 环境变量未生效：${error.message}`] };
-  }
-  return { stored: validated, changed: true, warnings };
-}
-
 // ---------- 显式适配器（server 侧绑定 db / 审计） ----------
 
 /**
@@ -339,13 +295,6 @@ function createSsoConfig(db, settings) {
     return sanitize(readStored());
   }
 
-  function applySeed() {
-    const result = seedFromEnv(readStored());
-    if (result.changed) persist({ ...result.stored, updatedAt: null });
-    for (const warning of result.warnings) console.warn('[sso]', warning);
-    return result;
-  }
-
   /**
    * 保存面板提交的 SSO 设置。
    * 关闭 SSO 前必须过 C2 的防锁死护栏：只剩 SSO 登录且没有可用的 SSO 管理员时抛 409，
@@ -381,7 +330,7 @@ function createSsoConfig(db, settings) {
     return { ...draft, hasClientSecret: Boolean(draft.clientSecretEnc) };
   }
 
-  return { getStored, getDecrypted, getSanitized, applySeed, save, verifyDraft, callbackUrlFor: (req) => computeCallbackUrl(req, readStored()) };
+  return { getStored, getDecrypted, getSanitized, save, verifyDraft, callbackUrlFor: (req) => computeCallbackUrl(req, readStored()) };
 }
 
 module.exports = {
@@ -397,8 +346,6 @@ module.exports = {
   computeCallbackUrl,
   callbackFromPublicUrl,
   requestIsSecure,
-  seedFromEnv,
-  envSeed,
   createSsoConfig,
   CALLBACK_PATH,
   DEFAULT_PROVIDER_NAME,

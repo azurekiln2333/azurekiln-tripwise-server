@@ -44,7 +44,6 @@ function register(ctx) {
           });
         }
         user.gatewaySub = gatewaySub;
-        if (config.adminAccounts.includes(user.account)) user.role = 'admin';
         db.saveUser(user);
         ctx.json(201, { user: auth.publicUser(user), gateway: true });
       } catch (err) {
@@ -140,6 +139,8 @@ function authConfig(ctx) {
   ctx.json(200, {
     authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local', methods,
     sso: methods.sso ? { providerName: settings.getSsoStatus().providerName, loginUrl: '/api/auth/oidc/login' } : null,
+    // 还没有管理员时为 true，管理后台据此给已登录用户显示「输入初始化码」。
+    bootstrapOpen: require('../bootstrap').isOpen(),
   });
 }
 

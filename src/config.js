@@ -30,10 +30,6 @@ function boundedTimeoutMs(value) {
   return Math.max(1000, Math.min(parsed, 120000));
 }
 
-function splitList(value) {
-  return String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
-}
-
 // 仅信任部署者显式配置的 HTTP(S) origin；拒绝凭据、路径、query/hash、通配符与无效协议。
 // 错误信息不回显原值，避免把疑似密钥写进日志。
 function parseWebApiOrigins(value) {
@@ -86,7 +82,6 @@ module.exports = {
   refreshTokenTtlSeconds: parseInt(process.env.REFRESH_TOKEN_TTL || '2592000', 10), // 30d
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',
-  adminAccounts: (process.env.ADMIN_ACCOUNTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   forcePasswordLogin: process.env.FORCE_PASSWORD_LOGIN === '1',
 
   // LLM credentials are read only by the server process and are never exposed
@@ -130,16 +125,4 @@ module.exports = {
   // 仅开发/测试:允许 http://localhost 与 http://127.0.0.1 作为 issuer。
   oidcAllowInsecureHttp: process.env.OIDC_ALLOW_INSECURE_HTTP === '1',
 
-  // ---- SSO 首次播种（仅当 db.settings.sso.issuer 为空时生效） ----
-  // 面板保存的配置优先,这里只负责容器化部署时不进面板也能用环境变量打开 SSO。
-  sso: {
-    enabled: process.env.SSO_ENABLED === '1',
-    providerName: (process.env.SSO_PROVIDER_NAME || '').trim(),
-    issuer: (process.env.OIDC_ISSUER || '').trim(),
-    clientId: (process.env.OIDC_CLIENT_ID || '').trim(),
-    clientSecret: (process.env.OIDC_CLIENT_SECRET || '').trim(),
-    scopes: (process.env.OIDC_SCOPES || '').trim(),
-    adminSubjects: splitList(process.env.OIDC_ADMIN_SUBJECTS),
-    adminEmails: splitList(process.env.OIDC_ADMIN_EMAILS).map((item) => item.toLowerCase()),
-  },
 };

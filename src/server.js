@@ -30,6 +30,7 @@ aiRoutes.registerRoutes(router);
 require('./routes/admin').registerRoutes(router);
 require('./routes/oidc').registerRoutes(router);
 require('./routes/admin-sso').registerRoutes(router);
+require('./routes/bootstrap').registerRoutes(router);
 
 function cors(req, res) {
   if (!config.corsOrigins.length) res.setHeader('Access-Control-Allow-Origin', '*');
@@ -131,8 +132,8 @@ const server = http.createServer(async (req, res) => {
 db.load();
 db.pruneRevoked();
 
-// SSO 环境变量首次播种：仅当 db.settings.sso.issuer 为空时生效，面板保存的配置优先。
-require('./sso-config').createSsoConfig(db, require('./settings')).applySeed();
+// 没有管理员时生成一次性初始化码，只打印到启动日志，db.json 只存摘要。
+const bootstrapCode = require('./bootstrap').prepareOnStartup();
 
 server.listen(config.port, config.host, () => {
   const oauth2 = require('./oauth2');
@@ -143,6 +144,9 @@ server.listen(config.port, config.host, () => {
     console.log(`[tripwise-server] introspectionUrl=${config.oauth2.introspectionUrl || '(未配置,登录后无法校验网关令牌!)'}`);
   }
   console.log(`[tripwise-server] dataDir=${config.dataDir}`);
+  if (bootstrapCode) {
+    console.log(`[tripwise-server] 尚无管理员：登录后打开 /admin 输入初始化码 ${bootstrapCode}（单次有效，重启后更换）`);
+  }
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

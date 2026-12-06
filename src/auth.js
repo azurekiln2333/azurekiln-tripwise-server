@@ -205,7 +205,6 @@ function registerGatewaySession({ token, tokenType, userId, version = null, expi
 }
 
 function recordLogin(user) {
-  if (config.adminAccounts.includes(user.account)) user.role = 'admin';
   user.lastLoginAt = new Date().toISOString();
   db.saveUser(user);
 }

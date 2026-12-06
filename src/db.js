@@ -65,10 +65,6 @@ function migrate(data) {
       role: 'user', disabled: false, email: null, ssoIssuer: null, ssoSubject: null,
       updatedAt: user.createdAt || now, lastLoginAt: null, tokensValidAfter: null,
     });
-    if (config.adminAccounts.includes(user.account) && user.role !== 'admin') {
-      user.role = 'admin';
-      changed = true;
-    }
   }
   for (const key of ['loginMethods', 'sso']) {
     if (!data.settings[key] || typeof data.settings[key] !== 'object' || Array.isArray(data.settings[key])) {
@@ -136,7 +132,7 @@ function createUser({ account, nickname, passwordHash, source, huaweiUnionId, hu
     source: source || 'local', // local | gateway
     huaweiUnionId: huaweiUnionId || null,
     huaweiOpenId: huaweiOpenId || null,
-    role: config.adminAccounts.includes(String(account).trim().toLowerCase()) ? 'admin' : role,
+    role,
     disabled: false, email, ssoIssuer, ssoSubject,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(), lastLoginAt: null, tokensValidAfter: null,
