@@ -37,10 +37,13 @@ trap cleanup EXIT
 docker build --build-arg APP_VERSION=ci -t "$IMAGE" .
 
 # 未启动的镜像只能包含白名单；运行后才由入口创建 data/。
+# 运行镜像按 package-lock.json 安装 pg / mysql2，因此多了 node_modules 与 package-lock.json。
 docker run --rm --network none --entrypoint node "$IMAGE" -e '
   const assert = require("node:assert/strict");
   const fs = require("node:fs");
-  assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "package.json", "scripts", "src", "web"]);
+  assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "node_modules", "package-lock.json", "package.json", "scripts", "src", "web"]);
+  require.resolve("pg");
+  require.resolve("mysql2");
   const scripts = fs.readdirSync("/app/scripts");
   assert(scripts.includes("ci-backend.sh"));
   assert(scripts.every(name => ["ci-backend.sh", "grant-admin.js"].includes(name)));

@@ -138,7 +138,10 @@ jobs:
             -e EXPECTED_APP_VERSION "$published_image" -e '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
-            assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "package.json", "scripts", "src", "web"]);
+            // 运行镜像按 package-lock.json 安装 pg / mysql2，因此多了 node_modules 与 package-lock.json。
+            assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "node_modules", "package-lock.json", "package.json", "scripts", "src", "web"]);
+            require.resolve("pg");
+            require.resolve("mysql2");
             const scripts = fs.readdirSync("/app/scripts");
             assert(scripts.includes("ci-backend.sh"));
             assert(scripts.every(name => ["ci-backend.sh", "grant-admin.js"].includes(name)));
