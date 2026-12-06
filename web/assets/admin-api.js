@@ -94,7 +94,6 @@
       updateSessions: (body) => TW.put('/api/admin/settings/sessions', body),
     },
     events: { list: (query) => TW.get('/api/admin/events' + qs(query)) },
-    bootstrap: (body) => TW.post('/api/admin/bootstrap', body),
   };
 
   /** 演示快照：与服务端形状一致，筛选/分页在内存完成（不区分大小写包含）。 */
@@ -252,7 +251,6 @@
     settings: { get: unsupported, updateLoginMethods: unsupported, updateSso: unsupported, testSso: unsupported,
       updateAi: unsupported, testAi: unsupported, updateHuawei: unsupported, updateAccess: unsupported, updateSessions: unsupported },
     events: { list: unsupported },
-    bootstrap: unsupported,
   };
 
   /** 每次访问按当前连接状态选择实现：切换演示/真实服务后无需重新加载页面。 */
@@ -272,7 +270,6 @@
     get destinations() { return pick('destinations'); },
     get settings() { return pick('settings'); },
     get events() { return pick('events'); },
-    get bootstrap() { return pick('bootstrap'); },
     queryString: qs,
     toAdminUser,
     toAdminTrip,

@@ -9,7 +9,7 @@ cp .env.example .env
 mkdir -p data
 ```
 
-编辑 `.env`：正式部署须设置高熵 `JWT_SECRET`（例如 `openssl rand -hex 32`），不要把真实密钥提交到 Git。建议设置 `SETTINGS_ENCRYPTION_KEY`（同样可用 `openssl rand -hex 32`），以保护面板保存的 SSO、AI 与华为密钥。首次管理员使用启动日志中的一次性初始化码，步骤见下方[首次管理员与业务设置](#首次管理员与业务设置)。
+编辑 `.env`：正式部署须设置高熵 `JWT_SECRET`（例如 `openssl rand -hex 32`），不要把真实密钥提交到 Git。建议设置 `SETTINGS_ENCRYPTION_KEY`（同样可用 `openssl rand -hex 32`），以保护面板保存的 SSO、AI 与华为密钥。首次启动会自动创建初始管理员，账号和初始密码在启动日志里，步骤见下方[首次管理员与业务设置](#首次管理员与业务设置)。
 
 `.env` 只配置部署参数。SSO、AI、华为账号、跨域、会话有效期全部在 `/admin` 的设置页填写，保存到 `DATA_DIR/db.json`，无需重启；不要再写入 `.env`。
 
@@ -42,11 +42,11 @@ curl http://127.0.0.1:17652/api/health
 
 ## 首次管理员与业务设置
 
-1. 查看 `docker compose -f docker-compose.yml logs tripwise`，找到 `初始化管理员：登录后在 /admin 输入初始化码 <码>`。
-2. 在用户端注册并登录一个账号，再打开 `/admin` 输入该码。
-3. 按提示重新登录，以管理员身份进入后台设置页，填写 AI、华为、跨域与连接、登录会话和 SSO。默认值与字段限制见[管理后台说明](admin-panel.md#接入设置)。
+1. 查看 `docker compose -f docker-compose.yml logs tripwise`，找到 `初始管理员账号 admin@tripwise.local 初始密码 <密码>`。
+2. 打开 `/admin`，用这个账号和密码登录，在用户管理里修改密码和登录账号。
+3. 在设置页填写 AI、华为、跨域与连接、登录会话和 SSO。默认值与字段限制见[管理后台说明](admin-panel.md#接入设置)。
 
-初始化码只在没有未停用管理员的启动时输出，使用一次后失效。使用前重启会换码；连续输错 10 次须重启取得新码。请限制启动日志的访问权限，不要分享包含初始化码的日志。已有可用管理员时不会再次打印；恢复已有账号可用下方的[离线应急命令](#管理员账号应急恢复)。
+初始密码只在创建它的那次启动输出，已有可用管理员时不再输出。请限制启动日志的访问权限，不要分享包含初始密码的日志。恢复已有账号可用下方的[离线应急命令](#管理员账号应急恢复)。
 
 面板中的密钥只显示“已保存”状态，留空保存不会清除；确需删除时勾选清除。设置加密密钥或 `master.key` 与数据库须一同备份，否则恢复数据库后无法解密已保存的密钥。
 
@@ -105,7 +105,7 @@ docker compose -f docker-compose.yml up -d tripwise
 | `WEB_API_ORIGINS` | 设置 → 跨域与连接 → 页面额外 API 来源，每行一个来源 |
 | `ACCESS_TOKEN_TTL` | 设置 → 登录会话 → 访问令牌有效期（秒） |
 | `REFRESH_TOKEN_TTL` | 设置 → 登录会话 → 刷新令牌有效期（秒） |
-| `ADMIN_ACCOUNTS` | 首个管理员使用启动日志初始化码；已有账号应急提权使用离线 `scripts/grant-admin.js` |
+| `ADMIN_ACCOUNTS` | 首次启动自动创建初始管理员（密码见启动日志）；已有账号应急提权使用离线 `scripts/grant-admin.js` |
 | `SSO_ENABLED` | 设置 → SSO 提供方 → 开启 SSO |
 | `SSO_PROVIDER_NAME` | 设置 → SSO 提供方 → 显示名称 |
 | `OIDC_ISSUER` | 设置 → SSO 提供方 → Issuer |

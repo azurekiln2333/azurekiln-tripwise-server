@@ -30,7 +30,7 @@ node --env-file=.env src/server.js
 
 PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:17652`，管理后台为 `http://localhost:17652/admin`。
 
-如果没有未停用管理员，启动日志会打印一次性初始化码（形如 `初始化管理员：登录后在 /admin 输入初始化码 <码>`）。注册一个账号，在 `/admin` 输入该码即成为首个管理员；首次管理员流程见[管理员与登录方式](#管理员与登录方式)。
+首次启动时服务自动创建初始管理员，启动日志会打印 `初始管理员账号 admin@tripwise.local 初始密码 <密码>`。用它登录 `/admin`，然后修改密码；流程见[管理员与登录方式](#管理员与登录方式)。
 
 `npm start` 读取进程环境变量，**不会自动加载 `.env`**。使用上述 `--env-file` 命令，或先在 shell / 进程管理器中注入变量再执行 `npm start`。开发模式为 `npm run dev`。
 
@@ -50,7 +50,7 @@ docker compose -f docker-compose.yml up -d
 
 没有 `.env` 也能启动，所有变量取默认值，只是会使用自动生成的开发 JWT 密钥，正式部署仍应配置 `.env`。`env_file` 可选需要 Docker Compose 2.24 及以上。
 
-只需在空目录下载公开仓库中的 `docker-compose.yml`，运行 `docker compose up -d`，即可拉取镜像并部署；不必克隆源码或复制模板。查看 `docker compose logs tripwise` 获取首次管理员初始化码，随后按[首次管理员流程](#管理员与登录方式)操作。
+只需在空目录下载公开仓库中的 `docker-compose.yml`，运行 `docker compose up -d`，即可拉取镜像并部署；不必克隆源码或复制模板。查看 `docker compose logs tripwise` 获取初始管理员账号和密码，随后按[首次管理员流程](#管理员与登录方式)操作。
 
 ### Docker：从源码构建
 
@@ -123,14 +123,14 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 首次管理员设置流程：
 
-1. 启动服务，在启动日志中找到一次性初始化码：`初始化管理员：登录后在 /admin 输入初始化码 <码>`。
-2. 在用户网页注册并登录一个账号（已有账号也可）。
-3. 打开 `/admin`，在初始化码表单输入该码提交，当前账号即成为管理员；按提示重新登录后进入后台。该码只能使用一次；已有可用管理员后不再生成，也不会再次打印。
+1. 启动服务，在启动日志中找到 `初始管理员账号 admin@tripwise.local 初始密码 <密码>`。
+2. 打开 `/admin`，用这个账号和密码登录。
+3. 在用户管理里修改该账号的密码，按需改成你自己的登录账号。
 4. 在设置页按需配置 AI、华为、跨域与会话、SSO，并管理用户、行程、目的地与审计记录。
 
-只有在没有未停用管理员时，重启服务才会打印新的初始化码，旧码随即失效。数据库只保存初始化码的哈希，明文只在该次启动日志输出，请保护日志访问权限。连续输错 10 次后须重启取得新码。初始化码不是已有管理员的密码重置工具；离线应急方式见[管理员文档](docs/admin.md)：先停止服务，再使用同一 `DATA_DIR` 运行 `scripts/grant-admin.js <账号>`。
+初始密码只在创建它的那次启动输出，数据库只存哈希，请保护日志访问权限。已有可用管理员时不再创建、不再输出。所有管理员都被停用时，下次启动会重新启用 `admin@tripwise.local` 并输出新密码。离线应急方式见[管理员文档](docs/admin.md)：先停止服务，再使用同一 `DATA_DIR` 运行 `scripts/grant-admin.js <账号>`。
 
-管理后台只允许管理员进入。普通账号在初始化入口开放时可输入初始化码，否则显示无权限状态。账号删除会级联删除其行程与收藏；服务端保护当前管理员和最后一个可用管理员。操作见[管理后台说明](docs/admin-panel.md)，角色与恢复规则见[管理员文档](docs/admin.md)。
+管理后台只允许管理员进入，普通账号显示无权限状态。账号删除会级联删除其行程与收藏；服务端保护当前管理员和最后一个可用管理员。操作见[管理后台说明](docs/admin-panel.md)，角色与恢复规则见[管理员文档](docs/admin.md)。
 
 登录方式为账号密码、华为账号与 OIDC SSO，都可在设置页开关；开关对所有客户端立即生效。
 
@@ -169,7 +169,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 | `WEB_API_ORIGINS` | 设置 → 跨域与连接 → 页面额外 API 来源，每行一个来源 |
 | `ACCESS_TOKEN_TTL` | 设置 → 登录会话 → 访问令牌有效期（秒） |
 | `REFRESH_TOKEN_TTL` | 设置 → 登录会话 → 刷新令牌有效期（秒） |
-| `ADMIN_ACCOUNTS` | 不再按账号自动提权；首个管理员使用启动日志初始化码，已有账号应急提权使用离线 `scripts/grant-admin.js` |
+| `ADMIN_ACCOUNTS` | 不再按账号自动提权；首次启动自动创建初始管理员（密码见启动日志），已有账号应急提权使用离线 `scripts/grant-admin.js` |
 | `SSO_ENABLED` | 设置 → SSO 提供方 → 开启 SSO |
 | `SSO_PROVIDER_NAME` | 设置 → SSO 提供方 → 显示名称 |
 | `OIDC_ISSUER` | 设置 → SSO 提供方 → Issuer |
@@ -259,9 +259,7 @@ POST   /api/ai/chat                              Bearer，{message,locale} → {
 POST   /api/ai/itinerary                         Bearer，{prompt,locale} → {itinerary,model}
 ```
 
-管理接口位于 `/api/admin/*`，除首个管理员初始化接口外均需要管理员权限，包括 `overview`、`users`、`trips`、`destinations`、`settings` 与 `events`。设置使用各分组的 `PUT /api/admin/settings/<分组>` 保存，分组为 `ai`、`huawei`、`access`、`sessions`、`sso`、`login-methods`；AI 测试连接为 `POST /api/admin/settings/ai/test`。错误统一为 `{error,error_description,fields?}`，说明文字为中文。
-
-首个管理员用 `POST /api/admin/bootstrap {code}`，需要在登录状态下提交启动日志里的初始化码。
+管理接口位于 `/api/admin/*`，均需要管理员权限，包括 `overview`、`users`、`trips`、`destinations`、`settings` 与 `events`。设置使用各分组的 `PUT /api/admin/settings/<分组>` 保存，分组为 `ai`、`huawei`、`access`、`sessions`、`sso`、`login-methods`；AI 测试连接为 `POST /api/admin/settings/ai/test`。错误统一为 `{error,error_description,fields?}`，说明文字为中文。
 
 ## 存储与备份
 

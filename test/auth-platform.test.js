@@ -16,6 +16,8 @@ async function request(server, method, url, body, token) {
   return { status: response.status, body: await response.json() };
 }
 
+const INITIAL_ADMIN_RE = /初始管理员账号 (\S+) 初始密码 ([A-Za-z0-9_-]{16,})/;
+
 test('ADMIN_ACCOUNTS is ignored: registration never grants admin', async (t) => {
   const server = await startServer({ ADMIN_ACCOUNTS: 'ADMIN@example.com' });
   t.after(() => server.stop());
@@ -24,68 +26,60 @@ test('ADMIN_ACCOUNTS is ignored: registration never grants admin', async (t) => 
   });
   assert.equal(created.body.user.role, 'user');
   const config = await request(server, 'GET', '/api/auth/config');
-  assert.equal(config.body.bootstrapOpen, true);
+  assert.equal('bootstrapOpen' in config.body, false);
+  // 旧的初始化码接口已删除。
+  assert.equal((await request(server, 'POST', '/api/admin/bootstrap', { code: 'x' })).status, 404);
 });
 
-test('bootstrap code is printed once, single use, rate limited and never stored in plain text', async (t) => {
-  const server = await startServer();
-  t.after(() => server.stop());
-  // 初始化码只出现在启动日志。
-  const deadline = Date.now() + 5000;
-  let match;
-  while (!(match = /初始化码 ([A-Za-z0-9_-]{20,})/.exec(server.output()))) {
-    if (Date.now() > deadline) throw new Error('bootstrap code not printed: ' + server.output());
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  const code = match[1];
-  const dbText = fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8');
-  assert.equal(dbText.includes(code), false, 'db.json must store only the digest');
-
-  for (const account of ['first@example.com', 'second@example.com']) {
-    assert.equal((await request(server, 'POST', '/api/auth/register', { account, nickname: '用户', password: '123456' })).status, 201);
-  }
-  const first = await request(server, 'POST', '/api/auth/login', { account: 'first@example.com', password: '123456' });
-  const second = await request(server, 'POST', '/api/auth/login', { account: 'second@example.com', password: '123456' });
-
-  assert.equal((await request(server, 'POST', '/api/admin/bootstrap', { code })).status, 401);
-  assert.equal((await request(server, 'POST', '/api/admin/bootstrap', {}, first.body.access_token)).status, 400);
-  const wrong = await request(server, 'POST', '/api/admin/bootstrap', { code: 'wrong-code' }, first.body.access_token);
-  assert.equal(wrong.status, 403);
-  assert.equal(wrong.body.error, 'invalid_code');
-  assert.equal((await request(server, 'GET', '/api/admin/users', undefined, first.body.access_token)).status, 403);
-
-  const ok = await request(server, 'POST', '/api/admin/bootstrap', { code }, first.body.access_token);
-  assert.equal(ok.status, 200);
-  assert.equal(ok.body.user.role, 'admin');
-  assert.equal(ok.body.reloginRequired, true);
-  // 旧令牌随身份变更失效，重新登录后才有管理员权限。
-  assert.equal((await request(server, 'GET', '/api/admin/users', undefined, first.body.access_token)).status, 401);
-  const relogin = await request(server, 'POST', '/api/auth/login', { account: 'first@example.com', password: '123456' });
-  assert.equal((await request(server, 'GET', '/api/admin/users', undefined, relogin.body.access_token)).status, 200);
-
-  // 同一个码、或任何码在已有管理员后都不可用。
-  const reused = await request(server, 'POST', '/api/admin/bootstrap', { code }, second.body.access_token);
-  assert.equal(reused.status, 409);
-  assert.equal(reused.body.error, 'bootstrap_closed');
-  assert.equal((await request(server, 'GET', '/api/auth/config')).body.bootstrapOpen, false);
-  const events = await request(server, 'GET', '/api/admin/events?limit=5', undefined, relogin.body.access_token);
+test('first start creates an admin whose initial password appears only in the startup log', async (t) => {
+  const directory = makeTempDir('initial-admin-');
+  t.after(() => recycleTempDir(directory));
+  const first = await startServer({ DATA_DIR: directory });
+  const match = INITIAL_ADMIN_RE.exec(first.output());
+  assert.ok(match, 'initial admin line missing: ' + first.output());
+  const [, account, password] = match;
+  assert.equal(account, 'admin@tripwise.local');
+  const login = await request(first, 'POST', '/api/auth/login', { account, password });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'admin');
+  assert.equal((await request(first, 'GET', '/api/admin/users', undefined, login.body.access_token)).status, 200);
+  const events = await request(first, 'GET', '/api/admin/events?limit=5', undefined, login.body.access_token);
   const event = events.body.items.find((item) => item.action === 'user.bootstrap_admin');
   assert.ok(event);
-  assert.equal(JSON.stringify(event).includes(code), false);
+  assert.equal(JSON.stringify(event).includes(password), false);
+  await first.stop();
+  // 数据只存哈希，明文密码不落盘。
+  assert.equal(fs.readFileSync(path.join(directory, 'db.json'), 'utf8').includes(password), false);
+
+  // 已有可用管理员时重启不再创建、不再打印，原密码继续有效。
+  const second = await startServer({ DATA_DIR: directory });
+  t.after(() => second.stop());
+  assert.doesNotMatch(second.output(), /初始管理员/);
+  assert.equal((await request(second, 'POST', '/api/auth/login', { account, password })).status, 200);
 });
 
-test('bootstrap locks after too many wrong codes until restart', async (t) => {
-  const server = await startServer();
-  t.after(() => server.stop());
-  await request(server, 'POST', '/api/auth/register', { account: 'u@example.com', nickname: '用户', password: '123456' });
-  const login = await request(server, 'POST', '/api/auth/login', { account: 'u@example.com', password: '123456' });
-  const token = login.body.access_token;
-  for (let i = 0; i < 10; i += 1) {
-    assert.equal((await request(server, 'POST', '/api/admin/bootstrap', { code: 'nope-' + i }, token)).status, 403);
-  }
-  const locked = await request(server, 'POST', '/api/admin/bootstrap', { code: 'nope-final' }, token);
-  assert.equal(locked.status, 429);
-  assert.equal(locked.body.error, 'too_many_attempts');
+test('a disabled initial admin is re-enabled with a new password and its old sessions end', async (t) => {
+  const directory = makeTempDir('initial-admin-reset-');
+  t.after(() => recycleTempDir(directory));
+  const first = await startServer({ DATA_DIR: directory });
+  const [, account, password] = INITIAL_ADMIN_RE.exec(first.output());
+  const login = await request(first, 'POST', '/api/auth/login', { account, password });
+  await first.stop();
+  const file = path.join(directory, 'db.json');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  data.users.find((user) => user.account === account).disabled = true;
+  fs.writeFileSync(file, JSON.stringify(data));
+
+  const second = await startServer({ DATA_DIR: directory });
+  t.after(() => second.stop());
+  const match = INITIAL_ADMIN_RE.exec(second.output());
+  assert.ok(match, 'no active admin, so a new initial password must be printed');
+  assert.notEqual(match[2], password);
+  assert.equal((await request(second, 'POST', '/api/auth/login', { account, password })).status, 401);
+  assert.equal((await request(second, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token })).status, 401);
+  const relogin = await request(second, 'POST', '/api/auth/login', { account, password: match[2] });
+  assert.equal(relogin.status, 200);
+  assert.equal(relogin.body.user.role, 'admin');
 });
 
 test('login records a timestamp', async (t) => {
