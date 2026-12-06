@@ -48,7 +48,7 @@ function listUsers(ctx) {
   return paginated(ctx, items.map(userShape));
 }
 
-function createUser(ctx) {
+async function createUser(ctx) {
   const body = ctx.body;
   if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
   const error = validateAccount(body.account) || validateNickname(body.nickname) || validatePassword(body.password);
@@ -56,9 +56,12 @@ function createUser(ctx) {
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
+  const passwordHash = await passwords.hashPassword(body.password);
+  // 哈希等待期间同名账号可能已被创建：新建前再看一次，避免两个账号覆盖同一 account。
+  if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
   const user = db.createUser({
     account: body.account, nickname: String(body.nickname).trim(),
-    passwordHash: passwords.hashPassword(body.password), role: body.role || 'user', source: 'local',
+    passwordHash, role: body.role || 'user', source: 'local',
   });
   if (body.disabled === true) {
     user.disabled = true;
@@ -93,7 +96,7 @@ function protectUser(ctx, user, role, disabling) {
   return true;
 }
 
-function updateUser(ctx) {
+async function updateUser(ctx) {
   const user = db.findUserById(ctx.params.id);
   if (!user) return missing(ctx, '用户不存在');
   const body = ctx.body;
@@ -114,11 +117,20 @@ function updateUser(ctx) {
     }
   }
   if (!protectUser(ctx, user, body.role, body.disabled)) return;
+  // 重置密码要等异步哈希：等待期间目标用户可能被删除/停用/降级或改走 SSO，返回后按实时状态复核。
+  let passwordHash = null;
+  if (body.password !== undefined) {
+    passwordHash = await passwords.hashPassword(body.password);
+    const current = db.findUserById(user.id);
+    if (!current) return missing(ctx, '用户不存在');
+    if (current !== user) return fail(ctx, 409, 'conflict', '用户已被修改，请刷新后重试');
+    if (!protectUser(ctx, user, body.role, body.disabled)) return;
+  }
   if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
   if (account) user.account = account;
   if (body.role !== undefined) user.role = body.role;
   if (body.disabled !== undefined) user.disabled = body.disabled;
-  if (body.password !== undefined) user.passwordHash = passwords.hashPassword(body.password);
+  if (passwordHash !== null) user.passwordHash = passwordHash;
   if (body.password !== undefined || body.disabled === true || account) auth.invalidateSessions(user);
   db.saveUser(user);
   const detail = account ? '更新账号（保留 id 与关联数据）、吊销旧会话'

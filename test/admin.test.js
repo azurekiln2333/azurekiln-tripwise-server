@@ -84,16 +84,18 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
   const seed = spawnSync(process.execPath, ['-e', `
     const db = require('./src/db');
     const passwords = require('./src/passwords');
-    Object.assign(db.load().settings.loginMethods, { password: false });
-    Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
-    db.createUser({ account: 'local-admin@example.com', nickname: '本地管理员', role: 'admin', passwordHash: passwords.hashPassword('123456') });
-    db.createUser({ account: 'sso-admin@example.com', nickname: 'SSO 管理员', role: 'admin', ssoSubject: 'subject-1' });
-    // 持久关闭状态下，未绑定 SSOSubject 与已停用管理员都不算可用入口。
-    // createUser 固定 disabled=false，这里创建后再置为停用以构造真实停用账号。
-    const ssoOff = db.createUser({ account: 'sso-off@example.com', nickname: '备用 SSO', role: 'admin', ssoSubject: 'subject-2' });
-    ssoOff.disabled = true;
-    db.saveNow();
-    console.log(JSON.stringify(db.load().settings.loginMethods));
+    (async () => {
+      Object.assign(db.load().settings.loginMethods, { password: false });
+      Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
+      db.createUser({ account: 'local-admin@example.com', nickname: '本地管理员', role: 'admin', passwordHash: await passwords.hashPassword('123456') });
+      db.createUser({ account: 'sso-admin@example.com', nickname: 'SSO 管理员', role: 'admin', ssoSubject: 'subject-1' });
+      // 持久关闭状态下，未绑定 SSOSubject 与已停用管理员都不算可用入口。
+      // createUser 固定 disabled=false，这里创建后再置为停用以构造真实停用账号。
+      const ssoOff = db.createUser({ account: 'sso-off@example.com', nickname: '备用 SSO', role: 'admin', ssoSubject: 'subject-2' });
+      ssoOff.disabled = true;
+      db.saveNow();
+      console.log(JSON.stringify(db.load().settings.loginMethods));
+    })().catch((err) => { console.error(err); process.exit(1); });
   `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   assert.equal(seed.stdout.trim().split('\n').pop(), '{"password":false,"register":true,"huawei":true}', seed.stdout);

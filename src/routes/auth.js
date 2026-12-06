@@ -19,7 +19,7 @@ const { validateAccount, validateNickname, validatePassword } = require('../vali
  *  POST /api/introspect     {token}                       -> RFC 7662 形状
  */
 
-function register(ctx) {
+async function register(ctx) {
   if (!settings.getEffectiveMethods().register) return methodDisabled(ctx, '注册已关闭');
   const { account, nickname, password } = ctx.body || {};
   const invalid = validateAccount(account) || validateNickname(nickname) ||
@@ -31,16 +31,24 @@ function register(ctx) {
   if (existing) {
     return ctx.json(409, { error: 'account_exists', error_description: '该账号已注册,请直接登录' });
   }
+  const passwordHash = await passwords.hashPassword(password);
+  // 哈希等待期间注册开关可能被关、同名账号可能被创建/停用：下发前按等待后的实时状态复核。
+  if (!settings.getEffectiveMethods().register) return methodDisabled(ctx, '注册已关闭');
+  const raced = db.findUserByAccount(accountKey);
+  if (raced && raced.disabled) return accountDisabled(ctx);
+  if (raced) {
+    return ctx.json(409, { error: 'account_exists', error_description: '该账号已注册,请直接登录' });
+  }
   const user = db.createUser({
     account: accountKey,
     nickname: String(nickname).trim(),
-    passwordHash: passwords.hashPassword(password),
+    passwordHash,
     source: 'local',
   });
   ctx.json(201, { user: auth.publicUser(user) });
 }
 
-function login(ctx) {
+async function login(ctx) {
   if (!settings.getEffectiveMethods().password) return methodDisabled(ctx, '账号密码登录已关闭，请使用 SSO 登录');
   const { account, password } = ctx.body || {};
   const invalid = validateAccount(account) || validatePassword(password);
@@ -50,11 +58,26 @@ function login(ctx) {
   if (existing && existing.disabled) return accountDisabled(ctx);
 
   const user = db.findUserByAccount(accountKey);
-  if (!user || !user.passwordHash || !passwords.verifyPassword(password, user.passwordHash)) {
+  if (!user || !user.passwordHash) {
     return ctx.json(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
   }
-  auth.recordLogin(user);
-  ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
+  // 等待前快照身份与口令；异步哈希期间管理员可能停用/删除/重置该用户或关掉密码登录，
+  // 返回后必须复核“仍是同一用户、同一口令、仍可登录”才签发令牌(历史竞态修复 694cd79/0608828/42b1d12 的同一模式)。
+  const snapshot = { id: user.id, passwordHash: user.passwordHash };
+  if (!(await passwords.verifyPassword(password, snapshot.passwordHash))) {
+    return ctx.json(401, { error: 'invalid_grant', error_description: '账号或密码错误' });
+  }
+  const current = db.findUserById(snapshot.id);
+  if (!current) {
+    return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
+  }
+  if (current.disabled) return accountDisabled(ctx);
+  if (current.passwordHash !== snapshot.passwordHash) {
+    return ctx.json(401, { error: 'invalid_grant', error_description: '账号状态已变更，请重试' });
+  }
+  if (!settings.getEffectiveMethods().password) return methodDisabled(ctx, '账号密码登录已关闭，请使用 SSO 登录');
+  auth.recordLogin(current);
+  ctx.json(200, { ...auth.issueLocalTokens(current), user: auth.publicUser(current) });
 }
 
 function accountDisabled(ctx) {

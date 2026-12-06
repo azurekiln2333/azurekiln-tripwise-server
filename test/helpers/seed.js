@@ -20,17 +20,19 @@ function seedDataDir(dataDir, { admins = [], sso = null, env = {} } = {}) {
     const db = require('./src/db');
     const passwords = require('./src/passwords');
     const input = JSON.parse(process.argv[1]);
-    for (const admin of input.admins) {
-      if (db.findUserByAccount(admin.account)) continue;
-      db.createUser({ account: admin.account, nickname: admin.nickname || '管理员',
-        passwordHash: passwords.hashPassword(admin.password), source: 'local', role: 'admin' });
-    }
-    if (input.sso) {
-      const ssoConfig = require('./src/sso-config');
-      const current = db.load().settings.sso;
-      db.load().settings.sso = ssoConfig.validate(input.sso, ssoConfig.normalizeStored(current));
-    }
-    db.saveNow();
+    (async () => {
+      for (const admin of input.admins) {
+        if (db.findUserByAccount(admin.account)) continue;
+        db.createUser({ account: admin.account, nickname: admin.nickname || '管理员',
+          passwordHash: await passwords.hashPassword(admin.password), source: 'local', role: 'admin' });
+      }
+      if (input.sso) {
+        const ssoConfig = require('./src/sso-config');
+        const current = db.load().settings.sso;
+        db.load().settings.sso = ssoConfig.validate(input.sso, ssoConfig.normalizeStored(current));
+      }
+      db.saveNow();
+    })().catch((err) => { console.error(err); process.exit(1); });
   `;
   const result = spawnSync(process.execPath, ['-e', script, JSON.stringify({ admins, sso })], {
     cwd: repo,

@@ -36,7 +36,7 @@ test('legacy gateway data loads unchanged and admins can list and delete legacy 
   const gatewayTombstones = [{ key: 'deleted@example.com', userId: 'deleted-user', at: '2026-01-01T00:00:00.000Z' }];
   const fixture = {
     users: [
-      { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: passwords.hashPassword('test-only-password') },
+      { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: await passwords.hashPassword('test-only-password') },
       legacyUser,
     ],
     gatewaySessions, gatewayTombstones,
