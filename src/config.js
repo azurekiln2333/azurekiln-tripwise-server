@@ -49,21 +49,6 @@ module.exports = {
   jwtIssuer: 'azurekiln-tripwise-server',
   forcePasswordLogin: process.env.FORCE_PASSWORD_LOGIN === '1',
 
-  // ---- azurekiln-oauth2 登录网关联动 ----
-  // 任一 tokenUrl 配置后进入 gateway 模式:登录/刷新转发给网关,
-  // 访问令牌用 RFC 7662 自省校验;未配置则使用内置 local 模式。
-  oauth2: {
-    tokenUrl: process.env.OAUTH2_TOKEN_URL || '',
-    registerUrl: process.env.OAUTH2_REGISTER_URL || '',
-    revocationUrl: process.env.OAUTH2_REVOCATION_URL || '',
-    introspectionUrl: process.env.OAUTH2_INTROSPECTION_URL || '',
-    clientId: process.env.OAUTH2_CLIENT_ID || 'tripwise',
-    clientSecret: process.env.OAUTH2_CLIENT_SECRET || '',
-    issuer: process.env.OAUTH2_ISSUER || 'azurekiln-oauth2',
-  },
-
-  // 自省结果短缓存,避免每个请求都打网关。
-  introspectionCacheTtlMs: parseInt(process.env.INTROSPECTION_CACHE_MS || '30000', 10),
 
   // ---- 反向代理 / SSO 回调地址（C3） ----
   // PUBLIC_URL 优先;未设置时只有 TRUST_PROXY=1 才信任 X-Forwarded-Proto/Host。

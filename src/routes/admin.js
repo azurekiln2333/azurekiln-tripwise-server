@@ -7,7 +7,6 @@ const passwords = require('../passwords');
 const config = require('../config');
 const settings = require('../settings');
 const appSettings = require('../app-settings');
-const oauth2 = require('../oauth2');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
 const { parseTripBody, newTrip } = require('./trips');
 const { toAdminUser, toAdminTrip, toOwner, tripStatus, sanitizedSso } = require('../admin-shape');
@@ -335,7 +334,7 @@ function getSettings(ctx) {
     ai: { ...ai, baseUrlHost }, huawei,
     access: appSettings.sanitize('access'), sessions: appSettings.sanitize('sessions'),
     huaweiConfigured: huawei.configured,
-    authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local',
+    authMode: 'local',
   });
 }
 

@@ -4,7 +4,7 @@ const crypto = require('crypto');
 
 /**
  * HS256 JWT 签发与校验(node:crypto,零依赖)。
- * local 模式使用;gateway 模式下访问令牌由网关签发,走 RFC 7662 自省。
+ * 密码、华为和 SSO 登录统一签发本地 access/refresh 令牌。
  */
 
 function b64url(buf) {

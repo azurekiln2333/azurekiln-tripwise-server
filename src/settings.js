@@ -4,7 +4,6 @@ const config = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const appSettings = require('./app-settings');
-const oauth2 = require('./oauth2');
 
 function getLoginMethods() {
   const stored = db.load().settings.loginMethods;
@@ -25,7 +24,7 @@ function getEffectiveMethods() {
   const sso = getSsoStatus();
   return {
     password: methods.password,
-    register: methods.password && methods.register && (!oauth2.gatewayEnabled() || Boolean(config.oauth2.registerUrl)),
+    register: methods.password && methods.register,
     huawei: methods.huawei && Boolean(appSettings.huawei()),
     sso: sso.enabled && sso.configured,
   };

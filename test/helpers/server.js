@@ -42,7 +42,6 @@ async function startServer(extraEnv = {}, initialData = null) {
     cwd: repo,
     env: {
       ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: dataDir,
-      OAUTH2_TOKEN_URL: '',
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

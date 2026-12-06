@@ -107,14 +107,14 @@ test('login records a timestamp', async (t) => {
   assert.equal(JSON.stringify(login.body).includes('passwordHash'), false);
 });
 
-test('disabled local users reject access, login and refresh even in gateway mode', async (t) => {
+test('disabled local users reject access, login and refresh', async (t) => {
   const directory = makeTempDir('auth-disabled-');
   t.after(() => recycleTempDir(directory));
   const secret = 'test-only-local-signing-secret';
   fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
     users: [{ id: 'disabled', account: 'disabled@example.com', nickname: '停用', disabled: true }],
   }));
-  const server = await startServer({ DATA_DIR: directory, JWT_SECRET: secret, OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token' });
+  const server = await startServer({ DATA_DIR: directory, JWT_SECRET: secret });
   t.after(() => server.stop());
   const token = (typ) => jwt.sign({ iss: 'azurekiln-tripwise-server', sub: 'disabled', typ, iat: Date.now() / 1000, exp: Date.now() / 1000 + 60 }, secret);
   assert.equal((await request(server, 'GET', '/api/me', undefined, token('access'))).status, 401);
@@ -126,7 +126,7 @@ test('disabled local users reject access, login and refresh even in gateway mode
   assert.equal(login.body.error, 'account_disabled');
 });
 
-test('local JWTs precede gateway introspection and same-millisecond resets invalidate only old sessions', (t) => {
+test('same-millisecond resets invalidate only old sessions', (t) => {
   const directory = makeTempDir('auth-sessions-');
   t.after(() => recycleTempDir(directory));
   const script = `
@@ -136,9 +136,6 @@ test('local JWTs precede gateway introspection and same-millisecond resets inval
       const auth = require('./src/auth');
       const jwt = require('./src/jwt');
       const config = require('./src/config');
-      const oauth2 = require('./src/oauth2');
-      let introspections = 0;
-      oauth2.introspect = async () => { introspections++; return null; };
       const user = db.createUser({ account: 'admin@example.com', nickname: '管理员', role: 'admin' });
       Date.now = () => 1796212800123;
       const old = auth.issueLocalTokens(user);
@@ -152,7 +149,6 @@ test('local JWTs precede gateway introspection and same-millisecond resets inval
       auth.invalidateSessions(user);
       assert.equal(await auth.authenticate(req(current.access_token)), null);
       assert.ok(await auth.authenticate(req(auth.issueLocalTokens(user).access_token)));
-      assert.equal(introspections, 0);
       let status;
       const context = { req: req(auth.issueLocalTokens(user).access_token), json: (s) => { status = s; } };
       await auth.requireAdmin(() => { status = 200; })(context);
@@ -168,7 +164,7 @@ test('local JWTs precede gateway introspection and same-millisecond resets inval
   `;
   const result = spawnSync(process.execPath, ['-e', script], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, DATA_DIR: directory, OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token' }, encoding: 'utf8',
+    env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
 });
