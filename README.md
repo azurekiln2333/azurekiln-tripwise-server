@@ -13,7 +13,7 @@
                 ├── /share     只读分享页
                 ├── /assets/*  静态资源
                 └── /api/*     JSON API
-数据目录：DATA_DIR/db.json + 开发 JWT 密钥 + SSO 设置加密密钥
+数据目录：DATA_DIR/db.json + 开发 JWT 密钥 + 面板设置加密密钥
 ```
 
 ## 快速开始
@@ -24,11 +24,13 @@
 
 ```sh
 cp .env.example .env
-# 编辑 .env：设置 JWT_SECRET；首次管理员账号填入 ADMIN_ACCOUNTS。
+# 编辑 .env：设置 JWT_SECRET。其它业务设置稍后在管理后台填写。
 node --env-file=.env src/server.js
 ```
 
 PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:17652`，管理后台为 `http://localhost:17652/admin`。
+
+如果没有未停用管理员，启动日志会打印一次性初始化码（形如 `初始化管理员：登录后在 /admin 输入初始化码 <码>`）。注册一个账号，在 `/admin` 输入该码即成为首个管理员；首次管理员流程见[管理员与登录方式](#管理员与登录方式)。
 
 `npm start` 读取进程环境变量，**不会自动加载 `.env`**。使用上述 `--env-file` 命令，或先在 shell / 进程管理器中注入变量再执行 `npm start`。开发模式为 `npm run dev`。
 
@@ -39,7 +41,7 @@ GitHub 仓库与 GHCR 镜像包均为公开，默认部署无需 `docker login`�
 ```sh
 cp .env.example .env
 mkdir -p data
-# 编辑 .env：设置 JWT_SECRET、ADMIN_ACCOUNTS，按需设置 SETTINGS_ENCRYPTION_KEY。
+# 编辑 .env：设置 JWT_SECRET，按需设置 SETTINGS_ENCRYPTION_KEY。
 docker compose -f docker-compose.yml pull
 docker compose -f docker-compose.yml up -d
 ```
@@ -47,6 +49,8 @@ docker compose -f docker-compose.yml up -d
 默认镜像为 `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`，支持 `linux/amd64`、`linux/arm64`。宿主机默认绑定 `127.0.0.1:17652`；远程访问通过反向代理提供 HTTPS。拉取版同时启动 Watchtower，默认每 600 秒检查应用镜像更新。
 
 没有 `.env` 也能启动，所有变量取默认值，只是会使用自动生成的开发 JWT 密钥，正式部署仍应配置 `.env`。`env_file` 可选需要 Docker Compose 2.24 及以上。
+
+只需在空目录下载公开仓库中的 `docker-compose.yml`，运行 `docker compose up -d`，即可拉取镜像并部署；不必克隆源码或复制模板。查看 `docker compose logs tripwise` 获取首次管理员初始化码，随后按[首次管理员流程](#管理员与登录方式)操作。
 
 ### Docker：从源码构建
 
@@ -60,77 +64,36 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## 配置参考
 
-配置模板见 [.env.example](.env.example)。以下默认值适用于未设置或空值的常规情况；登录方式与 SSO 的持久设置保存在 `DATA_DIR/db.json`。真实密钥仅配置在服务端。
+配置模板见 [.env.example](.env.example)。`.env` 只保存本程序的部署配置；AI、华为、跨域与会话有效期、SSO 等业务设置全部在管理后台 `/admin` 的设置页配置，保存在 `DATA_DIR/db.json`，不读取环境变量。真实密钥仅配置在服务端。
 
-### 服务与认证
+### 部署变量
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `HOST` | `0.0.0.0` | Node 监听地址 |
 | `PORT` | `17652` | Node 监听端口 |
-| `WEB_DIR` | 仓库下 `web/` | 静态资源目录 |
 | `DATA_DIR` | 仓库下 `data/` | JSON 数据与自动生成密钥的目录 |
-| `APP_VERSION` | `package.json` 的版本 | 健康接口版本；预构建镜像已注入构建标识 |
-| `CORS_ORIGINS` | 空 | 逗号分隔的 API 跨域白名单；空值允许任意来源，不使用凭据 Cookie |
-| `WEB_API_ORIGINS` | 空 | 页面 CSP 额外允许的 HTTP(S) API origin，逗号分隔；空值只允许同源，非法条目阻止启动 |
 | `JWT_SECRET` | 自动生成开发密钥 | 生产环境设置随机值，至少 16 字符；开发密钥保存于 `DATA_DIR/.dev-jwt-secret` |
-| `ACCESS_TOKEN_TTL` | `7200` | 本地访问令牌有效期，秒 |
-| `REFRESH_TOKEN_TTL` | `2592000` | 本地刷新令牌有效期，秒 |
-| `ADMIN_ACCOUNTS` | 空 | 逗号分隔的管理员账号；启动、注册或登录时提升匹配的已有账号 |
-| `FORCE_PASSWORD_LOGIN` | `0` | 设为 `1` 临时开启有效密码登录，不修改持久开关 |
-
-`WEB_API_ORIGINS` 只接受纯 origin，不接受凭据、业务路径、查询、片段或通配符；远端 API 同时需要配置 `CORS_ORIGINS`，详见 [Web 连接说明](docs/web.md)。
-
-### AI 行程助手
-
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `LLM_API_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API 根地址 |
-| `LLM_API_KEY` | 空 | 服务端提供方密钥 |
-| `LLM_MODEL` | 空 | 提供方模型名称 |
-| `LLM_TIMEOUT_MS` | `60000` | 请求超时，限制在 1000–120000 毫秒 |
-
-缺少 key 或 model 时，AI 状态报告不可用，其他 API 仍可使用。密钥不进入浏览器或移动端，状态响应不包含密钥；错误响应使用脱敏错误码，不记录提示词、认证头或提供方响应正文。
-
-### OAuth2 登录网关与华为账号
-
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `OAUTH2_TOKEN_URL` | 空 | 配置后进入 gateway 模式，密码登录与网关刷新转发到此端点 |
-| `OAUTH2_REGISTER_URL` | 空 | 网关注册端点，接收 `{account,password,nickname}`；gateway 模式未配置时禁止注册 |
-| `OAUTH2_REVOCATION_URL` | 空 | 网关吊销端点 |
-| `OAUTH2_INTROSPECTION_URL` | 空 | RFC 7662 自省端点，用于校验网关 access token |
-| `OAUTH2_CLIENT_ID` | `tripwise` | 网关客户端 ID |
-| `OAUTH2_CLIENT_SECRET` | 空 | 网关客户端密钥 |
-| `OAUTH2_ISSUER` | `azurekiln-oauth2` | 网关签发方标识 |
-| `INTROSPECTION_CACHE_MS` | `30000` | 自省结果缓存时间，毫秒 |
-| `HUAWEI_CLIENT_ID` | 空 | Huawei Account Kit 客户端 ID |
-| `HUAWEI_CLIENT_SECRET` | 空 | Huawei Account Kit 客户端密钥 |
-| `HUAWEI_ACCOUNT_TOKEN_URL` | `https://oauth-login.cloud.huawei.com/oauth2/v3/token` | 授权码兑换端点 |
-| `HUAWEI_ACCOUNT_USERINFO_URL` | `https://account.cloud.huawei.com/oauth2/v3/userinfo` | 华为用户信息端点 |
-
-未配置 `OAUTH2_TOKEN_URL` 时使用内置 local 模式。gateway 模式下，客户端仍只访问 Tripwise 的认证接口；服务端先验证自己签发的 JWT，其他令牌才走网关自省，因此 SSO 签发的本地会话仍可使用。网关令牌除 `active: true` 外，还须通过本地账号停用、会话版本与吊销检查。密码重置或停用后的旧会话不能继续访问。
-
-华为登录只接受 HarmonyOS Account Kit 的一次性授权码，不接受客户端直接提交的 UnionID/OpenID。关闭华为登录或缺少凭据时返回 `403 login_method_disabled`；已配置凭据但处于 gateway 模式时，当前未实现网关身份映射，返回 `501`。普通网页的华为按钮提示使用 HarmonyOS 客户端。
-
-### SSO 与反向代理
-
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `SETTINGS_ENCRYPTION_KEY` | 自动生成 `DATA_DIR/master.key` | 32 字节密钥的 64 位 hex 或 base64，用于加密 SSO secret；随数据库备份 |
+| `SETTINGS_ENCRYPTION_KEY` | 自动生成 `DATA_DIR/master.key` | 32 字节密钥的 64 位 hex 或 base64，用于加密面板保存的敏感设置；随数据库备份 |
 | `PUBLIC_URL` | 空 | 对外访问 origin，用于计算默认 OIDC 回调地址 |
 | `TRUST_PROXY` | `0` | 设为 `1` 才信任 `X-Forwarded-Proto` / `X-Forwarded-Host` |
-| `OIDC_ALLOW_INSECURE_HTTP` | `0` | 设为 `1` 允许本地测试的 HTTP localhost / 127.0.0.1 issuer |
-| `SSO_ENABLED` | `0` | 首次播种时设为 `1` 开启 SSO |
-| `SSO_PROVIDER_NAME` | `统一身份认证` | 登录按钮上的提供方名称 |
-| `OIDC_ISSUER` | 空 | OIDC issuer |
-| `OIDC_CLIENT_ID` | 空 | OIDC 客户端 ID |
-| `OIDC_CLIENT_SECRET` | 空 | OIDC 客户端密钥；公共客户端可留空，使用 PKCE |
-| `OIDC_SCOPES` | `openid profile email` | Scope 列表，必须含 `openid` |
-| `OIDC_ADMIN_SUBJECTS` | 空 | 逗号分隔的管理员 subject |
-| `OIDC_ADMIN_EMAILS` | 空 | 逗号分隔的管理员邮箱，须由 IdP 返回 `email_verified=true` |
+| `FORCE_PASSWORD_LOGIN` | `0` | 设为 `1` 临时开启有效密码登录，不修改持久开关 |
 
-从 `SSO_ENABLED` 到 `OIDC_ADMIN_EMAILS` 的八项变量仅在已存储的 SSO issuer 为空时播种。之后以管理面板保存的配置为准。回调地址依次采用面板覆盖值、`PUBLIC_URL/api/auth/oidc/callback`、请求头推导值。
+### 管理后台设置
+
+以管理员身份打开 `/admin` → 设置。保存后立即生效，无需重启服务；服务的环境变量即使设置了同名旧变量也不会生效。
+
+| 分组 | 面板位置 | 配置项与默认值 |
+|---|---|---|
+| AI 行程助手 | 设置 → AI 行程助手 | API 根地址 `https://api.openai.com/v1`、API Key（空）、模型（空）、超时 `60000` 毫秒（1000–120000）；缺少 key 或模型时 AI 不可用 |
+| 华为账号 | 设置 → 华为账号 | Client ID（空）、Client Secret（空），可展开填写授权码兑换端点 `https://oauth-login.cloud.huawei.com/oauth2/v3/token` 与用户信息端点 `https://account.cloud.huawei.com/oauth2/v3/userinfo`；未配置时不显示华为登录 |
+| 跨域与连接 | 设置 → 跨域与连接 | API 跨域白名单（默认允许任意来源、不使用凭据 Cookie）与页面允许连接的额外 API origin（默认仅同源）；每行一个纯 HTTP(S) origin，不接受凭据、路径、查询、通配符 |
+| 登录会话 | 设置 → 登录会话 | 访问令牌有效期 `7200` 秒、刷新令牌有效期 `2592000` 秒；只影响之后签发的令牌 |
+| SSO 提供方 | 设置 → SSO 提供方 | 默认关闭，显示名称 `统一身份认证`，Issuer、Client ID 与 Client Secret 为空，Scope 为 `openid profile email`，默认允许自动创建用户，邮箱域名与管理员白名单为空；回调默认由 `PUBLIC_URL` 或请求地址推导，可在面板覆盖 |
+
+密钥字段（AI API Key、华为 Client Secret、SSO Client Secret）使用 `SETTINGS_ENCRYPTION_KEY` 或自动生成的 `DATA_DIR/master.key` 加密保存，任何响应、日志和审计记录都不回显这些密钥。已保存时输入框显示“已保存，留空不修改”，勾选清除才会删除。每次修改都会写入一条不含密钥的审计记录。
+
+详细字段与错误说明见[管理后台说明](docs/admin-panel.md)；跨域与连接见 [Web 连接说明](docs/web.md)。
 
 ### Docker Compose
 
@@ -156,24 +119,27 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 容器内 `HOST`、`PORT`、`DATA_DIR` 同样从 `.env` 读取，默认 `0.0.0.0`、`17652`、`/app/data`。端口映射的容器端跟随 `PORT`，数据挂载的容器端跟随 `DATA_DIR`，镜像健康检查也读取 `PORT`。容器部署时 `HOST` 须保留 `0.0.0.0`，`DATA_DIR` 须是容器内绝对路径。
 
-模板中 `APP_VERSION` 保持注释：空值也会由 Compose 注入，覆盖镜像构建标识，服务随后退回 `package.json` 版本。需要自定义运行版本时再显式填写非空值。
-
 ## 管理员与登录方式
 
 首次管理员设置流程：
 
-1. 启动前在 `ADMIN_ACCOUNTS` 中填写要使用的账号。
-2. 在用户网页注册该账号，或登录已存在的匹配账号；服务启动时也会提升已存在的匹配账号。
-3. 打开 `/admin`，管理用户、行程、目的地、登录方式、SSO 和审计记录。
+1. 启动服务，在启动日志中找到一次性初始化码：`初始化管理员：登录后在 /admin 输入初始化码 <码>`。
+2. 在用户网页注册并登录一个账号（已有账号也可）。
+3. 打开 `/admin`，在初始化码表单输入该码提交，当前账号即成为管理员；按提示重新登录后进入后台。该码只能使用一次；已有可用管理员后不再生成，也不会再次打印。
+4. 在设置页按需配置 AI、华为、跨域与会话、SSO，并管理用户、行程、目的地与审计记录。
 
-管理后台只允许管理员进入，普通账号显示无权限状态。账号删除会级联删除其行程与收藏；服务端保护当前管理员和最后一个可用管理员。操作见[管理后台说明](docs/admin-panel.md)，角色与恢复规则见[管理员文档](docs/admin.md)。
+只有在没有未停用管理员时，重启服务才会打印新的初始化码，旧码随即失效。数据库只保存初始化码的哈希，明文只在该次启动日志输出，请保护日志访问权限。连续输错 10 次后须重启取得新码。初始化码不是已有管理员的密码重置工具；离线应急方式见[管理员文档](docs/admin.md)：先停止服务，再使用同一 `DATA_DIR` 运行 `scripts/grant-admin.js <账号>`。
+
+管理后台只允许管理员进入。普通账号在初始化入口开放时可输入初始化码，否则显示无权限状态。账号删除会级联删除其行程与收藏；服务端保护当前管理员和最后一个可用管理员。操作见[管理后台说明](docs/admin-panel.md)，角色与恢复规则见[管理员文档](docs/admin.md)。
+
+登录方式为账号密码、华为账号与 OIDC SSO，都可在设置页开关；开关对所有客户端立即生效。
 
 ### 只保留 SSO
 
 1. 在 IdP 注册支持 Authorization Code + PKCE S256 的客户端，回调设置为 `https://<域名>/api/auth/oidc/callback`。
-2. 在后台配置并测试 SSO，填写管理员 subject 或已验证邮箱白名单，然后启用并保存。
+2. 在设置页的 SSO 提供方配置并测试 SSO，填写管理员 subject 或已验证邮箱白名单，然后启用并保存。
 3. 用 SSO 成功登录一个管理员账号，确认可进入 `/admin`。
-4. 在后台关闭账号密码、注册、华为登录并保存。
+4. 在设置页关闭账号密码、注册、华为登录并保存。
 
 此时 `GET /api/auth/config` 中的 `methods` 为：
 
@@ -183,7 +149,45 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 密码登录、注册和华为接口均返回 `403 login_method_disabled`。关闭密码前须已有未停用的 SSO 管理员，否则返回 `409 lockout_risk`；持久密码开关关闭时也不能关闭 SSO。登录开关不会撤销已有会话，停用账号可让其会话失效。
 
-恢复入口时设置 `FORCE_PASSWORD_LOGIN=1` 并重启，使用已有密码账号登录。要停用 SSO，先在后台保存开启密码登录，再关闭 SSO，最后移除应急变量。需要给已有账号授予管理员权限时，先停止服务，再按[离线恢复步骤](docs/admin.md)使用同一 `DATA_DIR` 运行 `scripts/grant-admin.js`；该脚本启用并提权已有账号、撤销旧会话，不创建用户或重置密码。完整设置与错误码见 [SSO 文档](docs/sso.md)。
+恢复入口时设置 `FORCE_PASSWORD_LOGIN=1` 并重启，使用已有密码账号登录。要停用 SSO，先在设置页保存开启密码登录，再关闭 SSO，最后移除应急变量。需要给已有账号授予管理员权限时，先停止服务，再按[离线恢复步骤](docs/admin.md)使用同一 `DATA_DIR` 运行 `scripts/grant-admin.js`；该脚本启用并提权已有账号、撤销旧会话，不创建用户或重置密码。完整设置与错误码见 [SSO 文档](docs/sso.md)。
+
+## 升级说明
+
+升级前备份 `DATA_DIR`、JWT 密钥与设置加密密钥。下列旧环境变量已移除：**不会自动导入旧 `.env`，也不再从环境变量读取这些值**。升级后请用管理员账号打开 `/admin` → 设置，按表重新填写并保存；已经保存在数据库中的面板设置会保留，无需重复录入。确认完成后从旧 `.env` 删除这些变量。
+
+| 旧变量 | 升级后的配置位置或处理方式 |
+|---|---|
+| `LLM_API_BASE_URL` | 设置 → AI 行程助手 → API 根地址 |
+| `LLM_API_KEY` | 设置 → AI 行程助手 → API Key |
+| `LLM_MODEL` | 设置 → AI 行程助手 → 模型 |
+| `LLM_TIMEOUT_MS` | 设置 → AI 行程助手 → 超时（毫秒） |
+| `HUAWEI_CLIENT_ID` | 设置 → 华为账号 → Client ID |
+| `HUAWEI_CLIENT_SECRET` | 设置 → 华为账号 → Client Secret |
+| `HUAWEI_ACCOUNT_TOKEN_URL` | 设置 → 华为账号 → 高级设置 → 授权码兑换端点 |
+| `HUAWEI_ACCOUNT_USERINFO_URL` | 设置 → 华为账号 → 高级设置 → 用户信息端点 |
+| `CORS_ORIGINS` | 设置 → 跨域与连接 → API 跨域白名单，每行一个来源 |
+| `WEB_API_ORIGINS` | 设置 → 跨域与连接 → 页面额外 API 来源，每行一个来源 |
+| `ACCESS_TOKEN_TTL` | 设置 → 登录会话 → 访问令牌有效期（秒） |
+| `REFRESH_TOKEN_TTL` | 设置 → 登录会话 → 刷新令牌有效期（秒） |
+| `ADMIN_ACCOUNTS` | 不再按账号自动提权；首个管理员使用启动日志初始化码，已有账号应急提权使用离线 `scripts/grant-admin.js` |
+| `SSO_ENABLED` | 设置 → SSO 提供方 → 开启 SSO |
+| `SSO_PROVIDER_NAME` | 设置 → SSO 提供方 → 显示名称 |
+| `OIDC_ISSUER` | 设置 → SSO 提供方 → Issuer |
+| `OIDC_CLIENT_ID` | 设置 → SSO 提供方 → Client ID |
+| `OIDC_CLIENT_SECRET` | 设置 → SSO 提供方 → Client Secret |
+| `OIDC_SCOPES` | 设置 → SSO 提供方 → Scope |
+| `OIDC_ADMIN_SUBJECTS` | 设置 → SSO 提供方 → 管理员 Subject |
+| `OIDC_ADMIN_EMAILS` | 设置 → SSO 提供方 → 管理员邮箱；仍须由 IdP 返回已验证邮箱 |
+| `OAUTH2_TOKEN_URL` | 已删除，无对应设置；统一认证请改用设置 → SSO 提供方 |
+| `OAUTH2_REGISTER_URL` | 已删除，无对应设置 |
+| `OAUTH2_REVOCATION_URL` | 已删除，无对应设置 |
+| `OAUTH2_INTROSPECTION_URL` | 已删除，无对应设置 |
+| `OAUTH2_CLIENT_ID` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client ID |
+| `OAUTH2_CLIENT_SECRET` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client Secret |
+| `OAUTH2_ISSUER` | 已删除；改接 SSO 时在 SSO 提供方填写 IdP 的 Issuer |
+| `INTROSPECTION_CACHE_MS` | 已删除，无对应设置 |
+
+原 OAuth2 网关模式已删除，不能继续使用原登录链路；请按 [SSO 配置](docs/sso.md)接入 OIDC。旧数据库仍可加载，历史账号与字段不会被删除，但原外部认证令牌不再接受认证。未保存业务设置时采用默认值：AI、华为与 SSO 不可用，API 允许任意跨域来源，页面只允许同源连接，令牌有效期回到上述默认值。升级后应逐项核对并测试登录、AI 与跨域连接；若只能使用 SSO，先确认面板配置可用，再关闭密码登录。
 
 ## Web 与移动端兼容
 
@@ -209,7 +213,7 @@ GET  /api/auth/oidc/callback
 POST /api/auth/sso/exchange       {code}
 ```
 
-本地注册成功返回 `201 {user}`，网关注册另含 `gateway:true`；随后调用登录接口获取令牌。登录、刷新及 SSO 兑换返回 OAuth2 形状的令牌响应和 `user`。本地 refresh token 每次刷新时旋转，旧 refresh 随之失效。OIDC 回跳只携带有效期 60 秒的一次性码；访问令牌不会进入 URL。
+本地注册成功返回 `201 {user}`；随后调用登录接口获取令牌。登录、刷新及 SSO 兑换返回 OAuth2 形状的令牌响应和 `user`。本地 refresh token 每次刷新时旋转，旧 refresh 随之失效。OIDC 回跳只携带有效期 60 秒的一次性码；访问令牌不会进入 URL。
 
 行程及子资源均需 Bearer，按用户隔离：
 
@@ -255,11 +259,13 @@ POST   /api/ai/chat                              Bearer，{message,locale} → {
 POST   /api/ai/itinerary                         Bearer，{prompt,locale} → {itinerary,model}
 ```
 
-管理接口位于 `/api/admin/*`，均需要管理员权限，包括 `overview`、`users`、`trips`、`destinations`、`settings` 与 `events`。错误统一为 `{error,error_description}`，说明文字为中文。
+管理接口位于 `/api/admin/*`，除首个管理员初始化接口外均需要管理员权限，包括 `overview`、`users`、`trips`、`destinations`、`settings` 与 `events`。设置使用各分组的 `PUT /api/admin/settings/<分组>` 保存，分组为 `ai`、`huawei`、`access`、`sessions`、`sso`、`login-methods`；AI 测试连接为 `POST /api/admin/settings/ai/test`。错误统一为 `{error,error_description,fields?}`，说明文字为中文。
+
+首个管理员用 `POST /api/admin/bootstrap {code}`，需要在登录状态下提交启动日志里的初始化码。
 
 ## 存储与备份
 
-数据使用 `DATA_DIR/db.json` 原子写入。密码采用 scrypt 加随机盐，本地令牌采用 HS256 JWT；SSO 客户端密钥使用 AES-256-GCM 加密。备份应同时保留数据库、JWT 密钥和 SSO 设置加密密钥，步骤见[部署文档](docs/deploy.md)。
+数据使用 `DATA_DIR/db.json` 原子写入。密码采用 scrypt 加随机盐，本地令牌采用 HS256 JWT；SSO、AI 与华为账号的服务端密钥使用 AES-256-GCM 加密。备份应同时保留数据库、JWT 密钥和面板设置加密密钥，步骤见[部署文档](docs/deploy.md)。
 
 ## CI/CD 与镜像标签
 
