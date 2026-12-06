@@ -22,7 +22,7 @@ function response(status, data) {
   return { ok: status >= 200 && status < 300, status, json: async () => data };
 }
 
-function loadApi({ href = 'http://localhost:8787/', fetchImpl, storage = {}, sessionStorage: tabStorage = {} } = {}) {
+function loadApi({ href = 'http://localhost:17652/', fetchImpl, storage = {}, sessionStorage: tabStorage = {} } = {}) {
   const requests = [];
   const replacements = [];
   const assignments = [];

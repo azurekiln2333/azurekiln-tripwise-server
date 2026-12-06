@@ -1,6 +1,6 @@
 # Frontend Development Guidelines
 
-> Real conventions for `web/` (user app, admin panel, share page). The source of truth for look & behaviour is the reference export `588c64fc-8f93-4716-8424-06af8aec45ea/` imported into `web/` in task C1.
+> Real conventions for `web/` (user app, admin panel, share page). The source of truth for look & behaviour is `web/` itself. It started from a reference design export imported in task C1; that export is no longer kept in the repo.
 
 ## Stack
 

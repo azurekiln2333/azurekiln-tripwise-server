@@ -2,12 +2,12 @@
 
 行程有谱提供行程、每日安排、待办、行李、预算、预订、日记、同行人和收藏管理，并包含用户网页、管理后台、分享页、OIDC SSO 与可选的 AI 行程助手。服务端使用 **Node.js ≥22、零第三方 npm 依赖**；前端为原生 HTML/CSS/JavaScript，无需构建。
 
-同一个 Node 服务、同一个端口提供全部页面与 API，默认监听 `0.0.0.0:8787`：
+同一个 Node 服务、同一个端口提供全部页面与 API，默认监听 `0.0.0.0:17652`：
 
 ```text
 浏览器 / Flutter / HarmonyOS
           │
-          └── :8787 Node 服务
+          └── :17652 Node 服务
                 ├── /          用户网页
                 ├── /admin     管理后台
                 ├── /share     只读分享页
@@ -28,7 +28,7 @@ cp .env.example .env
 node --env-file=.env src/server.js
 ```
 
-PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:8787`，管理后台为 `http://localhost:8787/admin`。
+PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:17652`，管理后台为 `http://localhost:17652/admin`。
 
 `npm start` 读取进程环境变量，**不会自动加载 `.env`**。使用上述 `--env-file` 命令，或先在 shell / 进程管理器中注入变量再执行 `npm start`。开发模式为 `npm run dev`。
 
@@ -40,21 +40,23 @@ GitHub 仓库与 GHCR 镜像包均为公开，默认部署无需 `docker login`�
 cp .env.example .env
 mkdir -p data
 # 编辑 .env：设置 JWT_SECRET、ADMIN_ACCOUNTS，按需设置 SETTINGS_ENCRYPTION_KEY。
-docker compose -f docker-compose.yaml pull
-docker compose -f docker-compose.yaml up -d
+docker compose -f docker-compose.yml pull
+docker compose -f docker-compose.yml up -d
 ```
 
-默认镜像为 `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`，支持 `linux/amd64`、`linux/arm64`。宿主机默认绑定 `127.0.0.1:8787`；远程访问通过反向代理提供 HTTPS。拉取版同时启动 Watchtower，默认每 600 秒检查应用镜像更新。
+默认镜像为 `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest`，支持 `linux/amd64`、`linux/arm64`。宿主机默认绑定 `127.0.0.1:17652`；远程访问通过反向代理提供 HTTPS。拉取版同时启动 Watchtower，默认每 600 秒检查应用镜像更新。
+
+没有 `.env` 也能启动，所有变量取默认值，只是会使用自动生成的开发 JWT 密钥，正式部署仍应配置 `.env`。`env_file` 可选需要 Docker Compose 2.24 及以上。
 
 ### Docker：从源码构建
 
 在同一源码目录准备 `.env` 与 `data/` 后：
 
 ```sh
-docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-构建版使用 `tripwise:local`，默认关闭应用的自动更新。端口、反向代理、备份、固定版本和可选的自选私有镜像配置见[部署文档](docs/deploy.md)。
+构建版默认使用 `tripwise:local` 镜像名，默认关闭应用的自动更新。端口、反向代理、备份和固定版本见[部署文档](docs/deploy.md)。
 
 ## 配置参考
 
@@ -65,7 +67,7 @@ docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `HOST` | `0.0.0.0` | Node 监听地址 |
-| `PORT` | `8787` | Node 监听端口 |
+| `PORT` | `17652` | Node 监听端口 |
 | `WEB_DIR` | 仓库下 `web/` | 静态资源目录 |
 | `DATA_DIR` | 仓库下 `data/` | JSON 数据与自动生成密钥的目录 |
 | `APP_VERSION` | `package.json` 的版本 | 健康接口版本；预构建镜像已注入构建标识 |
@@ -132,16 +134,27 @@ docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 
 ### Docker Compose
 
+`docker-compose.yml` 与 `docker-compose.build.yml` 的可调项全部来自 `.env` 或 shell 环境变量，未设置或留空时取下表默认值。
+
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `TRIPWISE_IMAGE` | `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` | 拉取版应用镜像；模板留空使用此默认值 |
+| `TRIPWISE_IMAGE` | `ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest` | 拉取版应用镜像 |
+| `TRIPWISE_BUILD_IMAGE` | `tripwise:local` | 源码构建版的本地镜像名 |
 | `TRIPWISE_BIND_HOST` | `127.0.0.1` | 宿主机端口绑定地址 |
-| `TRIPWISE_PORT` | `8787` | 宿主机端口 |
+| `TRIPWISE_PORT` | `17652` | 宿主机端口 |
+| `TRIPWISE_DATA_DIR` | `./data` | 宿主机数据目录 |
+| `TRIPWISE_RESTART` | `unless-stopped` | 应用重启策略 |
+| `TRIPWISE_AUTO_UPDATE` | `true` | 设为 `false` 时 Watchtower 不更新应用 |
+| `TRIPWISE_LOG_MAX_SIZE` | `10m` | 单个日志文件上限，两个服务共用 |
+| `TRIPWISE_LOG_MAX_FILE` | `3` | 保留的日志文件数，两个服务共用 |
 | `COMPOSE_PROJECT_NAME` | `tripwise` | Compose 项目名与 Watchtower scope |
+| `WATCHTOWER_IMAGE` | `nickfedor/watchtower:1.23.2` | Watchtower 镜像 |
+| `WATCHTOWER_RESTART` | `unless-stopped` | Watchtower 重启策略 |
 | `WATCHTOWER_POLL_INTERVAL` | `600` | 自动更新检查间隔，秒 |
-| `DOCKER_CONFIG_DIR` | 空 | 仅自选私有镜像 override 使用的凭据目录；override 未设置时取 `~/.docker` |
+| `WATCHTOWER_CLEANUP` | `true` | 更新后删除旧镜像 |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | 宿主机 Docker socket |
 
-Compose 固定容器内 `HOST=0.0.0.0`、`PORT=8787`、`DATA_DIR=/app/data`，数据挂载到宿主机 `./data`。调整宿主机端口应使用 `TRIPWISE_PORT`。
+容器内 `HOST`、`PORT`、`DATA_DIR` 同样从 `.env` 读取，默认 `0.0.0.0`、`17652`、`/app/data`。端口映射的容器端跟随 `PORT`，数据挂载的容器端跟随 `DATA_DIR`，镜像健康检查也读取 `PORT`。容器部署时 `HOST` 须保留 `0.0.0.0`，`DATA_DIR` 须是容器内绝对路径。
 
 模板中 `APP_VERSION` 保持注释：空值也会由 Compose 注入，覆盖镜像构建标识，服务随后退回 `package.json` 版本。需要自定义运行版本时再显式填写非空值。
 

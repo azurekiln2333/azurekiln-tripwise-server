@@ -1,0 +1,51 @@
+# 拉取版：直接运行 GHCR 公开镜像，watchtower 负责自动更新。
+#   docker compose -f docker-compose.yml up -d
+# 可调项全部从 .env（或 shell / 面板注入的环境变量）读取，没有 .env、变量未设置或留空时
+# 使用 ${变量:-默认值} 中的默认值。项目名用 COMPOSE_PROJECT_NAME 设置。
+# env_file 的 required: false 需要 Docker Compose 2.24 及以上。
+services:
+  tripwise:
+    image: ${TRIPWISE_IMAGE:-ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest}
+    restart: ${TRIPWISE_RESTART:-unless-stopped}
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    # 端口映射和数据挂载也用 PORT、DATA_DIR，这里把同一个值传进容器，
+    # 变量来自 .env 还是 shell 都能保持两边一致。
+    environment:
+      HOST: "${HOST:-0.0.0.0}"
+      PORT: "${PORT:-17652}"
+      DATA_DIR: "${DATA_DIR:-/app/data}"
+    ports:
+      - "${TRIPWISE_BIND_HOST:-127.0.0.1}:${TRIPWISE_PORT:-17652}:${PORT:-17652}"
+    volumes:
+      - "${TRIPWISE_DATA_DIR:-./data}:${DATA_DIR:-/app/data}"
+    labels:
+      com.centurylinklabs.watchtower.enable: "${TRIPWISE_AUTO_UPDATE:-true}"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "${TRIPWISE_LOG_MAX_SIZE:-10m}"
+        max-file: "${TRIPWISE_LOG_MAX_FILE:-3}"
+
+  watchtower:
+    image: ${WATCHTOWER_IMAGE:-nickfedor/watchtower:1.23.2}
+    restart: ${WATCHTOWER_RESTART:-unless-stopped}
+    environment:
+      # 固定只更新带启用标签的容器；放开会让 watchtower 更新宿主机上的所有容器。
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_SCOPE: "${COMPOSE_PROJECT_NAME:-tripwise}"
+      WATCHTOWER_POLL_INTERVAL: "${WATCHTOWER_POLL_INTERVAL:-600}"
+      WATCHTOWER_CLEANUP: "${WATCHTOWER_CLEANUP:-true}"
+    volumes:
+      - "${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "${TRIPWISE_LOG_MAX_SIZE:-10m}"
+        max-file: "${TRIPWISE_LOG_MAX_FILE:-3}"

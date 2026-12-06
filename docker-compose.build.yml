@@ -1,0 +1,17 @@
+# 源码构建版：叠加在 docker-compose.yml 上，用本目录的 Dockerfile 构建镜像。
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# 本地构建的镜像无法从仓库拉取更新，因此应用不参与自动更新，watchtower 默认不启动。
+services:
+  tripwise:
+    image: ${TRIPWISE_BUILD_IMAGE:-tripwise:local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: "${APP_VERSION:-local}"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+
+  watchtower:
+    profiles: [auto-update]
