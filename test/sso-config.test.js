@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const { makeTempDir, recycleTempDir } = require('./helpers/server');
-const { databaseOrSkip, createDatabase } = require('./helpers/db');
+const { databaseOrSkip, createDatabase, bailWithoutDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 

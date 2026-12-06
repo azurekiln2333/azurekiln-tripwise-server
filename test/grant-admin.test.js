@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const databases = require('./helpers/db');
-const { databaseOrSkip } = require('./helpers/db');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 

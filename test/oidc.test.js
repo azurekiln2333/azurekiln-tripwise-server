@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 
 const { startServer } = require('./helpers/server');
-const { databaseOrSkip } = require('./helpers/db');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 

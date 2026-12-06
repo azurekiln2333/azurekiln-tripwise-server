@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { databaseOrSkip, createDatabase } = require('./helpers/db');
+const { databaseOrSkip, createDatabase, bailWithoutDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 

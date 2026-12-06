@@ -39,7 +39,7 @@ function emptyState() {
 
 let state = null;
 let adapter = null;
-let verify = config.storeVerify;
+let verify = false;
 const dirty = new Map();
 let queue = Promise.resolve();
 
@@ -230,6 +230,7 @@ async function verifyState() {
 
 async function init() {
   if (adapter) return;
+  verify = config.storeVerify;
   const created = openStore(config.databaseUrl, { logger: console });
   await created.connect({ timeoutMs: config.databaseConnectTimeoutMs, retryMs: 2000 });
   await created.lock();
