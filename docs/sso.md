@@ -21,9 +21,20 @@ SSO 默认关闭，开启后与账号密码登录并存，也可以在面板里�
 
 反代部署时推荐显式设置 `PUBLIC_URL=https://<域名>`，避免推导错误。
 
-## 2. 通过面板配置（推荐）
+## 2. 通过面板配置
 
-管理员在管理面板填写 issuer、clientId、clientSecret 等并保存：
+SSO 只能在管理后台配置，不从 `.env` 读取，也不会从旧环境变量自动导入。先按[管理员文档](admin.md#首个管理员初始化)用启动日志中的初始化码取得首个管理员权限，再进行以下操作：
+
+1. 打开 `/admin` → 设置 → SSO 提供方。
+2. 填写显示名称、Issuer（HTTPS 地址）、Client ID 与 Client Secret。公共客户端可不填 Secret，仍使用 PKCE。
+3. Scope 默认 `openid profile email`，必须包含 `openid`。核对只读回调地址，与 IdP 注册的地址保持一致；必要时展开设置自定义回调地址。
+4. 按需设置自动创建用户、允许的邮箱域名、管理员 Subject 与管理员邮箱；列表每行一条。管理员邮箱只有在 IdP 返回已验证邮箱时才会提权。
+5. 点击“测试连接”，确认 discovery 与 JWKS 可访问；测试不会保存草稿。
+6. 开启 SSO 并保存，随后用 SSO 完成一次登录，确认可以进入后台。保存立即生效，无需重启。
+
+默认关闭 SSO，显示名称为“统一身份认证”，Issuer、Client ID 与 Secret 为空，允许自动创建用户，邮箱域名和管理员白名单为空。已保存的 Secret 只显示“已保存，留空不修改”；留空或不提交保持原值，勾选清除才会删除，填写新值则替换。
+
+需要用管理 API 配置时，使用管理员令牌调用：
 
 ```text
 PUT  /api/admin/settings/sso        保存设置（clientSecret 留空 = 保持原值，null = 清除）
@@ -33,26 +44,20 @@ GET  /api/admin/settings            读取设置（只返回 hasClientSecret，�
 
 保存时若关闭 SSO，会先经过防锁死护栏：只要持久保存的密码登录开关已关闭，就返回 `409 lockout_risk`，存储保持原样。`FORCE_PASSWORD_LOGIN=1` 不会绕过这项检查；需先在面板保存开启密码登录。
 
-## 3. 通过环境变量首次播种
+## 3. 部署密钥与回调地址
 
-只有在 `db.settings.sso.issuer` 为空时才会播种；已保存非空 issuer 时，环境变量不再覆盖。以下内容写入 `.env`，由 Compose 或 `node --env-file=.env src/server.js` 加载；`npm start` 本身不读取 `.env`。
+`.env` 中只保留加密密钥与反向代理等部署配置，例如：
 
 ```dotenv
-SETTINGS_ENCRYPTION_KEY=          # 64 位 hex 或 32 字节 base64；留空则用 DATA_DIR/master.key
+# 64 位 hex 或 32 字节 base64；留空则使用 DATA_DIR/master.key
+SETTINGS_ENCRYPTION_KEY=
 PUBLIC_URL=https://tripwise.example.com
 TRUST_PROXY=1
-OIDC_ALLOW_INSECURE_HTTP=0        # 仅本地调试允许 http://localhost
-SSO_ENABLED=1
-SSO_PROVIDER_NAME=统一身份认证
-OIDC_ISSUER=https://id.example.com/realms/tripwise
-OIDC_CLIENT_ID=tripwise-web
-OIDC_CLIENT_SECRET=
-OIDC_SCOPES=openid profile email
-OIDC_ADMIN_SUBJECTS=              # 逗号分隔的 sub，直接视为管理员
-OIDC_ADMIN_EMAILS=                # 逗号分隔的邮箱，需要 IdP 返回 email_verified=true
 ```
 
-`SETTINGS_ENCRYPTION_KEY` 与 `DATA_DIR/master.key` 一旦丢失，已保存的 clientSecret 无法解密，
+由 Compose 或 `node --env-file=.env src/server.js` 加载；`npm start` 本身不读取 `.env`。这些变量不保存 SSO 提供方的业务参数。
+
+`SETTINGS_ENCRYPTION_KEY` 与 `DATA_DIR/master.key` 一旦丢失，已保存的 Client Secret 无法解密，
 登录会返回 `discovery_failed` 并在日志提示恢复密钥（服务本身不崩溃，其它登录方式照常）。请与数据库一起备份。
 
 ## 4. 用户匹配规则
@@ -111,8 +116,8 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 - clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
 - 令牌不进入 URL：URL 里只有一次性 `sso_code`。
 - `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
-- 启动播种、登录路由、管理端路由的适配器每次都直接读 `db.load().settings.sso` 并把保存写回同一处，
-  因此不存在多份存储，也不会出现「管理面板显示已启用、登录路由却判定未配置」的分叉。
+- SSO 提供方设置只保存在 `db.json` 的 `settings.sso`。面板保存与登录流程读取同一份实时配置，
+  保存后不需重启，不会出现多份设置相互覆盖。旧 `.env` 的升级处理见[升级说明](../README.md#升级说明)。
 - 关闭 SSO 后，进行中的回调与已签发的一次性码在下发任何新凭证前重新读取实时开关：
   回调返回 `sso_disabled` 而不是新 `sso_code`，`/api/auth/sso/exchange` 返回 403 `sso_disabled`。
   已经建立会话的令牌不受影响（与父契约一致）。

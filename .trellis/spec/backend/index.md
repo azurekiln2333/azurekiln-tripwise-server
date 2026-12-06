@@ -6,21 +6,22 @@
 
 - CommonJS with `'use strict';` at the top of every file. Node built-ins only (`http`, `crypto`, `fs`, `path`, global `fetch`). **Do not add npm dependencies** — the zero-dependency property is a product requirement (OIDC/JWKS/AES-GCM are all doable with `node:crypto`).
 - Node `>=22` (CI and Docker use `.node-version`).
-- All environment variables are read in `src/config.js` only; other modules import `config`. New settings get a line in `.env.example` with a Chinese comment.
+- 环境变量只能在 `src/config.js` 读取。只有部署配置进入 `config.js` / `.env.example`，并为模板项添加中文注释；SSO、AI、华为、跨域与会话等业务设置一律通过管理面板保存到 `db.json` 的 `settings`，密钥使用 `secretbox` 加密，不能新增环境变量入口。
 
 ## Layout
 
 ```
 src/server.js        HTTP server: CORS, body parsing, router dispatch, static fallback, shutdown
 src/router.js        Minimal router: router.get/post/put/delete(path, ...handlers), ":param" segments
-src/config.js        Env → config object
+src/config.js        Env → 仅部署配置
+src/app-settings.js  AI、华为、跨域与会话设置的默认值、校验、加密、脱敏和实时读取
 src/db.js            JSON-file DB (db.json, atomic tmp+rename). Collection-level functions only
 src/auth.js          Token issue/verify, publicUser(), requireAuth() (+ requireAdmin())
 src/jwt.js           HS256 JWT sign/verify
-src/oauth2.js        azurekiln-oauth2 gateway (password grant, refresh, RFC 7662 introspection)
 src/huawei.js        Huawei Account Kit code exchange
 src/catalog.js       Destination catalog (C2 migrates it to db.destinations seed data)
 src/routes/<area>.js Each exports registerRoutes(router)
+src/routes/admin-settings.js  管理员分组设置 API 与 AI 连接测试
 scripts/smoke.js     End-to-end smoke test (spawns the server on a random port with a temp DATA_DIR)
 test/*.test.js       node:test unit/integration tests
 web/                 Static frontend served on the same port (see frontend spec)
@@ -69,13 +70,13 @@ module.exports = { registerRoutes };
 
 - Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
 - Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
-- Management API, audit, local/gateway revocation, login switches and OIDC: [platform-auth-admin.md](./platform-auth-admin.md).
+- 管理 API、审计、本地会话吊销、初始化码、登录方式与 OIDC：[platform-auth-admin.md](./platform-auth-admin.md)。
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`. Both must pass before every commit that touches `src/`.
 - 测试文件默认**并行、跨平台**运行（CI 为 Linux）。断言读 `db.json` 前必须确保落盘：`db.scheduleSave()` 是 50ms 防抖，不能只等固定毫秒，也不能默认「先写文件再启动服务」的种入用户已存在。要么调用 `saveNow()`，要么服务写过的记录直接读 `server.dataDir/db.json`。禁止 `--test-force-exit` 掩盖挂起。
-- 集成测试 spawn 的服务器默认 `OAUTH2_TOKEN_URL=''`（即 local 模式）。测试文件中用到的**每一个** `OAUTH2_*` registry 特性（登记/自省/停用）都必须在 `startServer` 里显式给全 URL；漏配会让用例在 CI 上静默退化成 local 模式。
+- 集成测试通过管理 API 或测试数据助手准备业务设置，不从环境变量播种设置或按账号提权。运行时设置用例须验证保存后不重启即可生效；密钥留空保留、`null` 清除，响应与审计均不含明文或密文。
 - Integration tests spawn the real server (`spawn(process.execPath, ['src/server.js'], { env: { PORT, DATA_DIR } })`) on a random port with a temp `DATA_DIR`, wait for the `listening` log line, then use global `fetch`. Kill the child in `after()`.
-- External services (OIDC IdP, LLM, Huawei, OAuth2 gateway) are mocked with local `http.createServer` instances on port 0 — never hit the internet in tests.
+- 外部服务（OIDC IdP、AI 提供方、华为）使用监听端口 0 的本地 `http.createServer` 模拟，测试不访问互联网。
 
 ## Git
 
