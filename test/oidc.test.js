@@ -3,10 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const { startServer } = require('./helpers/server');
+const { databaseOrSkip } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 const { startMockIdp } = require('./helpers/mock-idp');
 
 /**
@@ -59,7 +61,8 @@ async function firstServer(extraEnv) {
   return server;
 }
 
-test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', async () => {
+test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   const server = await firstServer(ssoSeed(idp, { enabled: true, adminSubjects: ['mock-subject'] }));
   try {
@@ -427,7 +430,8 @@ test('停用的 SSO 账号登录为 account_disabled', async () => {
 
 // ---------- 管理端 + 端到端锁定 ----------
 
-test('任何响应、审计与 db.json 都不含 clientSecret 明文', async () => {
+test('任何响应、审计与数据库都不含 clientSecret 明文', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
@@ -459,11 +463,26 @@ test('任何响应、审计与 db.json 都不含 clientSecret 明文', async () 
     assert.ok(eventsText.includes('auth.sso_login'), 'sso login must be audited');
     assert.ok(!eventsText.includes(CLIENT_SECRET));
 
-    // 磁盘上的 db.json 只有密文。
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const raw = fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8');
-    assert.ok(!raw.includes(CLIENT_SECRET), 'db.json must never store the plaintext secret');
-    const storedSso = JSON.parse(raw).settings.sso;
+    // 数据库里只有密文（响应返回即已提交，无需等待）。
+    const { openStore } = require('../src/store');
+    const store = openStore(server.database);
+    let raw;
+    try {
+      await store.connect({ timeoutMs: 5000, retryMs: 200 });
+      raw = JSON.stringify(await store.readAll());
+    } finally {
+      await store.close();
+    }
+    assert.ok(!raw.includes(CLIENT_SECRET), 'the database must never store the plaintext secret');
+    const { openStore: reopen } = require('../src/store');
+    const verify = reopen(server.database);
+    let storedSso;
+    try {
+      await verify.connect({ timeoutMs: 5000, retryMs: 200 });
+      storedSso = (await verify.readAll()).settings.find((row) => row.name === 'sso').value;
+    } finally {
+      await verify.close();
+    }
     assert.equal(typeof storedSso.clientSecretEnc, 'string');
     assert.ok(storedSso.clientSecretEnc.startsWith('v1:'));
     assert.equal(storedSso.clientSecret, undefined);
@@ -653,7 +672,8 @@ test('只会 SSO 登录的端到端：adminSubjects 提权后关闭密码登录'
   }
 });
 
-test('上游 /token 等待期间管理员关闭 SSO：回调不得创建用户或签发 sso_code', async () => {
+test('上游 /token 等待期间管理员关闭 SSO：回调不得创建用户或签发 sso_code', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   const server = await firstServer({ OIDC_ALLOW_INSECURE_HTTP: '1', seed: { admins: [ROOT_ADMIN] } });
   try {
@@ -685,9 +705,17 @@ test('上游 /token 等待期间管理员关闭 SSO：回调不得创建用户�
     assert.ok(!location.includes('sso_code='), 'callback must not mint an sso_code after SSO was disabled');
     assert.equal(idp.lastTokenRequest !== null, true, 'the upstream token endpoint must have been called');
 
-    // 不创建、不提升任何 SSO 用户。
-    const data = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
-    const ssoUsers = (data.users || []).filter((item) => item.ssoIssuer || item.ssoSubject);
+    // 不创建、不提升任何 SSO 用户（响应返回即已提交，直接读库）。
+    const { openStore } = require('../src/store');
+    const store = openStore(server.database);
+    let users;
+    try {
+      await store.connect({ timeoutMs: 5000, retryMs: 200 });
+      users = (await store.readAll()).users;
+    } finally {
+      await store.close();
+    }
+    const ssoUsers = users.filter((item) => item.ssoIssuer || item.ssoSubject);
     assert.deepEqual(ssoUsers, [], 'disabled SSO must not create or promote SSO users');
   } finally {
     await server.stop();

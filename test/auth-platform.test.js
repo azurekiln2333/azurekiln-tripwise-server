@@ -2,11 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const jwt = require('../src/jwt');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 
 async function request(server, method, url, body, token) {
   const response = await fetch(server.base + url, {
@@ -17,6 +18,7 @@ async function request(server, method, url, body, token) {
 }
 
 test('ADMIN_ACCOUNTS is ignored: registration never grants admin', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await startServer({ ADMIN_ACCOUNTS: 'ADMIN@example.com' });
   t.after(() => server.stop());
   const created = await request(server, 'POST', '/api/auth/register', {
@@ -28,6 +30,7 @@ test('ADMIN_ACCOUNTS is ignored: registration never grants admin', async (t) => 
 });
 
 test('bootstrap code is printed once, single use, rate limited and never stored in plain text', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await startServer();
   t.after(() => server.stop());
   // 初始化码只出现在启动日志。
@@ -38,8 +41,16 @@ test('bootstrap code is printed once, single use, rate limited and never stored 
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const code = match[1];
-  const dbText = fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8');
-  assert.equal(dbText.includes(code), false, 'db.json must store only the digest');
+  // 数据库里只存摘要：全量读回后不得出现明文码。
+  const { openStore } = require('../src/store');
+  const store = openStore(server.database);
+  try {
+    await store.connect({ timeoutMs: 5000, retryMs: 200 });
+    const raw = JSON.stringify(await store.readAll());
+    assert.equal(raw.includes(code), false, 'only the digest may be stored');
+  } finally {
+    await store.close();
+  }
 
   for (const account of ['first@example.com', 'second@example.com']) {
     assert.equal((await request(server, 'POST', '/api/auth/register', { account, nickname: '用户', password: '123456' })).status, 201);
@@ -75,6 +86,7 @@ test('bootstrap code is printed once, single use, rate limited and never stored 
 });
 
 test('bootstrap locks after too many wrong codes until restart', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await startServer();
   t.after(() => server.stop());
   await request(server, 'POST', '/api/auth/register', { account: 'u@example.com', nickname: '用户', password: '123456' });
@@ -89,32 +101,36 @@ test('bootstrap locks after too many wrong codes until restart', async (t) => {
 });
 
 test('login records a timestamp', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await startServer({ seed: { admins: [{ account: 'admin@example.com', password: '123456' }] } });
   t.after(() => server.stop());
   const login = await request(server, 'POST', '/api/auth/login', { account: 'admin@example.com', password: '123456' });
   assert.equal(login.status, 200);
   assert.equal(login.body.user.role, 'admin');
-  // 等待防抖落盘（Linux CI 比本机慢），之后再断言时间戳。
-  const dbFile = path.join(server.dataDir, 'db.json');
-  const readUsers = () => (fs.existsSync(dbFile) ? JSON.parse(fs.readFileSync(dbFile, 'utf8')).users : []);
-  const deadline = Date.now() + 5000;
-  while (!readUsers().some((user) => user.lastLoginAt)) {
-    if (Date.now() > deadline) break;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+  const { openStore } = require('../src/store');
+  const store = openStore(server.database);
+  let users = [];
+  try {
+    await store.connect({ timeoutMs: 5000, retryMs: 200 });
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      users = (await store.readAll()).users;
+      if (users.some((user) => user.lastLoginAt) || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  } finally {
+    await store.close();
   }
-  const data = { users: readUsers() };
-  assert.ok(data.users[0].lastLoginAt);
+  assert.ok(users[0].lastLoginAt);
   assert.equal(JSON.stringify(login.body).includes('passwordHash'), false);
 });
 
 test('disabled local users reject access, login and refresh', async (t) => {
-  const directory = makeTempDir('auth-disabled-');
-  t.after(() => recycleTempDir(directory));
+  if (!databaseOrSkip(t)) return;
   const secret = 'test-only-local-signing-secret';
-  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
+  const server = await startServer({ JWT_SECRET: secret }, {
     users: [{ id: 'disabled', account: 'disabled@example.com', nickname: '停用', disabled: true }],
-  }));
-  const server = await startServer({ DATA_DIR: directory, JWT_SECRET: secret });
+  });
   t.after(() => server.stop());
   const token = (typ) => jwt.sign({ iss: 'azurekiln-tripwise-server', sub: 'disabled', typ, iat: Date.now() / 1000, exp: Date.now() / 1000 + 60 }, secret);
   assert.equal((await request(server, 'GET', '/api/me', undefined, token('access'))).status, 401);
@@ -126,9 +142,9 @@ test('disabled local users reject access, login and refresh', async (t) => {
   assert.equal(login.body.error, 'account_disabled');
 });
 
-test('same-millisecond resets invalidate only old sessions', (t) => {
-  const directory = makeTempDir('auth-sessions-');
-  t.after(() => recycleTempDir(directory));
+test('same-millisecond resets invalidate only old sessions', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const { runScript } = require('./helpers/proc');
   const script = `
     (async () => {
       const assert = require('node:assert/strict');
@@ -136,6 +152,7 @@ test('same-millisecond resets invalidate only old sessions', (t) => {
       const auth = require('./src/auth');
       const jwt = require('./src/jwt');
       const config = require('./src/config');
+      await db.init();
       const user = db.createUser({ account: 'admin@example.com', nickname: '管理员', role: 'admin' });
       Date.now = () => 1796212800123;
       const old = auth.issueLocalTokens(user);
@@ -159,12 +176,9 @@ test('same-millisecond resets invalidate only old sessions', (t) => {
       user.disabled = true;
       await auth.requireAdmin(() => { status = 200; })(context);
       assert.equal(status, 401);
-      db.saveNow();
+      await db.close();
     })().catch((err) => { console.error(err); process.exitCode = 1; });
   `;
-  const result = spawnSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8',
-  });
+  const result = await runScript(script, {});
   assert.equal(result.status, 0, result.stderr);
 });

@@ -2,29 +2,47 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, createDatabase, bailWithoutDatabase } = require('./helpers/db');
 
-const directory = makeTempDir('app-settings-');
-process.env.DATA_DIR = directory;
-process.env.SETTINGS_ENCRYPTION_KEY = 'ab'.repeat(32);
-fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
-  settings: { ai: { model: 'saved-model', futureField: 'preserved' }, access: { corsOrigins: ['https://web.example.test'] } },
-  gatewaySessions: [{ digest: 'legacy' }], users: [],
-}));
+if (bailWithoutDatabase()) return;
+
 const appSettings = require('../src/app-settings');
 const db = require('../src/db');
 const secretbox = require('../src/secretbox');
 
+let database = null;
+
+test.before(async (t) => {
+  if (!databaseOrSkip(t)) return;
+  database = await createDatabase();
+  process.env.DATABASE_URL = database.url;
+  process.env.SETTINGS_ENCRYPTION_KEY = 'ab'.repeat(32);
+  // 老库迁移：写入“已有部分设置 + 未知字段”的初始行，验证迁移是加性的。
+  const { seedDatabase } = require('./helpers/db');
+  await seedDatabase(database.url, {
+    settings: {
+      ai: { model: 'saved-model', futureField: 'preserved' },
+      access: { corsOrigins: ['https://web.example.test'] },
+    },
+    users: [],
+  });
+  await db.init();
+});
+
+test.after(async () => {
+  if (!database) return;
+  await db.close().catch(() => {});
+  await database.drop().catch(() => {});
+});
+
 // 先验证老库迁移，再在各用例中使用独立的默认设置。
-const migrated = structuredClone(db.load());
+const migrated = database ? structuredClone(db.load()) : null;
+
 test.beforeEach(() => {
+  if (!database) return;
   for (const [group, defaults] of Object.entries(appSettings.DEFAULTS)) db.load().settings[group] = structuredClone(defaults);
   db.load().events = [];
-});
-test.after(() => {
-  try { db.saveNow(); } finally { recycleTempDir(directory); }
 });
 
 function invalid(group, input, field) {
@@ -40,16 +58,18 @@ function invalid(group, input, field) {
 }
 
 test('settings defaults fill old data additively and preserve saved and unknown fields', () => {
+  if (!migrated) return;
   assert.equal(migrated.settings.ai.model, 'saved-model');
   assert.equal(migrated.settings.ai.baseUrl, 'https://api.openai.com/v1');
   assert.equal(migrated.settings.ai.futureField, 'preserved');
   assert.deepEqual(migrated.settings.access, { corsOrigins: ['https://web.example.test'], webApiOrigins: [], updatedAt: null });
-  assert.deepEqual(migrated.gatewaySessions, [{ digest: 'legacy' }]);
   assert.deepEqual(migrated.settings.huawei, appSettings.DEFAULTS.huawei);
   assert.deepEqual(migrated.settings.sessions, { accessTokenTtl: 7200, refreshTokenTtl: 2592000, updatedAt: null });
+  assert.equal(migrated.destinations.length, 6);
 });
 
 test('unconfigured integrations are unavailable and getters return defensive copies', () => {
+  if (!database) return;
   assert.equal(appSettings.llm(), null);
   assert.equal(appSettings.huawei(), null);
   assert.deepEqual(appSettings.corsOrigins(), []);
@@ -67,6 +87,7 @@ for (const [group, field, encryptedField, helper, other] of [
   ['huawei', 'clientSecret', 'clientSecretEnc', 'huawei', { clientId: 'test-client' }],
 ]) {
   test(`${group}: encrypt, keep omitted/blank, replace and explicitly clear secrets`, () => {
+    if (!database) return;
     const dummySecret = `dummy-${group}-secret`;
     const saved = appSettings.save(group, { ...other, [field]: dummySecret, [encryptedField]: 'injected-ciphertext' });
     const ciphertext = appSettings.get(group)[encryptedField];
@@ -89,10 +110,12 @@ for (const [group, field, encryptedField, helper, other] of [
   });
 
   test(`${group}: invalid secret types are rejected without touching state`, () => {
+    if (!database) return;
     for (const value of [false, 1, [], {}, 'x'.repeat(4097)]) invalid(group, { [field]: value }, field);
   });
 
   test(`${group}: a lost decryption key disables only that integration`, () => {
+    if (!database) return;
     appSettings.save(group, { ...other, [field]: 'dummy-secret' });
     db.load().settings[group][encryptedField] = 'v1:unreadable';
     assert.equal(appSettings[helper](), null);
@@ -100,6 +123,7 @@ for (const [group, field, encryptedField, helper, other] of [
 }
 
 test('AI URL/model/timeout normalize valid inputs and accept exact timeout bounds', () => {
+  if (!database) return;
   assert.deepEqual(appSettings.save('ai', { baseUrl: ' http://127.0.0.1:1234/v1/// ', model: ' test-model ', timeoutMs: 1000 }), {
     baseUrl: 'http://127.0.0.1:1234/v1', model: 'test-model', timeoutMs: 1000, hasApiKey: false, configured: false,
   });
@@ -107,12 +131,14 @@ test('AI URL/model/timeout normalize valid inputs and accept exact timeout bound
 });
 
 test('AI rejects invalid URL/model/timeout fields with field-level errors', () => {
+  if (!database) return;
   for (const value of ['relative', 'ftp://model.example', 'https://user:dummy@model.example', 'https://model.example/#fragment', 'https://model.example/?key=dummy', '', 42]) invalid('ai', { baseUrl: value }, 'baseUrl');
   for (const value of [999, 120001, 1000.5, '1000', null, false]) invalid('ai', { timeoutMs: value }, 'timeoutMs');
   for (const value of ['x'.repeat(201), [], null, 1]) invalid('ai', { model: value }, 'model');
 });
 
 test('Huawei requires HTTPS endpoints and validates the client ID', () => {
+  if (!database) return;
   assert.equal(appSettings.save('huawei', { clientId: ' client ', tokenUrl: 'https://huawei.example/token/' }).tokenUrl, 'https://huawei.example/token');
   // 上面的成功写入不应影响独立的非法输入验证。
   db.load().events = [];
@@ -123,6 +149,7 @@ test('Huawei requires HTTPS endpoints and validates the client ID', () => {
 });
 
 test('origin lists normalize, deduplicate and keep CORS and CSP independent', () => {
+  if (!database) return;
   assert.deepEqual(appSettings.save('access', {
     corsOrigins: [' HTTPS://WEB.example.test:443/ ', 'https://web.example.test'],
     webApiOrigins: ['http://127.0.0.1:1234/'],
@@ -133,12 +160,14 @@ test('origin lists normalize, deduplicate and keep CORS and CSP independent', ()
 });
 
 test('origin lists reject malformed values, more than 50 items and non-arrays', () => {
+  if (!database) return;
   for (const field of ['corsOrigins', 'webApiOrigins']) {
     for (const value of ['https://web.example.test', null, [false], ['*'], ['https://*.example.test'], ['https://user:dummy@web.example.test'], ['https://web.example.test/path'], ['https://web.example.test?key=dummy'], ['https://web.example.test/#hash'], Array(51).fill('https://web.example.test')]) invalid('access', { [field]: value }, field);
   }
 });
 
 test('session TTLs enforce bounds and refresh >= access including partial updates', () => {
+  if (!database) return;
   for (const input of [
     { accessTokenTtl: 300, refreshTokenTtl: 3600 },
     { accessTokenTtl: 86400, refreshTokenTtl: 31536000 },
@@ -151,11 +180,13 @@ test('session TTLs enforce bounds and refresh >= access including partial update
 });
 
 test('invalid groups and request shapes do not reach persistence', () => {
+  if (!database) return;
   for (const group of ['unknown', '__proto__']) assert.throws(() => appSettings.get(group), appSettings.SettingsError);
   for (const input of [null, [], 'settings', 1]) invalid('ai', input, 'body');
 });
 
-test('save persists encrypted fields, sanitizes responses and audits only safe labels', () => {
+test('save persists encrypted fields, sanitizes responses and audits only safe labels', async () => {
+  if (!database) return;
   const actor = { id: 'test-admin', account: 'admin@example.test' };
   appSettings.save('ai', { apiKey: 'dummy-api-key', model: 'test-model' }, actor);
   appSettings.save('huawei', { clientId: 'test-client', clientSecret: 'dummy-client-secret' }, actor);
@@ -165,14 +196,23 @@ test('save persists encrypted fields, sanitizes responses and audits only safe l
   assert.equal(events.length, 4);
   assert.deepEqual(events.map((event) => event.action).sort(), ['settings.access', 'settings.ai', 'settings.huawei', 'settings.sessions']);
   for (const event of events) assert.deepEqual(event.actor, actor);
-  db.saveNow();
-  const persisted = fs.readFileSync(path.join(directory, 'db.json'), 'utf8');
-  const safe = JSON.stringify([events, appSettings.sanitize('ai'), appSettings.sanitize('huawei')]);
-  for (const secret of ['dummy-api-key', 'dummy-client-secret']) {
-    assert.ok(!persisted.includes(secret));
-    assert.ok(!safe.includes(secret));
+  await db.flush();
+  // 持久层只有密文：从数据库全量读回来断言。
+  const { openStore } = require('../src/store');
+  const store = openStore(database.url);
+  try {
+    await store.connect({ timeoutMs: 5000, retryMs: 200 });
+    const persisted = JSON.stringify(await store.readAll());
+    const safe = JSON.stringify([events, appSettings.sanitize('ai'), appSettings.sanitize('huawei')]);
+    for (const secret of ['dummy-api-key', 'dummy-client-secret']) {
+      assert.ok(!persisted.includes(secret));
+      assert.ok(!safe.includes(secret));
+    }
+    const remote = (await store.readAll()).settings;
+    assert.match(remote.ai.apiKeyEnc, /^v1:/);
+  } finally {
+    await store.close();
   }
-  assert.match(JSON.parse(persisted).settings.ai.apiKeyEnc, /^v1:/);
 });
 
 async function integration(t, extraEnv = {}) {
@@ -196,21 +236,31 @@ async function integration(t, extraEnv = {}) {
   }
   const admin = (await api('POST', '/api/auth/login', { account: 'admin@example.test', password: 'dummy-password' })).data;
   const user = (await api('POST', '/api/auth/login', { account: 'user@example.test', password: 'dummy-password' })).data;
-  assert.ok(admin.access_token);
+  assert.ok(admin.access_token, `admin login failed: ${JSON.stringify(admin)} ${server.stderr()}`);
   assert.ok(user.access_token);
   return { server, api, admin, user, logs: () => logs };
 }
 
-async function persistedWhen(server, predicate) {
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    try {
-      const state = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
-      if (predicate(state)) return state;
-    } catch (_) { /* 等待防抖原子保存完成。 */ }
-    await new Promise((resolve) => setTimeout(resolve, 10));
+async function persisted(server) {
+  const { openStore } = require('../src/store');
+  const store = openStore(server.database);
+  try {
+    await store.connect({ timeoutMs: 5000, retryMs: 200 });
+    return await store.readAll();
+  } finally {
+    await store.close();
   }
-  throw new Error('等待设置落盘超时');
+}
+
+async function persistedWhen(server, predicate) {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const state = await persisted(server);
+    const shaped = { ...state, settings: Object.fromEntries(state.settings.map((row) => [row.name, row.value])) };
+    if (predicate(shaped)) return shaped;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('等待设置落库超时');
 }
 
 function tokenClaims(token) {
@@ -218,6 +268,7 @@ function tokenClaims(token) {
 }
 
 test('admin settings routes guard all writes/tests and GET preserves compatibility fields', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { api, admin, user } = await integration(t);
   for (const [method, pathname] of [
     ...['ai', 'huawei', 'access', 'sessions'].map((group) => ['PUT', `/api/admin/settings/${group}`]),
@@ -241,6 +292,7 @@ test('admin settings routes guard all writes/tests and GET preserves compatibili
 });
 
 test('admin settings API encrypts round trips, keeps/clears secrets and never audits them', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { server, api, admin, logs } = await integration(t);
   const token = admin.access_token;
   const responses = [];
@@ -285,6 +337,7 @@ test('admin settings API encrypts round trips, keeps/clears secrets and never au
 });
 
 test('admin settings reject invalid bodies/fields atomically with Chinese field errors', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { api, admin } = await integration(t);
   const token = admin.access_token;
   const before = (await api('GET', '/api/admin/settings', undefined, token)).data;
@@ -307,6 +360,7 @@ test('admin settings reject invalid bodies/fields atomically with Chinese field 
 });
 
 test('CORS, CSP, TTL and Huawei availability update on the next request without restart', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { server, api, admin } = await integration(t);
   const token = admin.access_token;
   const accessBefore = tokenClaims(token);
@@ -348,6 +402,7 @@ test('CORS, CSP, TTL and Huawei availability update on the next request without 
 });
 
 test('moved AI, Huawei, origins and TTL environment variables are ignored', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { server, api, admin } = await integration(t, {
     LLM_API_BASE_URL: 'http://127.0.0.1:1', LLM_API_KEY: 'dummy-env-key', LLM_MODEL: 'ignored-model', LLM_TIMEOUT_MS: '1000',
     HUAWEI_CLIENT_ID: 'ignored-client', HUAWEI_CLIENT_SECRET: 'dummy-env-secret',
@@ -396,6 +451,7 @@ async function fakeAi(t, requests) {
 }
 
 test('AI live settings change requests and model snapshots without restarting', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const requests = [];
   const base = await fakeAi(t, requests);
   const { api, admin } = await integration(t);
@@ -415,6 +471,7 @@ test('AI live settings change requests and model snapshots without restarting', 
 });
 
 test('AI draft tests use saved/blank secrets, stay transient and sanitize upstream failures', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const requests = [];
   const base = await fakeAi(t, requests);
   const { api, admin, logs } = await integration(t);
@@ -440,7 +497,8 @@ test('AI draft tests use saved/blank secrets, stay transient and sanitize upstre
   assert.ok(!logs().includes('dummy-draft-key'));
 });
 
-test('Huawei exchange reads live endpoints and secrets and never returns upstream errors', async () => {
+test('Huawei exchange reads live endpoints and secrets and never returns upstream errors', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const { exchangeAuthorizationCode } = require('../src/huawei');
   const originalFetch = globalThis.fetch;
   const requests = [];

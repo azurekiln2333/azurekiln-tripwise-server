@@ -73,6 +73,36 @@ function readBody(req) {
   });
 }
 
+/** 把响应缓存到内存，等 db.flush() 提交成功后再真正发出；失败时改发 503。 */
+function captureResponse(res) {
+  const original = { writeHead: res.writeHead.bind(res), end: res.end.bind(res) };
+  const captured = { status: 200, headers: null, body: null, ended: false };
+  res.writeHead = (status, statusMessage, headers) => {
+    captured.status = status;
+    const extra = typeof statusMessage === 'object' && statusMessage !== null ? statusMessage : headers;
+    if (extra) captured.headers = extra;
+    return res;
+  };
+  res.end = (chunk) => {
+    captured.ended = true;
+    if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') captured.body = chunk;
+    return res;
+  };
+  Object.defineProperty(res, 'writableEnded', { configurable: true, get: () => captured.ended });
+  return {
+    deliver() {
+      if (captured.headers) original.writeHead(captured.status, captured.headers);
+      else original.writeHead(captured.status);
+      original.end(captured.body === null ? undefined : captured.body);
+    },
+    fail() {
+      original.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      original.end(JSON.stringify({ error: 'storage_unavailable', error_description: '存储暂时不可用，请稍后重试' }));
+    },
+    get ended() { return captured.ended; },
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
@@ -111,48 +141,67 @@ const server = http.createServer(async (req, res) => {
     },
   };
 
+  // API 写请求：先缓存响应，提交数据库事务成功后再发出。
+  const response = captureResponse(res);
   try {
     if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
       ctx.body = await readBody(req);
     }
     for (const handler of matched.handlers) {
       await handler(ctx);
-      if (res.writableEnded) break;
+      if (response.ended) break;
     }
-    if (!res.writableEnded) {
+    if (!response.ended) {
       ctx.json(500, { error: 'internal', error_description: '处理器未返回响应' });
     }
   } catch (err) {
     console.error('[server]', req.method, pathname, err);
-    if (!res.writableEnded) {
+    if (!response.ended) {
       const status = err.message === 'invalid JSON body' ? 400
         : err.message === 'payload too large' ? 413 : 500;
       ctx.json(status, { error: 'internal', error_description: err.message });
     }
   }
-});
 
-db.load();
-db.pruneRevoked();
-
-// 没有管理员时生成一次性初始化码，只打印到启动日志，db.json 只存摘要。
-const bootstrapCode = require('./bootstrap').prepareOnStartup();
-
-server.listen(config.port, config.host, () => {
-  console.log(`[tripwise-server] listening on http://localhost:${server.address().port}`);
-  console.log(`[tripwise-server] authMode=local`);
-  console.log(`[tripwise-server] dataDir=${config.dataDir}`);
-  if (bootstrapCode) {
-    console.log(`[tripwise-server] 尚无管理员：登录后打开 /admin 输入初始化码 ${bootstrapCode}（单次有效，重启后更换）`);
+  try {
+    await db.flush();
+    response.deliver();
+  } catch (err) {
+    console.error('[server] commit failed:', err.message);
+    try { await db.reload(); } catch (reloadErr) { console.error('[server] reload failed:', reloadErr.message); }
+    response.fail();
   }
 });
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    db.saveNow();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1500).unref();
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const hardExit = setTimeout(() => process.exit(0), 5000);
+  hardExit.unref();
+  server.close();
+  try { await db.flush(); } catch (err) { console.error('[tripwise-server] final flush failed:', err.message); }
+  try { await db.close(); } catch (err) { console.error('[tripwise-server] close failed:', err.message); }
+  process.exit(0);
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);
+
+async function main() {
+  await db.init();
+  const bootstrapCode = require('./bootstrap').prepareOnStartup();
+  server.listen(config.port, config.host, () => {
+    console.log(`[tripwise-server] listening on http://localhost:${server.address().port}`);
+    console.log(`[tripwise-server] authMode=local`);
+    console.log(`[tripwise-server] store=sql`);
+    if (bootstrapCode) {
+      console.log(`[tripwise-server] 尚无管理员：登录后打开 /admin 输入初始化码 ${bootstrapCode}（单次有效，重启后更换）`);
+    }
   });
 }
+
+main().catch((err) => {
+  console.error('[tripwise-server] 启动失败:', err.message);
+  process.exit(1);
+});
 
 module.exports = server;

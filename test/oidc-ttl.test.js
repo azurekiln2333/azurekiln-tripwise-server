@@ -3,7 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { makeTempDir, recycleTempDir } = require('./helpers/server');
+const { databaseOrSkip, createDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 const { startMockIdp } = require('./helpers/mock-idp');
 
 /**
@@ -21,7 +24,7 @@ const CLIENT_ID = 'tripwise-test-client';
 const CLIENT_SECRET = 'mock-provider-secret';
 
 // config 在 require 时读取这些环境变量，必须先设置再加载模块。
-process.env.DATA_DIR = makeTempDir('sso-ttl-');
+process.env.DATA_DIR = require('./helpers/server').makeTempDir('sso-ttl-');
 process.env.SETTINGS_ENCRYPTION_KEY = '';
 process.env.OIDC_ALLOW_INSECURE_HTTP = '1';
 
@@ -31,20 +34,24 @@ const ssoConfig = require('../src/sso-config');
 const routes = require('../src/routes/oidc');
 
 const tempDir = process.env.DATA_DIR;
+let database = null;
 
 // ---- 可替换时钟 ----
 let clock = Date.UTC(2030, 0, 1);
 const realNow = Date.now;
-test.before(() => { Date.now = () => clock; });
-// 用 finally 恢复时间源，且先冲掉 db 的 50ms 防抖保存定时器再回收目录，
-// 避免目录被回收后仍有定时器回写盘（ENOENT）。
-test.after(() => {
-  try {
-    db.saveNow();
-  } finally {
-    Date.now = realNow;
-    recycleTempDir(tempDir);
-  }
+test.before(async (t) => {
+  if (!databaseOrSkip(t)) return;
+  database = await createDatabase();
+  process.env.DATABASE_URL = database.url;
+  await db.init();
+  Date.now = () => clock;
+});
+test.after(async () => {
+  Date.now = realNow;
+  if (!database) return;
+  await db.close().catch(() => {});
+  await database.drop().catch(() => {});
+  require('./helpers/server').recycleTempDir(tempDir);
 });
 
 // ---- 捕获路由处理器 ----
@@ -117,7 +124,8 @@ function exchange(code) {
   return ctx.result;
 }
 
-test('交换码：到期前一刻仍可用，越过 60 秒后被拒且不发凭据', async () => {
+test('交换码：到期前一刻仍可用，越过 60 秒后被拒且不发凭据', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   try {
     enableSso(idp.issuer);
@@ -149,7 +157,8 @@ test('交换码：到期前一刻仍可用，越过 60 秒后被拒且不发凭�
   }
 });
 
-test('授权事务：到期前可用，越过 10 分钟后被拒且不下发 sso_code', async () => {
+test('授权事务：到期前可用，越过 10 分钟后被拒且不下发 sso_code', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   try {
     enableSso(idp.issuer);

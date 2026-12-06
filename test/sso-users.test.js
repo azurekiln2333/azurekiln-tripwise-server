@@ -3,11 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { makeTempDir, recycleTempDir } = require('./helpers/server');
+const { databaseOrSkip, createDatabase } = require('./helpers/db');
 
-// db 通过 config 读取 DATA_DIR，必须在加载前注入。
-const tempDir = makeTempDir('sso-users-');
-process.env.DATA_DIR = tempDir;
+if (bailWithoutDatabase()) return;
+
 
 const db = require('../src/db');
 const { OidcError } = require('../src/oidc');
@@ -15,11 +14,18 @@ const ssoUsers = require('../src/sso-users');
 
 const ISSUER = 'https://id.example.test/realms/tripwise';
 
+let database = null;
+test.before(async (t) => {
+  if (!databaseOrSkip(t)) return;
+  database = await createDatabase();
+  process.env.DATABASE_URL = database.url;
+  await db.init();
+});
+
 test.after(async () => {
-  // db 的 scheduleSave 有 50ms 延迟写入，先等它落盘再回收目录，否则 console 里会留下 ENOENT。
-  db.saveNow();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  recycleTempDir(tempDir);
+  if (!database) return;
+  await db.close().catch(() => {});
+  await database.drop().catch(() => {});
 });
 
 function identity(overrides = {}) {

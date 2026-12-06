@@ -7,6 +7,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const { makeTempDir, recycleTempDir } = require('./helpers/server');
+const { databaseOrSkip, createDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 
 // secretbox 通过 config 读取 DATA_DIR / SETTINGS_ENCRYPTION_KEY，必须先注入再加载模块。
 const tempDir = makeTempDir('sso-config-');
@@ -21,10 +25,16 @@ const realSettings = require('../src/settings');
 
 const ISSUER = 'https://id.example.test/realms/tripwise';
 
-// createSsoConfig 绑定的是 C2 真实的 db + settings 模块；测试用同一数据目录下的真实实现，
-// 只在每个用例前重置一次存储，避免跨用例污染。
+// createSsoConfig 绑定的是 C2 真实的 db + settings 模块；测试用同一测试库下的真实实现。
 let saves = 0;
 const realScheduleSave = realDb.scheduleSave;
+let database = null;
+test.before(async (t) => {
+  if (!databaseOrSkip(t)) return;
+  database = await createDatabase();
+  process.env.DATABASE_URL = database.url;
+  await realDb.init();
+});
 
 function makeC2() {
   const data = realDb.load();
@@ -65,15 +75,11 @@ function baseInput(overrides = {}) {
   };
 }
 
-// 先冲掉真实 db 的 50ms 防抖保存定时器，再回收目录；
-// 否则目录被回收后仍可能有定时器回写盘，产生 ENOENT 噪声。
-// 用 finally 保证即使 saveNow 抛错也会回收目录。
-test.after(() => {
-  try {
-    realDb.saveNow();
-  } finally {
-    recycleTempDir(tempDir);
-  }
+test.after(async () => {
+  recycleTempDir(tempDir);
+  if (!database) return;
+  await realDb.close().catch(() => {});
+  await database.drop().catch(() => {});
 });
 
 test('sanitize 从不返回 clientSecret 明文', () => {
@@ -215,7 +221,8 @@ test('config 只暴露部署项，SSO 设置不再来自环境变量', () => {
   assert.equal('seedFromEnv' in ssoConfig, false);
 });
 
-test('createSsoConfig 绑定 C2 的 db.settings.sso 并落盘、写审计', () => {
+test('createSsoConfig 绑定 C2 的 db.settings.sso 并标记脏、写审计', () => {
+  if (!database) return;
   const { db, settings } = makeC2();
   const sso = ssoConfig.createSsoConfig(db, settings);
 
@@ -238,6 +245,7 @@ test('createSsoConfig 绑定 C2 的 db.settings.sso 并落盘、写审计', () =
 });
 
 test('createSsoConfig 关闭 SSO 时走 C2 防锁死护栏', () => {
+  if (!database) return;
   const { db, settings } = makeC2();
   const sso = ssoConfig.createSsoConfig(db, settings);
   sso.save(baseInput({ enabled: true }), { id: 'admin-1', account: 'admin' });
@@ -263,6 +271,7 @@ test('createSsoConfig 关闭 SSO 时走 C2 防锁死护栏', () => {
 });
 
 test('FORCE_PASSWORD_LOGIN=1 且持久 password=false 时关闭 SSO 仍须 409 且存储原样', () => {
+  if (!database) return;
   const originalForce = config.forcePasswordLogin;
   config.forcePasswordLogin = true;
   try {
@@ -287,6 +296,7 @@ test('FORCE_PASSWORD_LOGIN=1 且持久 password=false 时关闭 SSO 仍须 409 �
 });
 
 test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
+  if (!database) return;
   const keyFile = path.join(tempDir, 'master.key');
   const original = fs.readFileSync(keyFile);
   try {
@@ -304,6 +314,7 @@ test('createSsoConfig 解密失败时给出恢复密钥提示', () => {
 });
 
 test('verifyDraft 对草稿做同样的校验且不落盘', () => {
+  if (!database) return;
   const { db, settings } = makeC2();
   const sso = ssoConfig.createSsoConfig(db, settings);
   const draft = sso.verifyDraft({ issuer: ISSUER, clientId: 'draft-client', clientSecret: 'draft-secret' });

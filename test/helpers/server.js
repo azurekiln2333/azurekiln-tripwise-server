@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const databases = require('./db');
 
 const repo = path.resolve(__dirname, '../..');
 
@@ -25,30 +26,49 @@ function recycleTempDir(directory) {
 }
 
 /**
- * @param {object} extraEnv 额外环境变量；特殊键 `seed` 不进环境，而是传给 seedDataDir
- *   在启动前预置管理员 / 面板设置，例如 `{ seed: { admins: [{ account, password }] } }`。
- * @param {object|null} initialData 直接写入自建 dataDir 的 db.json 初始内容。
+ * 拉起一个独立数据库 + 独立 DATA_DIR 的 Tripwise 进程。
+ *
+ * @param {object} extraEnv 额外环境变量；`seed` 不进环境，而是启动前把种子数据写进测试库。
+ * @param {object|null} initialData 启动前直接写入测试库的初始数据（不再经过 db.json）。
+ *   形状同旧 db.json：{ users, trips, favorites, destinations, settings, events }。
+ * @param {object} [options] { verify } 默认开启 TRIPWISE_STORE_VERIFY，测试全程校验内存与数据库一致。
  */
-async function startServer(extraEnv = {}, initialData = null) {
+async function startServer(extraEnv = {}, initialData = null, options = {}) {
   const { seed, ...env } = extraEnv;
   extraEnv = env;
-  // dataDir 仍是本函数自建、由 stop() 回收的临时目录；调用方传入的 DATA_DIR 由调用方自己回收。
+  const verify = options.verify === undefined ? true : options.verify;
+  // dataDir 只放密钥等本机文件；业务数据全部在测试库里。
   const dataDir = makeTempDir();
-  if (initialData) fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify(initialData));
-  if (seed) {
-    require('./seed').seedDataDir(extraEnv.DATA_DIR || dataDir, { ...seed, env: { ...extraEnv, ...(seed.env || {}) } });
+  const database = await databases.createDatabase();
+  const cleanupDir = () => { try { recycleTempDir(extraEnv.DATA_DIR || dataDir); } catch (_) { /* 已回收 */ } };
+  const cleanupDatabase = () => database.drop().catch(() => {});
+  try {
+    const initial = initialData ? structuredClone(initialData) : {};
+    if (seed) {
+      seed.admins = seed.admins || [];
+      initial.users = [...(initial.users || []), ...seed.admins.map((admin) => ({
+        id: admin.id || `seed-admin-${admin.account}`,
+        account: String(admin.account).trim().toLowerCase(),
+        nickname: admin.nickname || '管理员',
+        passwordHash: require('../../src/passwords').hashPassword(admin.password),
+        source: 'local', role: 'admin', disabled: false,
+      }))];
+      if (seed.sso) {
+        const ssoConfig = require('../../src/sso-config');
+        const current = ssoConfig.normalizeStored({});
+        initial.settings = { ...(initial.settings || {}), sso: ssoConfig.validate(seed.sso, current) };
+      }
+    }
+    await databases.seedDatabase(database.url, initial);
+  } catch (err) {
+    cleanupDir();
+    await cleanupDatabase();
+    throw err;
   }
-  const child = spawn(process.execPath, [path.join(repo, 'src/server.js')], {
-    cwd: repo,
-    env: {
-      ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: dataDir,
-      ...extraEnv,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+
+  let child;
   let output = '';
   let errors = '';
-  child.stderr.on('data', (chunk) => { errors += chunk; });
   let stopping;
   function stop() {
     if (!stopping) stopping = (async () => {
@@ -58,23 +78,49 @@ async function startServer(extraEnv = {}, initialData = null) {
           child.kill();
         });
       }
-      recycleTempDir(dataDir);
+      await cleanupDatabase();
+      cleanupDir();
     })();
     return stopping;
   }
   try {
-    const base = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${errors}`)), 10000);
-      child.once('error', (err) => { clearTimeout(timer); reject(err); });
-      child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${errors}`)); });
-      child.stdout.on('data', (chunk) => {
-        output += chunk;
-        const found = output.match(/listening on http:\/\/localhost:(\d+)/);
-        if (found) { clearTimeout(timer); resolve(`http://127.0.0.1:${found[1]}`); }
-      });
+    child = spawn(process.execPath, [path.join(repo, 'src/server.js')], {
+      cwd: repo,
+      env: {
+        ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: extraEnv.DATA_DIR || dataDir,
+        DATABASE_URL: database.url,
+        ...(verify ? { TRIPWISE_STORE_VERIFY: '1' } : {}),
+        ...extraEnv,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { base, child, dataDir, stop, output: () => output };
-  } catch (err) { await stop(); throw err; }
+  } catch (err) {
+    cleanupDir();
+    await cleanupDatabase();
+    throw err;
+  }
+  child.stderr.on('data', (chunk) => { errors += chunk; });
+  const base = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${errors}`)), 30000);
+    child.once('error', (err) => { clearTimeout(timer); reject(err); });
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${errors}`)); });
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+      const found = output.match(/listening on http:\/\/localhost:(\d+)/);
+      if (found) { clearTimeout(timer); resolve(`http://127.0.0.1:${found[1]}`); }
+    });
+  }).catch(async (err) => { await stop(); throw err; });
+
+  return {
+    base,
+    child,
+    dataDir,
+    database: database.url,
+    dataDirPath: extraEnv.DATA_DIR || dataDir,
+    stop,
+    output: () => output,
+    stderr: () => errors,
+  };
 }
 
 module.exports = { startServer, makeTempDir, recycleTempDir };

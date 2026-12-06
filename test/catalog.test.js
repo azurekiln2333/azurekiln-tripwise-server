@@ -2,20 +2,20 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const jwt = require('../src/jwt');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 
 test('public catalog and both favorite write paths only accept published database destinations', async (t) => {
-  const directory = makeTempDir('catalog-');
-  t.after(() => recycleTempDir(directory));
-  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
+  if (!databaseOrSkip(t)) return;
+  const secret = 'test-only-catalog-signing-secret';
+  const server = await startServer({ JWT_SECRET: secret }, {
     users: [{ id: 'user', account: 'user@example.com', nickname: '用户' }],
     destinations: [{ id: 'custom', name: '新目的地', published: true }, { id: 'draft', name: '草稿', published: false }],
-  }));
-  const secret = 'test-only-catalog-signing-secret';
-  const server = await startServer({ DATA_DIR: directory, JWT_SECRET: secret });
+  });
   t.after(() => server.stop());
   const token = jwt.sign({ iss: 'azurekiln-tripwise-server', sub: 'user', typ: 'access', exp: Date.now() / 1000 + 60 }, secret);
   const list = await (await fetch(server.base + '/api/destinations')).json();

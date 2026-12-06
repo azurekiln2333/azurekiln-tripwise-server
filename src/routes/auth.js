@@ -131,7 +131,7 @@ function refresh(ctx) {
   if (!auth.tokenIsCurrent(payload, user)) {
     return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
   }
-  db.revokeToken(payload.jti); // 旋转:旧 refresh 作废
+  db.revokeToken(payload.jti, payload.exp); // 旋转:旧 refresh 作废
   ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
 }
 
@@ -140,8 +140,8 @@ function logout(ctx) {
   const localRefresh = refreshToken && jwt.verify(refreshToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   const localAccess = accessToken && jwt.verify(accessToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   // 只吊销本服务签发的令牌;jti 缺失时无可吊销记录。
-  if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti);
-  if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti);
+  if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti, localRefresh.exp);
+  if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti, localAccess.exp);
   ctx.json(200, { revoked: true });
 }
 
