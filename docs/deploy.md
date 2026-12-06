@@ -173,11 +173,11 @@ docker compose -f docker-compose.yml up -d tripwise
 
 ### 数据库
 
-PostgreSQL（内置或外部）用 `pg_dump -Fc` 导出：
+PostgreSQL（内置或外部）用 `pg_dump -Fc` 导出。账号与库名从容器环境变量读取，因此不需要在宿主机上重复导出 `.env`：
 
 ```bash
 docker compose -f docker-compose.yml exec -T postgres \
-  pg_dump -U "${TRIPWISE_DB_USER:-tripwise}" -Fc "${TRIPWISE_DB_NAME:-tripwise}" > tripwise-$(date +%Y%m%d).dump
+  sh -c 'exec pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > tripwise-$(date +%Y%m%d).dump
 ```
 
 恢复：先停应用，再清空并覆盖现有库，最后启动。
@@ -185,7 +185,7 @@ docker compose -f docker-compose.yml exec -T postgres \
 ```bash
 docker compose -f docker-compose.yml stop tripwise
 docker compose -f docker-compose.yml exec -T postgres \
-  pg_restore --clean --if-exists -U "${TRIPWISE_DB_USER:-tripwise}" -d "${TRIPWISE_DB_NAME:-tripwise}" < tripwise-20260101.dump
+  sh -c 'exec pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < tripwise-20260101.dump
 docker compose -f docker-compose.yml up -d tripwise
 ```
 
@@ -205,7 +205,7 @@ docker compose -f docker-compose.yml -f docker-compose.mysql.yml exec -T mysql \
 docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d tripwise
 ```
 
-外部数据库时把 `docker compose ... exec` 换成在数据库主机上用相同的 `pg_dump` / `pg_restore` 或 `mysqldump`。
+外部数据库时不要在应用容器里跑这些命令：在数据库主机上用相同参数的 `pg_dump` / `pg_restore` 或 `mysqldump` / `mysql`，并把 `DATABASE_URL` 指向恢复后的库。
 
 ### 部署密钥与自动生成的密钥
 
