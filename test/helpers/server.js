@@ -30,7 +30,7 @@ async function startServer(extraEnv = {}) {
     cwd: repo,
     env: {
       ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: dataDir,
-      OAUTH2_TOKEN_URL: '', HUAWEI_CLIENT_ID: '', HUAWEI_CLIENT_SECRET: '',
+      HUAWEI_CLIENT_ID: '', HUAWEI_CLIENT_SECRET: '',
       LLM_API_KEY: '', LLM_MODEL: '', CORS_ORIGINS: '',
       ...extraEnv,
     },

@@ -47,17 +47,16 @@ Only the three paginated admin resource lists use `{ items, total }`; defaults a
 - Destination creation requires name (1–40), region, summary and integer suggestedDays (1–14). Optional id is a unique `^[a-z0-9-]{2,40}$` string; absent id becomes `dest-<8 hex>`. Names are unique ignoring case. Tags are ≤8 strings, highlights strings, dailyPlan a string matrix, published a boolean; id is immutable on update.
 - `db.addEvent({ actor, action, target, detail })` stores `{ id, at, actor: { id, account }, action, target: { type, id, label }, detail }`, newest first, capped at 1000. `listEvents({ limit, before })` uses `event.at < before`. Record operations and safe labels, never passwords, bearer tokens or client secrets.
 
-### Local and gateway sessions
+### Local sessions and legacy data
 
-- Locally signed JWTs are checked before gateway introspection, even in gateway mode. `typ`, expiry, `jti` revocation, user existence/disabled state and session version all apply. SSO local JWT logout stays local.
-- `invalidateSessions(user)` monotonically advances ISO `tokensValidAfter` by at least 1 ms and revokes registered gateway sessions. Local tokens contain `session` equal to that value and an `iat` at/after the cutoff. This handles two resets within one millisecond.
-- `registerGatewaySession({ token, tokenType, userId, version, expiresAt, gatewaySub })` stores only a SHA-256 digest, never the raw token. Registered sessions must match token type, user id and current version, be active and unexpired. Upstream `iat` does not override this local version.
-- A deleted mapped identity must not fall through to a usable `user: null` legacy identity. Persistent `gatewayTombstones` and session rows block it after restart. Recreating the same account does not revive previously unregistered tokens. Truly unmapped legacy access keeps its prior compatibility; legacy refresh still needs a valid local user mapping.
-- Gateway login/refresh snapshot identity/version before awaiting upstream and re-read before returning credentials. Reset/delete/disable during the await must prevent issuance. Introspection and authenticated routes use the same local revocation checks.
+- Password, Huawei and OIDC SSO login issue locally signed JWTs only. Access authentication checks `typ`, expiry, `jti` revocation, user existence/disabled state and session version. Refresh rotates local refresh tokens; logout and RFC 7662-shaped introspection remain local with no upstream gateway calls.
+- `invalidateSessions(user)` monotonically advances ISO `tokensValidAfter` by at least 1 ms. Local tokens contain `session` equal to that value and an `iat` at/after the cutoff. This handles two resets within one millisecond.
+- Gateway authentication and gateway session helpers are removed. `db.load()` preserves old `gatewaySessions`, `gatewayTombstones`, `user.gatewaySub` and `source: 'gateway'` without activating, revoking or deleting legacy session records. Legacy users remain manageable through the admin list/delete API; ownership aliases still support trip/favorite cascades.
+- `/api/health`, `/api/auth/config` and `/api/admin/settings` retain `authMode: 'local'` for client compatibility.
 
 ### Login switches and OIDC boundaries
 
-- `getLoginMethods()` applies `FORCE_PASSWORD_LOGIN=1` to the effective password setting without rewriting persisted switches. `getEffectiveMethods()` additionally gates registration on password plus gateway register URL, Huawei on client id/secret, and SSO on `enabled && configured`. `methods` keeps all four boolean keys, including false values.
+- `getLoginMethods()` applies `FORCE_PASSWORD_LOGIN=1` to the effective password setting without rewriting persisted switches. `getEffectiveMethods()` additionally gates registration on password, Huawei on client id/secret, and SSO on `enabled && configured`. `methods` keeps all four boolean keys, including false values.
 - `updateLoginMethods(next, actor)` validates all three booleans. Turning password off requires configured/enabled SSO and an active SSO admin. `assertNotLockout({ password, ssoEnabled })` also prevents disabling SSO while persisted password is false; emergency override cannot bypass that rule. Existing sessions remain valid merely when a method is disabled.
 - `src/oidc.js`: protocol primitives, discovery/JWKS, PKCE S256, state/nonce, signature/claim verification and identity extraction; no DB settings ownership.
 - `src/secretbox.js`: AES-256-GCM with a 32-byte hex/base64 `SETTINGS_ENCRYPTION_KEY` or protected `DATA_DIR/master.key`. Persist `clientSecretEnc` (`v1:iv:tag:ciphertext`), not plaintext. Losing a required key is a recovery error, never permission to replace it silently.
@@ -94,12 +93,12 @@ Redirect reasons: `sso_disabled`, `transaction_expired`, `provider_error`, `stat
 
 - Good: SSO admin completes PKCE login; admin closes password/register/Huawei; config returns three false flags and sso true, rejected methods return 403, disabling SSO returns 409.
 - Base: old mobile user/trip/destination data retains existing fields; only `role` is added to publicUser. Unconfigured optional integrations remain unavailable without affecting health.
-- Bad: delete a gateway user, restart, recreate the account, then send old access/refresh: both remain refused while a fresh login works. Reset during a blocked upstream refresh also refuses issuance.
+- Bad: send an old gateway token to authentication, refresh or introspection: it cannot establish a session. Loading or deleting a legacy gateway user must not remove or mutate the persisted legacy session/tombstone fields.
 
 ## 6. Tests Required
 
 - `test/admin.test.js`: guards, safe response fields, CRUD, owner transfer, shared validation and audit. `test/migration.test.js` covers additive migration, one-time destination seeding and audit retention.
-- `test/auth-platform.test.js`, `test/auth-gateway-sessions.test.js`, `test/auth-gateway-compat.test.js`: same-ms local reset, gateway rotation/reset/disable/delete/recreate, delayed upstream responses, legacy ownership and local SSO logout in gateway mode.
+- `test/auth-platform.test.js`: same-ms local reset and disabled-user access/login/refresh rejection. `test/auth-legacy-data.test.js`: old gateway data loads unchanged, no gateway helpers are exported, old tokens are rejected, and admins list/delete legacy users with ownership cascades while preserving session/tombstone records.
 - `test/login-methods.test.js`, `test/sso-config.test.js`: effective flags, exact 403/409, emergency restart preserving persisted false, no lockout through recovery override.
 - `test/oidc.test.js`, `test/oidc-client.test.js`, `test/oidc-ttl.test.js`, `test/secretbox.test.js`, `test/sso-users.test.js`: real local mock IdP PKCE flow, claim tampering, callback/exchange replay, secret redaction/encryption, switch changed during token await, exact TTL boundaries 59999/60000 and 599999/600000 ms.
 - Before offline fixture edits, wait for the expected persisted state, stop the server, then edit. Close services before recycling temporary directories; unit DB fixtures flush pending writes with `saveNow()` before recycling. Never use arbitrary sleeps or force-exit to mask races.
@@ -119,4 +118,4 @@ if (!current.enabled || !current.configured) return rejectSso();
 createUserAndCode();
 ```
 
-Likewise, returning upstream `active: true` alone is wrong after a local reset; apply the registered local session version, deletion record and active-user checks before accepting it.
+Likewise, a valid local signature alone is insufficient after a session reset; verify the current user, revocation state and session version before accepting a token.

@@ -6,7 +6,6 @@ const auth = require('../auth');
 const passwords = require('../passwords');
 const config = require('../config');
 const settings = require('../settings');
-const oauth2 = require('../oauth2');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
 const { parseTripBody, newTrip } = require('./trips');
 const { toAdminUser, toAdminTrip, toOwner, tripStatus, sanitizedSso } = require('../admin-shape');
@@ -331,7 +330,7 @@ function getSettings(ctx) {
     sso: sanitizedSso(stored, settings.getSsoStatus().configured), callbackUrl: callbackUrlFor(ctx.req, stored),
     ai: { configured: Boolean(config.llm.apiKey && config.llm.model), model: config.llm.model || null, baseUrlHost },
     huaweiConfigured: Boolean(config.huawei.clientId && config.huawei.clientSecret),
-    authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local',
+    authMode: 'local',
   });
 }
 

@@ -39,17 +39,6 @@ test('public config and server enforce effective disabled login methods before v
   }
 });
 
-test('unconfigured Huawei and gateway registration are unavailable in public config', async (t) => {
-  const server = await configuredServer(t, { password: true, register: true, huawei: true }, {}, {
-    OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token', OAUTH2_REGISTER_URL: '',
-  });
-  const config = await (await fetch(server.base + '/api/auth/config')).json();
-  assert.equal(config.authMode, 'gateway');
-  assert.deepEqual(config.methods, { password: true, register: false, huawei: false, sso: false });
-  assert.equal(config.sso, null);
-  assert.equal((await post(server, '/api/auth/register')).status, 403);
-});
-
 test('FORCE_PASSWORD_LOGIN recovers password login without changing persisted switches', async (t) => {
   const server = await configuredServer(t, { password: false, register: false, huawei: false }, {}, { FORCE_PASSWORD_LOGIN: '1' });
   const config = await (await fetch(server.base + '/api/auth/config')).json();
