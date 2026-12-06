@@ -30,7 +30,7 @@ const SSO_DEFAULTS = {
 
 function emptyState() {
   return {
-    users: [], trips: [], favorites: {}, revoked: [],
+    users: [], trips: [], favorites: {}, revoked: new Map(),
     destinations: [], settings: {}, events: [],
     // 旧网关模式遗留字段：只保留在内存、不再持久化，供旧读取路径兼容。
     gatewaySessions: [], gatewayTombstones: [],
@@ -106,10 +106,12 @@ function normalize(raw) {
   next.settings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
     ? source.settings : {};
   next.events = Array.isArray(source.events) ? source.events : [];
-  next.revoked = (Array.isArray(source.revoked) ? source.revoked : []).map((entry) => (
-    typeof entry === 'string' ? { jti: entry, exp: 0 }
-      : { jti: entry && entry.jti, exp: Math.floor(Number(entry && entry.exp) || 0) }
-  )).filter((entry) => entry.jti);
+  next.revoked = new Map();
+  for (const entry of Array.isArray(source.revoked) ? source.revoked : []) {
+    const normalized = typeof entry === 'string' ? { jti: entry, exp: 0 }
+      : { jti: entry && entry.jti, exp: Math.floor(Number(entry && entry.exp) || 0) };
+    if (normalized.jti) next.revoked.set(String(normalized.jti), normalized.exp);
+  }
   if (next.events.length > MAX_EVENTS) {
     for (const dropped of next.events.slice(MAX_EVENTS)) markDelete('events', dropped.id);
     next.events = next.events.slice(0, MAX_EVENTS);
@@ -219,8 +221,8 @@ function canonical(data) {
     destinations: byId(data.destinations),
     settings: byKey(data.settings),
     events: byId(data.events),
-    revoked: [...(data.revoked || [])]
-      .map((entry) => ({ jti: entry.jti, exp: Math.floor(Number(entry.exp) || 0) }))
+    revoked: [...(data.revoked instanceof Map ? data.revoked.entries() : (data.revoked || []).map((entry) => [entry.jti, entry.exp]))]
+      .map(([jti, exp]) => ({ jti, exp: Math.floor(Number(exp) || 0) }))
       .sort((a, b) => String(a.jti).localeCompare(String(b.jti))),
   };
 }
@@ -258,6 +260,7 @@ async function close() {
   if (!adapter) return;
   const current = adapter;
   adapter = null;
+  stopPruneTimer();
   await current.close();
 }
 
@@ -463,27 +466,43 @@ function listEvents({ limit = 50, before } = {}) {
 function revokeToken(jti, exp) {
   if (!jti) return;
   const entry = { jti, exp: Math.floor(Number(exp) || 0) };
-  const data = load();
-  const index = data.revoked.findIndex((item) => item.jti === jti);
-  if (index < 0) data.revoked.push(entry);
-  else data.revoked[index] = entry;
+  load().revoked.set(jti, entry.exp);
   mark('revoked', entry);
 }
 
 function isRevoked(jti) {
   if (!jti) return false;
-  return load().revoked.some((entry) => entry.jti === jti);
+  return load().revoked.has(String(jti));
 }
 
 function pruneRevoked() {
   const data = load();
+  if (!(data.revoked instanceof Map)) return;
   const now = Math.floor(Date.now() / 1000);
-  const kept = [];
-  for (const entry of data.revoked) {
-    if (Number(entry.exp) > 0 && Number(entry.exp) <= now) markDelete('revoked', entry.jti);
-    else kept.push(entry);
+  for (const [jti, exp] of data.revoked) {
+    if (Number(exp) > 0 && Number(exp) <= now) {
+      data.revoked.delete(jti);
+      markDelete('revoked', jti);
+    }
   }
-  data.revoked = kept;
+}
+
+let pruneTimer = null;
+
+/** 每小时清理已过期吊销记录（定时器 unref，不阻塞退出）。 */
+function startPruneTimer(intervalMs = 60 * 60 * 1000) {
+  if (pruneTimer) return;
+  pruneTimer = setInterval(() => {
+    if (!adapter) return;
+    pruneRevoked();
+    flush().catch((err) => console.error('[db] revoked-token prune failed:', err.message));
+  }, intervalMs);
+  pruneTimer.unref();
+}
+
+function stopPruneTimer() {
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
 }
 
 module.exports = {
@@ -493,6 +512,8 @@ module.exports = {
   close,
   isDirty,
   __setAdapterForTests,
+  startPruneTimer,
+  stopPruneTimer,
   load,
   scheduleSave,
   listUsers,
