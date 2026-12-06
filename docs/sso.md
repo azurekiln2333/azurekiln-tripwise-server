@@ -113,10 +113,10 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 
 ## 8. 安全说明
 
-- clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
+- clientSecret 以 AES-256-GCM 加密存储在数据库设置表的 `clientSecretEnc` 字段，任何 API 响应、日志、审计都不含明文。
 - 令牌不进入 URL：URL 里只有一次性 `sso_code`。
 - `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
-- SSO 提供方设置只保存在 `db.json` 的 `settings.sso`。面板保存与登录流程读取同一份实时配置，
+- SSO 提供方设置只保存在数据库设置表。面板保存与登录流程读取同一份实时配置，
   保存后不需重启，不会出现多份设置相互覆盖。旧 `.env` 的升级处理见[升级说明](../README.md#升级说明)。
 - 关闭 SSO 后，进行中的回调与已签发的一次性码在下发任何新凭证前重新读取实时开关：
   回调返回 `sso_disabled` 而不是新 `sso_code`，`/api/auth/sso/exchange` 返回 403 `sso_disabled`。
@@ -133,6 +133,6 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 一次性码重放与 60 秒过期、未验证邮箱与不在白名单的域名、本地同邮箱账号不被接管、
 停用账号、未启用 SSO、关闭 SSO 后回调/兑换被拒、坏 cookie 走 `transaction_expired`、
 关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
-响应/审计/`db.json` 不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
+响应/审计/数据库不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
 
 相关文档：[项目入口](../README.md) · [管理员与恢复](admin.md) · [管理后台](admin-panel.md) · [Web 登录](web.md) · [部署](deploy.md)。

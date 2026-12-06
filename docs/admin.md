@@ -29,7 +29,7 @@ SSO、AI 行程助手、华为账号、跨域与连接、登录会话均在 `/ad
 
 ## 离线授予管理员权限
 
-当没有可用管理员时，可用 `scripts/grant-admin.js` 将已有账号提升为管理员并启用账号，同时使该账号现有会话失效。脚本直接原子更新 `DATA_DIR/db.json`，同时写入审计事件。**必须先停止服务**，否则运行进程退出时保存内存中的旧快照可能覆盖离线修改。
+当没有可用管理员时，可用 `scripts/grant-admin.js` 将已有账号提升为管理员并启用账号，同时使该账号现有会话失效。脚本连接 `DATABASE_URL` 指向的数据库，获取数据库锁后直接修改用户记录，同时写入审计事件。**必须先停止服务**：服务运行时会先被数据库锁挡下并带提示退出。
 
 Docker Compose：
 
@@ -39,12 +39,12 @@ docker compose run --rm --no-deps tripwise node scripts/grant-admin.js admin@exa
 docker compose up -d tripwise
 ```
 
-Node 直接部署：先由进程管理器停止 Tripwise，确认进程已退出，再使用服务相同的 `DATA_DIR` 执行：
+Node 直接部署：先由进程管理器停止 Tripwise，确认进程已退出，再用与服务相同的数据库连接执行：
 
 ```sh
-DATA_DIR=/srv/tripwise/data node scripts/grant-admin.js admin@example.com
+DATABASE_URL=postgres://tripwise:<密码>@127.0.0.1:5432/tripwise node scripts/grant-admin.js admin@example.com
 ```
 
-随后再启动服务。离线操作前请确保 `DATA_DIR/db.json` 存在且有可恢复备份；脚本不创建新用户，也不重置密码。执行后检查输出，并用该账号原有的认证方式重新登录管理端。忘记本地密码时，由另一个可用管理员在后台重置。
+随后再启动服务。离线操作前请按[部署与备份](deploy.md#数据备份与恢复)先备份数据库；脚本不创建新用户，也不重置密码。执行后检查输出，并用该账号原有的认证方式重新登录管理端。忘记本地密码时，由另一个可用管理员在后台重置。
 
 相关文档：[项目入口](../README.md) · [管理后台](admin-panel.md) · [SSO 配置](sso.md) · [部署与备份](deploy.md)。
