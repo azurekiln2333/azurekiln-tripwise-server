@@ -70,13 +70,13 @@ Each group becomes a panel form, is stored in `db.json` settings, and is no long
 
 ## Acceptance Criteria
 
-- [ ] `git grep` for each moved variable name (`LLM_`, `HUAWEI_`, `CORS_ORIGINS`, `WEB_API_ORIGINS`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `ADMIN_ACCOUNTS`, `SSO_ENABLED`, `SSO_PROVIDER_NAME`, `OIDC_ISSUER`, `OIDC_CLIENT_`, `OIDC_SCOPES`, `OIDC_ADMIN_`, `OAUTH2_`, `INTROSPECTION_CACHE_MS`) returns no hits in `src/`, `.env.example`, `README.md` or `docs/`. Archived task folders are excluded.
-- [ ] Setting any moved variable in the server's environment has no effect. A test covers at least LLM, Huawei, CORS and TTL.
-- [ ] The admin panel can save and read back the AI, Huawei, CORS/CSP and TTL settings. Secrets are never returned in any response, audit event or log line. The new values apply to the next request without a restart.
-- [ ] A fresh `DATA_DIR` with no `.env` starts, prints a bootstrap code, and allows one registered user to become admin with that code. A second use of the same code fails, and so does any use after an admin exists.
-- [ ] A `db.json` written by the current `main` (with `gatewaySessions` and gateway users) loads without errors and without data loss.
-- [ ] `npm test` passes locally. The branch PR and the post-merge `main` CI pass, including `docker-smoke`, which still verifies compose with and without `.env`.
-- [ ] Web admin panel views work at 390 px and 1280 px, in light and dark, in the existing MD3 small-radius style.
+- [x] `git grep` for each moved variable name (`LLM_`, `HUAWEI_`, `CORS_ORIGINS`, `WEB_API_ORIGINS`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `ADMIN_ACCOUNTS`, `SSO_ENABLED`, `SSO_PROVIDER_NAME`, `OIDC_ISSUER`, `OIDC_CLIENT_`, `OIDC_SCOPES`, `OIDC_ADMIN_`, `OAUTH2_`, `INTROSPECTION_CACHE_MS`) returns no hits in `src/`, `.env.example`, `README.md` or `docs/`. Archived task folders are excluded.
+- [x] Setting any moved variable in the server's environment has no effect. A test covers at least LLM, Huawei, CORS and TTL.
+- [x] The admin panel can save and read back the AI, Huawei, CORS/CSP and TTL settings. Secrets are never returned in any response, audit event or log line. The new values apply to the next request without a restart.
+- [x] A fresh `DATA_DIR` with no `.env` starts, prints a bootstrap code, and allows one registered user to become admin with that code. A second use of the same code fails, and so does any use after an admin exists.
+- [x] A `db.json` written by the current `main` (with `gatewaySessions` and gateway users) loads without errors and without data loss.
+- [x] `npm test` passes locally. The branch PR and the post-merge `main` CI pass, including `docker-smoke`, which still verifies compose with and without `.env`.
+- [ ] Web admin panel views work at 390 px and 1280 px, in light and dark, in the existing MD3 small-radius style. (Static CSS review only; not yet checked in a real browser.)
 
 ## Out of scope
 

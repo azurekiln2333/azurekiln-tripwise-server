@@ -18,23 +18,23 @@ Read before coding: `prd.md`, `design.md`, and the specs listed in `implement.js
 
 ## Steps
 
-- [ ] **1. Settings store.** Add `src/app-settings.js` per design §2–§3. Add the db defaults in `db.load()`, plus `test/app-settings.test.js` covering the validation matrix, secret keep/clear/replace, sanitize, and audit without secrets. Nothing calls the store yet.
+- [x] **1. Settings store.** Add `src/app-settings.js` per design §2–§3. Add the db defaults in `db.load()`, plus `test/app-settings.test.js` covering the validation matrix, secret keep/clear/replace, sanitize, and audit without secrets. Nothing calls the store yet.
   Commit: `feat(settings): add admin-managed app settings store`
-- [ ] **2. Switch runtime reads.** Make AI, Huawei, CORS, CSP and TTL read from `app-settings` (design §3 table). Remove those keys from `config.js`. Add tests for: a change applies without restart, and moved env vars are ignored.
+- [x] **2. Switch runtime reads.** Make AI, Huawei, CORS, CSP and TTL read from `app-settings` (design §3 table). Remove those keys from `config.js`. Add tests for: a change applies without restart, and moved env vars are ignored.
   Commit: `refactor(config): read app settings from the admin store`
-- [ ] **3. Admin API.** Add `src/routes/admin-settings.js` with the routes in design §4, extend `GET /api/admin/settings`, and add integration tests. Push the branch.
+- [x] **3. Admin API.** Add `src/routes/admin-settings.js` with the routes in design §4, extend `GET /api/admin/settings`, and add integration tests. Push the branch.
   Commit: `feat(admin): add settings endpoints for ai, huawei, access and sessions`
-- [ ] **4. Remove SSO env seeding.** Delete `envSeed`/`seedFromEnv`/`applySeed` and their caller. Convert `test/oidc.test.js` to seed `settings.sso` via a helper (design §8).
+- [x] **4. Remove SSO env seeding.** Delete `envSeed`/`seedFromEnv`/`applySeed` and their caller. Convert `test/oidc.test.js` to seed `settings.sso` via a helper (design §8).
   Commit: `refactor(sso): drop environment seeding`
-- [ ] **5. Bootstrap admin.** Remove `ADMIN_ACCOUNTS` everywhere and add the bootstrap code (design §5), `bootstrapOpen` in `/api/auth/config`, and tests. Convert every test that used `ADMIN_ACCOUNTS`.
+- [x] **5. Bootstrap admin.** Remove `ADMIN_ACCOUNTS` everywhere and add the bootstrap code (design §5), `bootstrapOpen` in `/api/auth/config`, and tests. Convert every test that used `ADMIN_ACCOUNTS`.
   Commit: `feat(auth): replace admin_accounts with one-time bootstrap code`
-- [ ] **6. Remove gateway mode** (design §6). Delete the files and branches and the gateway tests. Add the legacy-`db.json` load test.
+- [x] **6. Remove gateway mode** (design §6). Delete the files and branches and the gateway tests. Add the legacy-`db.json` load test.
   Commit: `refactor(auth): remove oauth2 gateway mode`
-- [ ] **7. Admin panel UI** (design §7). Add the panels, the bootstrap form and the `admin-api.js` methods. Extend `test/web-admin-api.test.js` for the new client methods and demo stubs. Check layout at 390 px and 1280 px in light and dark by reading the CSS classes used. No screenshots are required, but report which classes you used.
+- [x] **7. Admin panel UI** (design §7). Add the panels, the bootstrap form and the `admin-api.js` methods. Extend `test/web-admin-api.test.js` for the new client methods and demo stubs. Check layout at 390 px and 1280 px in light and dark by reading the CSS classes used. No screenshots are required, but report which classes you used.
   Commit: `feat(admin): manage ai, huawei, access and session settings in panel`
-- [ ] **8. Smoke + docs + spec.** Switch `scripts/smoke.js` to configure AI through the panel API. Trim `.env.example` to the PRD R1 list. Update README, `docs/*.md` and the "升级说明" section. Update the Trellis specs: in `backend/index.md`, replace "New settings get a line in `.env.example`" with the panel rule and remove the gateway testing note. Update `platform-auth-admin.md` and `static-hosting.md`.
+- [x] **8. Smoke + docs + spec.** Switch `scripts/smoke.js` to configure AI through the panel API. Trim `.env.example` to the PRD R1 list. Update README, `docs/*.md` and the "升级说明" section. Update the Trellis specs: in `backend/index.md`, replace "New settings get a line in `.env.example`" with the panel rule and remove the gateway testing note. Update `platform-auth-admin.md` and `static-hosting.md`.
   Commit: `docs: document panel-managed settings and trim env template`
-- [ ] **9. Final check.** Run the PRD grep acceptance command (below), the full `npm test` 3 times in a row, and `git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generated with"`, which must print nothing. Push, then open the PR: `gh pr create --base main --head feat/env-deploy-only --title "feat: move admin settings out of env" --body "<summary>"`. Wait for `gh pr checks --watch`.
+- [x] **9. Final check.** Run the PRD grep acceptance command (below), the full `npm test` 3 times in a row, and `git log --format=%B main..HEAD | grep -iE "co-authored-by|signed-off-by|generated with"`, which must print nothing. Push, then open the PR: `gh pr create --base main --head feat/env-deploy-only --title "feat: move admin settings out of env" --body "<summary>"`. Wait for `gh pr checks --watch`.
 
 Grep acceptance (must print nothing):
 
