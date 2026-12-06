@@ -69,9 +69,9 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
         if (migration.version <= current) continue;
         for (const statement of migration.postgres) await client.query(statement);
         await client.query(
-          "INSERT INTO tw_meta (name, value) VALUES ('schema_version', $1::jsonb) "
+          "INSERT INTO tw_meta (name, value) VALUES ('schema_version', $1) "
           + 'ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value',
-          [JSON.stringify(migration.version)],
+          [String(migration.version)],
         );
       }
       await client.query('COMMIT');
@@ -133,8 +133,9 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
       for (const collection of Object.keys(TABLES)) {
         const change = changeSet && changeSet[collection];
         if (!change) continue;
-        await upsert(client, collection, change.set);
+        // 先删后插：同一次 flush 里“删旧用户 + 建同账号新用户”不会撞唯一约束。
         await remove(client, collection, change.del);
+        await upsert(client, collection, change.set);
       }
       await client.query('COMMIT');
     } catch (err) {
