@@ -41,7 +41,9 @@ test('legacy database migrates additively and destination seeding is idempotent'
     assert.deepEqual(migrated.settings.loginMethods, { password: true, register: true, huawei: true });
     assert.equal(migrated.settings.sso.clientSecretEnc, null);
     assert.equal(migrated.settings.sso.enabled, false);
-    assert.deepEqual(migrated.events, []);
+    // 旧库没有管理员，启动时只新增初始管理员及其审计事件。
+    assert.deepEqual(migrated.events.map((event) => event.action), ['user.bootstrap_admin']);
+    assert.deepEqual(migrated.users.slice(1).map((user) => [user.account, user.role]), [['admin@tripwise.local', 'admin']]);
     assert.equal(migrated.destinations.length, 6);
     assert.ok(migrated.destinations.every((item) => item.published && item.image === null && item.updatedAt));
     await server.stop();
