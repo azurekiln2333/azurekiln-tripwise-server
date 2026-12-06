@@ -1619,7 +1619,6 @@
     else if (action === 'test-ai') testAi();
     else if (action === 'copy-callback') copyCallback();
     else if (action === 'more-events') loadMoreEvents();
-    else if (action === 'reload-settings') loadSettings();
     else if (action === 'undo-settings') {
       S.loginDraft = { password: S.settings.loginMethods.password === true, register: S.settings.loginMethods.register === true, huawei: S.settings.loginMethods.huawei === true };
       S.ssoDraft = ssoDraftFrom(S.settings.sso || {});
