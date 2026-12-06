@@ -45,6 +45,13 @@ module.exports = {
   dbFile: path.join(dataDir, 'db.json'),
   settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
 
+  // ---- SQL 存储（design §2） ----
+  // DATABASE_URL 必填；缺省或非 postgres/mysql 时 db.init() 报错，不回落文件存储。
+  databaseUrl: (process.env.DATABASE_URL || '').trim(),
+  databaseConnectTimeoutMs: parseInt(process.env.DATABASE_CONNECT_TIMEOUT_MS || '60000', 10),
+  // 提交后逐条对比内存与数据库，测试/排查用。
+  storeVerify: process.env.TRIPWISE_STORE_VERIFY === '1',
+
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',
   forcePasswordLogin: process.env.FORCE_PASSWORD_LOGIN === '1',
