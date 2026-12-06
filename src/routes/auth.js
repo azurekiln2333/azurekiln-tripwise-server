@@ -7,7 +7,8 @@ const passwords = require('../passwords');
 const huawei = require('../huawei');
 const auth = require('../auth');
 const settings = require('../settings');
-const { validateAccount, validateNickname, validatePassword, sanitizeAccount } = require('../validators');
+const { validateAccount, validateNickname, validatePassword } = require('../validators');
+const { allocateUpstreamAccount } = require('../accounts');
 
 /**
  * 认证接口(与 OAuth2 契约对齐,仅 local 模式):
@@ -86,10 +87,10 @@ async function huaweiLogin(ctx) {
     const identity = await huawei.exchangeAuthorizationCode(code);
     let user = db.findUserByHuaweiId(identity.unionId, identity.openId);
     if (!user) {
-      // 华为身份 id 来自上游：去掉控制字符并截断，保证 huawei:<id> 总长不超过账号上限。
-      const stableId = sanitizeAccount('', identity.unionId || identity.openId || '', 100);
+      // 华为身份 id 来自上游：账号转小写后会撞车，交给专用分配器（冲突加 -2、-3，怪异 id 用哈希）。
       user = db.createUser({
-        account: sanitizeAccount('huawei:', stableId),
+        account: allocateUpstreamAccount('huawei:', identity.unionId || identity.openId || '',
+          (candidate) => Boolean(db.findUserByAccount(candidate))),
         nickname: identity.nickname,
         source: 'huawei',
         huaweiUnionId: identity.unionId,
