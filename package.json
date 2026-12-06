@@ -7,11 +7,16 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "smoke": "node scripts/smoke.js",
-    "test": "node --test \"test/**/*.test.js\" && node scripts/smoke.js"
+    "test": "node --test \"test/**/*.test.js\" && node scripts/smoke.js",
+    "test:unit": "node --test \"test/**/*.test.js\""
   },
   "engines": {
     "node": ">=22"
   },
   "license": "UNLICENSED",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1"
+  }
 }

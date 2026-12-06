@@ -37,7 +37,7 @@ function ensureAdmin() {
     target: { type: 'user', id: user.id, label: user.account },
     detail: '启动时没有可用管理员，创建或恢复初始管理员',
   });
-  db.saveNow();
+  // 调用方（server.js）在监听前 `await db.flush()` 提交这次写入。
   return { account: ADMIN_ACCOUNT, password };
 }
 

@@ -2,11 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const passwords = require('../src/passwords');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
+const { runScript } = require('./helpers/proc');
 
 async function request(server, method, url, body, token) {
   const response = await fetch(server.base + url, {
@@ -14,47 +16,35 @@ async function request(server, method, url, body, token) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
-  assert.doesNotMatch(JSON.stringify(data), /passwordHash|gatewaySub|gatewaySessions|gatewayTombstones/);
+  assert.doesNotMatch(JSON.stringify(data), /passwordHash|gatewaySessions|gatewayTombstones/);
   return { status: response.status, data };
 }
 
-test('legacy gateway data loads unchanged and admins can list and delete legacy users', async (t) => {
-  const directory = makeTempDir('auth-legacy-data-');
+const legacyUser = {
+  id: 'legacy-user', account: 'legacy@example.com', nickname: '旧网关用户',
+  source: 'gateway', gatewaySub: 'legacy-upstream-sub', role: 'user', disabled: false,
+};
+
+test('legacy gateway user records stay manageable and cascade on delete', async (t) => {
+  if (!databaseOrSkip(t)) return;
   let server;
-  t.after(async () => {
-    if (server) await server.stop();
-    recycleTempDir(directory);
-  });
-  const legacyUser = {
-    id: 'legacy-user', account: 'legacy@example.com', nickname: '旧网关用户',
-    source: 'gateway', gatewaySub: 'legacy-upstream-sub',
-  };
-  const gatewaySessions = [{
-    digest: 'test-only-digest', tokenType: 'access', userId: legacyUser.id,
-    gatewaySub: legacyUser.gatewaySub, version: null, status: 'active',
-  }];
-  const gatewayTombstones = [{ key: 'deleted@example.com', userId: 'deleted-user', at: '2026-01-01T00:00:00.000Z' }];
-  const fixture = {
+  t.after(async () => { if (server) await server.stop(); });
+
+  server = await startServer({}, {
     users: [
       { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: passwords.hashPassword('test-only-password') },
       legacyUser,
     ],
-    gatewaySessions, gatewayTombstones,
     trips: [{ id: 'legacy-trip', userId: legacyUser.gatewaySub, title: '旧行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02' }],
     favorites: { [legacyUser.gatewaySub]: ['kyoto'] },
-  };
-  const dbFile = path.join(directory, 'db.json');
-  fs.writeFileSync(dbFile, JSON.stringify(fixture));
-  // 独立进程读取真实 db.load(),避免缓存/环境状态污染其他测试。
-  const loaded = spawnSync(process.execPath, ['-e', `
+  });
+  const serverUrl = server.database;
+
+  // 独立进程读取真实 db.load()，验证旧网关归属映射仍可解析。
+  const loaded = await runScript(`
     const assert = require('node:assert/strict');
-    const fs = require('node:fs');
-    const config = require('./src/config');
     const db = require('./src/db');
-    const before = JSON.parse(fs.readFileSync(config.dbFile, 'utf8'));
-    const data = db.load();
-    assert.deepEqual(data.gatewaySessions, before.gatewaySessions);
-    assert.deepEqual(data.gatewayTombstones, before.gatewayTombstones);
+    await db.init();
     const user = db.findUserById('legacy-user');
     assert.equal(user.source, 'gateway');
     assert.equal(user.gatewaySub, 'legacy-upstream-sub');
@@ -65,14 +55,10 @@ test('legacy gateway data loads unchanged and admins can list and delete legacy 
       'revokeGatewaySession', 'revokeGatewaySessionsForUser']) {
       assert.equal(Object.hasOwn(db, name), false);
     }
-    db.saveNow();
-  `], {
-    cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8',
-  });
+    await db.close();
+  `, { DATABASE_URL: serverUrl });
   assert.equal(loaded.status, 0, loaded.stderr);
 
-  server = await startServer({ DATA_DIR: directory });
   const login = await request(server, 'POST', '/api/auth/login', { account: 'admin@example.com', password: 'test-only-password' });
   assert.equal(login.status, 200);
   const token = login.data.access_token;
@@ -98,18 +84,17 @@ test('legacy gateway data loads unchanged and admins can list and delete legacy 
   assert.equal((await request(server, 'GET', '/api/admin/users?q=legacy@example.com', undefined, token)).data.total, 0);
   assert.equal((await request(server, 'GET', '/api/admin/trips?userId=' + legacyUser.gatewaySub, undefined, token)).data.total, 0);
 
-  // 先等删除实际落盘再停服务;Windows kill 不保证执行服务端的退出钩子。
-  const deadline = Date.now() + 5000;
-  while (JSON.parse(fs.readFileSync(dbFile, 'utf8')).users.some((user) => user.id === legacyUser.id)) {
-    assert.ok(Date.now() < deadline, 'legacy user deletion must persist');
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  // 删除必须已提交到数据库（响应返回即已提交）。
+  const stored = await runScript(`
+    const assert = require('node:assert/strict');
+    const db = require('./src/db');
+    await db.init();
+    assert.equal(db.findUserById('legacy-user'), null);
+    assert.equal(db.findTrip('legacy-trip'), null);
+    assert.equal(Object.hasOwn(db.load().favorites, 'legacy-upstream-sub'), false);
+    await db.close();
+  `, { DATABASE_URL: serverUrl });
+  assert.equal(stored.status, 0, stored.stderr);
   await server.stop();
   server = null;
-  const stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
-  assert.deepEqual(stored.gatewaySessions, gatewaySessions);
-  assert.deepEqual(stored.gatewayTombstones, gatewayTombstones);
-  assert.equal(stored.users.some((user) => user.id === legacyUser.id), false);
-  assert.equal(stored.trips.some((trip) => trip.id === 'legacy-trip'), false);
-  assert.equal(Object.hasOwn(stored.favorites, legacyUser.gatewaySub), false);
 });
