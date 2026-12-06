@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/index.md","reason":"Verify env reads, error shape, security and testing rules"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Verify admin API, audit and secret handling contracts"}
+{"file":".trellis/spec/backend/static-hosting.md","reason":"Verify CSP/CORS behaviour after the move"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Frontend quality checks for the new panel sections"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Verify admin-api client and demo stubs"}

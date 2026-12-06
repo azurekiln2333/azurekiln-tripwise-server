@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend conventions: config.js-only env reads, handler/error shape, security rules, test rules"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Admin API, audit, sessions, login switches, secretbox and SSO store contracts being changed"}
+{"file":".trellis/spec/backend/static-hosting.md","reason":"CSP connect-src and CORS contracts that move from env to panel settings"}
+{"file":".trellis/spec/backend/container-deployment.md","reason":"Compose/.env contract that must keep working with and without .env"}
+{"file":".trellis/spec/frontend/index.md","reason":"Admin panel conventions and MD3 small-radius style"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Frontend auth/admin connection contracts, authMode and admin-api client"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Settings cross backend store, admin API and panel UI; check data flow across layers"}
