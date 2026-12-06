@@ -3,7 +3,7 @@
   "name": "tw-four-targets",
   "title": "Four targets: speed, deletion, bug properties, invariants",
   "description": "Make hot paths 100x faster where measurable, delete code without behavior change, turn every fixed bug into a property test, and check implicit invariants exhaustively or find counterexamples.",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
