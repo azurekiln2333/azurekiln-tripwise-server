@@ -31,23 +31,14 @@ test('public config and server enforce effective disabled login methods before v
   assert.deepEqual(config, {
     authMode: 'local', methods: { password: false, register: false, huawei: false, sso: true },
     sso: { providerName: '测试 SSO', loginUrl: '/api/auth/oidc/login' },
+    // 该 DATA_DIR 里没有管理员，所以初始化码入口开放。
+    bootstrapOpen: true,
   });
   for (const endpoint of ['login', 'register', 'huawei']) {
     const response = await post(server, '/api/auth/' + endpoint);
     assert.equal(response.status, 403);
     assert.equal(response.body.error, 'login_method_disabled');
   }
-});
-
-test('unconfigured Huawei and gateway registration are unavailable in public config', async (t) => {
-  const server = await configuredServer(t, { password: true, register: true, huawei: true }, {}, {
-    OAUTH2_TOKEN_URL: 'http://127.0.0.1:1/token', OAUTH2_REGISTER_URL: '',
-  });
-  const config = await (await fetch(server.base + '/api/auth/config')).json();
-  assert.equal(config.authMode, 'gateway');
-  assert.deepEqual(config.methods, { password: true, register: false, huawei: false, sso: false });
-  assert.equal(config.sso, null);
-  assert.equal((await post(server, '/api/auth/register')).status, 403);
 });
 
 test('FORCE_PASSWORD_LOGIN recovers password login without changing persisted switches', async (t) => {
@@ -85,7 +76,7 @@ test('emergency password recovery cannot persist a lockout-producing switch chan
   `;
   const result = spawnSync(process.execPath, ['-e', script], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1', ADMIN_ACCOUNTS: '' }, encoding: 'utf8',
+    env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
 });
@@ -118,7 +109,7 @@ test('object-signature lockout guard requires configured SSO and a usable SSO ad
     db.saveNow();
   `;
   const result = spawnSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '', ADMIN_ACCOUNTS: '' }, encoding: 'utf8',
+    cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
 });

@@ -94,8 +94,10 @@ test('default CSP keeps connect-src to self and never derives it from the query'
   }
 });
 
-test('configured WEB_API_ORIGINS are added to connect-src only', async () => {
-  const trusted = await startServer({ WEB_API_ORIGINS: 'http://127.0.0.1:18787,https://api.example.test/' });
+test('saved API origins are added to connect-src only', async () => {
+  const trusted = await startServer({}, {
+    settings: { access: { webApiOrigins: ['http://127.0.0.1:18787', 'https://api.example.test'] } },
+  });
   try {
     for (const page of ['/', '/admin', '/share', '/?api=https://evil.example.test']) {
       const csp = (await fetch(trusted.base + page)).headers.get('content-security-policy');
@@ -110,15 +112,14 @@ test('configured WEB_API_ORIGINS are added to connect-src only', async () => {
   } finally { await trusted.stop(); }
 });
 
-test('invalid WEB_API_ORIGINS fails startup without echoing the value', async () => {
-  await assert.rejects(
-    startServer({ WEB_API_ORIGINS: 'https://user:secret@api.example.test/path' }),
-    (err) => {
-      assert.match(err.message, /WEB_API_ORIGINS must contain only HTTP\(S\) origins/);
-      assert.ok(!err.message.includes('secret'), err.message);
-      return true;
-    },
-  );
+test('obsolete origin environment variables are ignored even when malformed', async () => {
+  const isolated = await startServer({ WEB_API_ORIGINS: 'https://user:dummy@api.example.test/path', CORS_ORIGINS: 'not an origin' });
+  try {
+    const response = await fetch(isolated.base + '/');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-security-policy'), /connect-src 'self'(;|$)/);
+    assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  } finally { await isolated.stop(); }
 });
 
 test('WEB_DIR serves a custom root and rejects symlinks outside it', async (t) => {

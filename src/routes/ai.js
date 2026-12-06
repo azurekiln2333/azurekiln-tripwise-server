@@ -1,7 +1,7 @@
 'use strict';
 
 const auth = require('../auth');
-const config = require('../config');
+const appSettings = require('../app-settings');
 
 const ACTIVITY_TYPES = new Set(['sightseeing', 'transport', 'food', 'hotel', 'shopping', 'free']);
 const INVALID_REQUEST = { error: 'invalid_request', error_description: 'Invalid AI request' };
@@ -43,9 +43,9 @@ function validatePromptBody(body, field) {
 }
 
 function requireConfigured() {
-  if (!config.llm.apiKey || !config.llm.model || !config.llm.baseUrl) {
-    fail(503, AI_UNAVAILABLE);
-  }
+  const llm = appSettings.llm();
+  if (!llm) fail(503, AI_UNAVAILABLE);
+  return llm;
 }
 
 function asProviderFailure(error, timedOut) {
@@ -53,26 +53,25 @@ function asProviderFailure(error, timedOut) {
   return new AiFailure(timedOut ? 504 : 502, timedOut ? AI_TIMEOUT : AI_UPSTREAM_ERROR);
 }
 
-async function requestCompletion(messages, jsonMode) {
-  requireConfigured();
+async function requestCompletion(messages, jsonMode, llm) {
   const controller = new AbortController();
   let timedOut = false;
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, config.llm.timeoutMs);
+  }, llm.timeoutMs);
 
   try {
     let response;
     try {
-      response = await fetch(config.llm.baseUrl + '/chat/completions', {
+      response = await fetch(llm.baseUrl + '/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + config.llm.apiKey,
+          Authorization: 'Bearer ' + llm.apiKey,
         },
         body: JSON.stringify({
-          model: config.llm.model,
+          model: llm.model,
           messages,
           ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
         }),
@@ -166,23 +165,25 @@ function handler(run) {
 }
 
 function status(ctx) {
-  const configured = Boolean(config.llm.apiKey && config.llm.model && config.llm.baseUrl);
-  ctx.json(200, { configured, model: configured ? config.llm.model : null });
+  const llm = appSettings.llm();
+  ctx.json(200, { configured: Boolean(llm), model: llm ? llm.model : null });
 }
 
 async function chat(ctx) {
   const { text, locale } = validatePromptBody(ctx.body, 'message');
+  const llm = requireConfigured();
   const content = await requestCompletion([
     { role: 'system', content: 'Reply to the user in locale ' + locale + '. Keep the response useful and concise.' },
     { role: 'user', content: text },
-  ], false);
+  ], false, llm);
   const reply = boundedString(content, 1, 8000);
   if (!reply) fail(502, AI_UPSTREAM_ERROR);
-  ctx.json(200, { reply, model: config.llm.model });
+  ctx.json(200, { reply, model: llm.model });
 }
 
 async function itinerary(ctx) {
   const { text, locale } = validatePromptBody(ctx.body, 'prompt');
+  const llm = requireConfigured();
   const content = await requestCompletion([
     {
       role: 'system',
@@ -197,7 +198,7 @@ async function itinerary(ctx) {
       ].join(' '),
     },
     { role: 'user', content: text },
-  ], true);
+  ], true, llm);
 
   let parsed;
   try {
@@ -207,7 +208,7 @@ async function itinerary(ctx) {
   }
   const validated = validateItinerary(parsed);
   if (!validated) fail(502, AI_UPSTREAM_ERROR);
-  ctx.json(200, { itinerary: validated, model: config.llm.model });
+  ctx.json(200, { itinerary: validated, model: llm.model });
 }
 
 function registerRoutes(router) {

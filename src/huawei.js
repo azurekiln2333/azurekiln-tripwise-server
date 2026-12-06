@@ -1,6 +1,6 @@
 'use strict';
 
-const config = require('./config');
+const appSettings = require('./app-settings');
 
 class HuaweiError extends Error {
   constructor(status, message) {
@@ -14,32 +14,40 @@ async function readJson(response) {
   try { return text ? JSON.parse(text) : {}; } catch (_) { return {}; }
 }
 
+async function providerResponse(url, options, message) {
+  try {
+    const response = await fetch(url, { ...options, redirect: 'error' });
+    return { ok: response.ok, payload: await readJson(response) };
+  } catch (_) { throw new HuaweiError(502, message); }
+}
+
 async function exchangeAuthorizationCode(code) {
-  if (!config.huawei.clientId || !config.huawei.clientSecret) {
+  const huawei = appSettings.huawei();
+  if (!huawei) {
     throw new HuaweiError(501, '服务端未配置 Huawei Account Kit');
   }
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
-    client_id: config.huawei.clientId,
-    client_secret: config.huawei.clientSecret,
+    client_id: huawei.clientId,
+    client_secret: huawei.clientSecret,
     code,
   });
-  const tokenResponse = await fetch(config.huawei.tokenUrl, {
+  const tokenResponse = await providerResponse(huawei.tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
-  });
-  const tokens = await readJson(tokenResponse);
+  }, 'Huawei 授权码兑换失败');
+  const tokens = tokenResponse.payload;
   if (!tokenResponse.ok || !tokens.access_token) {
-    throw new HuaweiError(502, tokens.error_description || 'Huawei 授权码兑换失败');
+    throw new HuaweiError(502, 'Huawei 授权码兑换失败');
   }
 
-  const userResponse = await fetch(config.huawei.userInfoUrl, {
+  const userResponse = await providerResponse(huawei.userInfoUrl, {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
-  });
-  const profile = await readJson(userResponse);
+  }, 'Huawei 用户信息获取失败');
+  const profile = userResponse.payload;
   if (!userResponse.ok) {
-    throw new HuaweiError(502, profile.error_description || 'Huawei 用户信息获取失败');
+    throw new HuaweiError(502, 'Huawei 用户信息获取失败');
   }
   const unionId = String(profile.union_id || profile.unionId || '').trim();
   const openId = String(profile.open_id || profile.openId || profile.sub || '').trim();

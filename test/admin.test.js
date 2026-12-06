@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
 
 async function setup(t) {
-  const server = await startServer({ ADMIN_ACCOUNTS: 'admin@example.com' });
+  const server = await startServer({ seed: { admins: [{ account: 'admin@example.com', password: '123456', nickname: '管理员' }] } });
   t.after(() => server.stop());
   async function api(method, url, body, token) {
     const response = await fetch(server.base + url, {
@@ -25,7 +25,9 @@ async function setup(t) {
     assert.equal(login.status, 200);
     return { ...login.data, id: created.data.user.id };
   }
-  const admin = await register('admin@example.com', '管理员');
+  const adminLogin = await api('POST', '/api/auth/login', { account: 'admin@example.com', password: '123456' });
+  assert.equal(adminLogin.status, 200);
+  const admin = { ...adminLogin.data, id: adminLogin.data.user.id };
   const user = await register('user@example.com', '用户');
   return { server, api, admin, user };
 }
@@ -92,7 +94,7 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
     ssoOff.disabled = true;
     db.saveNow();
     console.log(JSON.stringify(db.load().settings.loginMethods));
-  `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory, ADMIN_ACCOUNTS: '', OAUTH2_TOKEN_URL: '' }, encoding: 'utf8' });
+  `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8' });
   assert.equal(seed.status, 0, seed.stderr);
   assert.equal(seed.stdout.trim().split('\n').pop(), '{"password":false,"register":true,"huawei":true}', seed.stdout);
   server = await startServer({ DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' });
@@ -274,7 +276,7 @@ test('admin creates trips for a specified owner with the shared trip shape', asy
   assert.equal((await api('DELETE', '/api/admin/trips/' + trip.id, undefined, token)).status, 200);
 });
 
-test('admin renames a local account keeping id and data while gateway sources stay read-only', async (t) => {
+test('admin renames a local account keeping id and data', async (t) => {
   const { api, admin, user } = await setup(t);
   const token = admin.access_token;
   const created = await api('POST', '/api/trips', {
@@ -306,38 +308,6 @@ test('admin renames a local account keeping id and data while gateway sources st
   // 审计不含凭据。
   const events = await api('GET', '/api/admin/events?limit=10', undefined, token);
   assert.equal(events.data.items.find((item) => item.action === 'user.update').detail.includes('旧会话'), true);
-
-  // 非本地来源（网关/华为/SSO）的账号由外部身份提供方确定，管理端不允许改写。
-  const directory = makeTempDir('admin-rename-gateway-');
-  let gatewayServer;
-  t.after(async () => {
-    if (gatewayServer) await gatewayServer.stop();
-    recycleTempDir(directory);
-  });
-  const fs = require('node:fs');
-  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({
-    users: [
-      { id: 'user-gateway', account: 'gw@example.com', nickname: '网关用户', role: 'user', disabled: false, source: 'gateway' },
-    ],
-  }));
-  gatewayServer = await startServer({ DATA_DIR: directory, ADMIN_ACCOUNTS: 'root@example.com' });
-  const call = async (method, url, body, token) => {
-    const res = await fetch(gatewayServer.base + url, {
-      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: res.status, data: await res.json() };
-  };
-  assert.equal((await call('POST', '/api/auth/register', { account: 'root@example.com', nickname: '管理员', password: '123456' })).status, 201);
-  const rootLogin = await call('POST', '/api/auth/login', { account: 'root@example.com', password: '123456' });
-  assert.equal(rootLogin.status, 200);
-  const rootToken = rootLogin.data.access_token;
-  const renamedGateway = await call('PUT', '/api/admin/users/user-gateway', { account: 'other@example.com' }, rootToken);
-  assert.equal(renamedGateway.status, 409);
-  assert.equal(renamedGateway.data.error, 'conflict');
-  // 其余字段仍可正常修改；同值账号不变。
-  assert.equal((await call('PUT', '/api/admin/users/user-gateway', { account: 'gw@example.com', nickname: '网关改名' }, rootToken)).status, 200);
-  assert.equal((await call('GET', '/api/admin/users?q=gw@example.com', undefined, rootToken)).data.items[0].nickname, '网关改名');
 });
 
 test('admin creates disabled accounts and can re-enable them later', async (t) => {
