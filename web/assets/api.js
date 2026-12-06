@@ -63,10 +63,13 @@
   };
 
   class ApiError extends Error {
-    constructor(status, code, message) {
+    constructor(status, code, message, fields) {
       super(message);
       this.status = status;
       this.code = code;
+      if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+        this.fields = Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === 'string'));
+      }
     }
   }
 
@@ -315,7 +318,7 @@
     }
     if (r.status < 200 || r.status >= 300) {
       const d = r.data || {};
-      throw new ApiError(r.status, d.error || 'http_' + r.status, d.error_description || fallbackMessage(r.status));
+      throw new ApiError(r.status, d.error || 'http_' + r.status, d.error_description || fallbackMessage(r.status), d.fields);
     }
     return r.data;
   }

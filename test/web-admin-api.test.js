@@ -57,7 +57,8 @@ test('admin api exposes the documented surface and never leaks into api.js', asy
   }
   for (const method of ['list', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.users[method], 'function', method);
   for (const method of ['list', 'get', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.trips[method], 'function', method);
-  for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
+  for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso', 'updateAi', 'testAi', 'updateHuawei', 'updateAccess', 'updateSessions']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
+  assert.equal(typeof api.TW.admin.bootstrap, 'function');
   assert.equal(typeof api.TW.admin.events.list, 'function');
   assert.equal('sso' in api.TW, false, 'api.js no longer stores browser-side SSO entries');
 });
@@ -125,10 +126,56 @@ test('settings and events clients use the settings and cursor endpoints', async 
   assert.deepEqual(api.calls()[2].body, { enabled: true, allowedEmailDomains: ['example.com'] });
 });
 
+test('app settings clients preserve draft, secret and bootstrap request bodies', async () => {
+  const api = await signedIn();
+  const ai = { baseUrl: 'https://llm.example.test/v1', model: 'test-model', timeoutMs: 30000, apiKey: 'dummy-api-key' };
+  const huawei = { clientId: 'test-client', clientSecret: 'dummy-client-secret', tokenUrl: 'https://huawei.example.test/token', userInfoUrl: 'https://huawei.example.test/userinfo' };
+  const access = { corsOrigins: ['https://front.example.test'], webApiOrigins: ['https://api.example.test'] };
+  const sessions = { accessTokenTtl: 3600, refreshTokenTtl: 86400 };
+  await api.TW.admin.settings.updateAi(ai);
+  await api.TW.admin.settings.updateAi({ apiKey: '' });
+  await api.TW.admin.settings.updateAi({ apiKey: null });
+  await api.TW.admin.settings.testAi(ai);
+  await api.TW.admin.settings.testAi();
+  await api.TW.admin.settings.updateHuawei(huawei);
+  await api.TW.admin.settings.updateHuawei({ clientSecret: null });
+  await api.TW.admin.settings.updateAccess(access);
+  await api.TW.admin.settings.updateSessions(sessions);
+  await api.TW.admin.bootstrap({ code: 'dummy-bootstrap-code' });
+  assert.deepEqual(api.calls().map((call) => [call.method, call.path, call.body]), [
+    ['PUT', '/api/admin/settings/ai', ai],
+    ['PUT', '/api/admin/settings/ai', { apiKey: '' }],
+    ['PUT', '/api/admin/settings/ai', { apiKey: null }],
+    ['POST', '/api/admin/settings/ai/test', ai],
+    ['POST', '/api/admin/settings/ai/test', {}],
+    ['PUT', '/api/admin/settings/huawei', huawei],
+    ['PUT', '/api/admin/settings/huawei', { clientSecret: null }],
+    ['PUT', '/api/admin/settings/access', access],
+    ['PUT', '/api/admin/settings/sessions', sessions],
+    ['POST', '/api/admin/bootstrap', { code: 'dummy-bootstrap-code' }],
+  ]);
+  assert.ok(api.calls().every((call) => call.auth === 'Bearer admin-access'), 'use shared authenticated requests');
+});
+
 test('a 403 from the admin api keeps the server message and status', async () => {
   const api = await signedIn();
   api.context.fetch = async () => response(403, { error: 'forbidden', error_description: '需要管理员权限' });
   await assert.rejects(api.TW.admin.overview, { status: 403, code: 'forbidden', message: '需要管理员权限' });
+});
+
+test('settings errors retain safe field feedback through the shared api client', async () => {
+  const api = await signedIn();
+  api.context.fetch = async () => response(400, {
+    error: 'invalid_request', error_description: '请修正跨域设置',
+    fields: { corsOrigins: '第 2 行不是纯 origin', webApiOrigins: '最多 50 条', ignored: { internal: true } },
+  });
+  await assert.rejects(() => api.TW.admin.settings.updateAccess({ corsOrigins: [], webApiOrigins: [] }), (error) => {
+    assert.equal(error.status, 400);
+    assert.equal(error.code, 'invalid_request');
+    assert.equal(error.message, '请修正跨域设置');
+    assert.deepEqual(JSON.parse(JSON.stringify(error.fields)), { corsOrigins: '第 2 行不是纯 origin', webApiOrigins: '最多 50 条' });
+    return true;
+  });
 });
 
 test('demo mode adapts the browser snapshot into admin shapes', async () => {
@@ -158,7 +205,15 @@ test('demo mode rejects settings and events instead of faking success', async ()
   const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
   await api.TW.login('13800138000', 'tripwise');
   const cases = [['settings.get', api.TW.admin.settings.get], ['settings.updateLoginMethods', () => api.TW.admin.settings.updateLoginMethods({ password: true, register: true, huawei: false })],
-    ['settings.testSso', api.TW.admin.settings.testSso], ['events.list', () => api.TW.admin.events.list({ limit: 50 })]];
+    ['settings.updateSso', () => api.TW.admin.settings.updateSso({ enabled: true })],
+    ['settings.testSso', api.TW.admin.settings.testSso],
+    ['settings.updateAi', () => api.TW.admin.settings.updateAi({ model: 'test-model' })],
+    ['settings.testAi', api.TW.admin.settings.testAi],
+    ['settings.updateHuawei', () => api.TW.admin.settings.updateHuawei({ clientId: 'test-client' })],
+    ['settings.updateAccess', () => api.TW.admin.settings.updateAccess({ corsOrigins: [], webApiOrigins: [] })],
+    ['settings.updateSessions', () => api.TW.admin.settings.updateSessions({ accessTokenTtl: 7200, refreshTokenTtl: 2592000 })],
+    ['bootstrap', () => api.TW.admin.bootstrap({ code: 'dummy-bootstrap-code' })],
+    ['events.list', () => api.TW.admin.events.list({ limit: 50 })]];
   for (const [name, call] of cases) {
     const pending = call();
     assert.equal(typeof pending.then, 'function', name + ' rejects instead of throwing');
