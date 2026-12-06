@@ -28,7 +28,9 @@ Signals: function coverage = **executed at least once** by `node --test "test/**
 | Scripts `scripts/` | 4 | 799 | 723 |
 | Docs `docs/` | 5 | 589 | 399 |
 
-`web/assets` total (JS+CSS) = 7229 lines, 695? — see `dup.js`: 7205 non-comment lines, **130 (1.8 %)** inside repeated 8-line windows (top: `api.js` 110 — that is the duplicated destination catalog, see §5).
+`web/assets` total (JS+CSS) = 7229 lines. `dup.js`: 7205 non-comment lines, **130 (1.8 %)** inside repeated
+8-line windows (top: `api.js` 110 — the duplicated destination catalog, see §5). After the dedupe commit
+(`5995ad7`): `src` 45 (1.1 %), `web/assets` 53 (0.7 %) — the rest is test scaffolding and a few layout rules.
 
 ## 2. Feature inventory
 
@@ -157,10 +159,9 @@ fresh clone.
 
 | Commit | What | Evidence |
 |---|---|---|
-| `slim: dedupe destination catalog between server and web demo` | −113 lines in `api.js`, +one shared asset; `src/catalog.js` becomes a 4-line re-export | JSON-identical data, catalog had exactly 2 copies |
-| `slim: drop unused admin renderRecords helper` | −5 lines `admin.js:485` | `fnsizes.js` refs 1 (definition only); the DOM id `#admin-records` is re-rendered by `loadList()` |
-| `slim: drop styles no view can emit` | CSS classes with 0 references in `web/**/*.{js,html,css}` | see table below |
-| `slim: drop legacy auth/config fallback and gateway source label` | `LEGACY_AUTH_CONFIG` + 404 branch, `gateway` label | see §7 |
+| `refactor(web): dedupe the destination catalog into one shared asset` (`5995ad7`) | catalog `api.js` copy → `assets/destinations.js`; `src/catalog.js` re-exports it | JSON-identical copies; `api.js` 1403→1309, `src/catalog.js` 106→5, new asset 112; repeated 8-line lines `src` 122→45, `web/assets` 130→53 |
+| `style(css): drop selectors no view can emit, merge od-clamp-2 rules` (`f16c7e0`) | 25 selectors, `renderRecords()` | 0 references each; `style.css` 878→852, `admin.css` 187→185, `admin.js` 1742→1736 |
+| `refactor(web): drop legacy auth-config fallback and gateway source label` (`02d2be8`) | `LEGACY_AUTH_CONFIG` + 404 branch, `gateway` label, stale comment | server always answers 200 (`routes/auth.js`); `db.js:134` stores only local\|huawei\|sso; `web-api.test.js:122` updated |
 
 CSS proof (references counted outside the CSS file itself, so `.btn-sm` inside `.btn-icon.btn-sm` does not
 count): `.chip-sm`, `.btn-sm` (0 refs; `field-sm` also 0 but its rule is scoped `.inline-form .field-sm` and
@@ -175,9 +176,10 @@ Kept on purpose: `bk-flight/hotel/train/other` are emitted dynamically (`app.js:
 
 | Candidate | Lines | Evidence | Decision |
 |---|---|---|---|
-| `api.js` `LEGACY_AUTH_CONFIG` + `GET /api/auth/config` → 404 fallback | 3 | `web-api.test.js:122` is the only test; server always answers 200 (`src/routes/auth.js`) | **delete** (test updated in the same commit) |
-| `admin.js` `SOURCE_LABEL.gateway = '网关（旧）'`, `app.js` `src.gateway` | 2 | gateway mode deleted from the server (`docs/deploy.md:126`); no user can have `source: 'gateway'` without a pre-existing db | **delete label, keep `sourceText` fallback** (unknown source still renders) |
-| `admin.js:165` "local leftover session without user is cleared" | 3 | that record shape came from the deleted `TW.sso`/gateway era (`web.md:67`); `restoreSession()` already ignores records without `user.id` (`api.js:199`) | **delete** (defensive, unreachable) |
+| `api.js` `LEGACY_AUTH_CONFIG` + `GET /api/auth/config` → 404 fallback | 4 | `web-api.test.js:122` was the only test; the server always answers 200 (`src/routes/auth.js`) | **deleted** (`02d2be8`) |
+| `admin.js` `SOURCE_LABEL.gateway = '网关（旧）'`, `app.js` `src.gateway` | 2 | gateway mode deleted from the server (`docs/deploy.md:126`); `db.js:134` can only store local\|huawei\|sso | **deleted label, kept the `sourceText` fallback** (`02d2be8`) |
+| `admin.js:165` comment “local leftover session without user is cleared” | 0 (comment) | that record shape came from the deleted `TW.sso`/gateway era (`web.md:67`); `restoreSession()` already ignores records without `user.id` (`api.js:199`) | **reworded** (`02d2be8`) |
+| server-generated token compatibility (`gatewaySessions`, `gatewayTombstones`, `gatewaySub`) | src-side | `src/db.js:18-19,134,159,164`, `test/auth-legacy-data.test.js` | report only — other line's files |
 | `api.js` `tw.base` read from `localStorage` when not http(s) | 1 | only `file://`; saved by the same build (`api.js:124`) | keep (live path for `file://` demo) |
 | `api.js` `uid()` Math.random fallback when `crypto.randomUUID` missing | 4 | every browser since 2022 has `randomUUID`; demo only | keep (demo data ids, 4 lines, no risk) |
 | `admin.js:402` `try/catch` around `history.replaceState` ("旧浏览器忽略") | 1 | comment only | keep (1 line) |
