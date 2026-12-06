@@ -482,12 +482,6 @@
       + cell('操作', recordActions(item)) + '</tr>';
   }
 
-  function renderRecords() {
-    const el = $('#admin-records');
-    if (el) el.innerHTML = recordsHTML();
-    else loadList();
-  }
-
   // ---------- 弹窗 ----------
   function head(title, subtitle) {
     return '<div class="dlg-head"><div class="od-fill"><h2 id="admin-dialog-title">' + esc(title) + '</h2>' + (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div>'
