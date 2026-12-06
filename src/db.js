@@ -4,6 +4,7 @@ const fs = require('fs');
 const config = require('./config');
 const crypto = require('crypto');
 const { kDestinations } = require('./catalog');
+const { DEFAULTS: APP_SETTINGS_DEFAULTS } = require('./app-settings');
 
 /**
  * JSON 文件数据库(单文件,原子写)。
@@ -70,7 +71,7 @@ function migrate(data) {
       changed = true;
     }
   }
-  for (const key of ['loginMethods', 'sso']) {
+  for (const key of ['loginMethods', 'sso', ...Object.keys(APP_SETTINGS_DEFAULTS)]) {
     if (!data.settings[key] || typeof data.settings[key] !== 'object' || Array.isArray(data.settings[key])) {
       data.settings[key] = {};
       changed = true;
@@ -78,6 +79,7 @@ function migrate(data) {
   }
   fill(data.settings.loginMethods, { password: true, register: true, huawei: true });
   fill(data.settings.sso, SSO_DEFAULTS);
+  for (const [group, defaults] of Object.entries(APP_SETTINGS_DEFAULTS)) fill(data.settings[group], defaults);
   if (data.settings.destinationsSeeded !== true) {
     if (!data.destinations.length) {
       data.destinations = kDestinations.map((destination) => ({
