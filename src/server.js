@@ -10,6 +10,7 @@ const tripsRoutes = require('./routes/trips');
 const catalogRoutes = require('./routes/catalog');
 const aiRoutes = require('./routes/ai');
 const { serveStatic } = require('./static');
+const appSettings = require('./app-settings');
 
 const router = new Router();
 
@@ -30,12 +31,14 @@ aiRoutes.registerRoutes(router);
 require('./routes/admin').registerRoutes(router);
 require('./routes/oidc').registerRoutes(router);
 require('./routes/admin-sso').registerRoutes(router);
+require('./routes/admin-settings').registerRoutes(router);
 
 function cors(req, res) {
-  if (!config.corsOrigins.length) res.setHeader('Access-Control-Allow-Origin', '*');
+  const origins = appSettings.corsOrigins();
+  if (!origins.length) res.setHeader('Access-Control-Allow-Origin', '*');
   else {
     res.setHeader('Vary', 'Origin');
-    if (config.corsOrigins.includes(req.headers.origin)) {
+    if (origins.includes(req.headers.origin)) {
       res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
     }
   }

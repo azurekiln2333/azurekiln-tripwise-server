@@ -17,7 +17,9 @@ test('health exposes the version and default CORS keeps bearer clients compatibl
 });
 
 test('version override and explicit CORS allowlist apply to API and preflight', async () => {
-  const server = await startServer({ APP_VERSION: 'test-version', CORS_ORIGINS: 'https://allowed.example, https://other.example' });
+  const server = await startServer({ APP_VERSION: 'test-version' }, {
+    settings: { access: { corsOrigins: ['https://allowed.example', 'https://other.example'] } },
+  });
   try {
     const response = await fetch(server.base + '/api/health', { headers: { Origin: 'https://allowed.example' } });
     assert.equal((await response.json()).version, 'test-version');

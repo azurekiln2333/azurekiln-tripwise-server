@@ -6,6 +6,7 @@ const auth = require('../auth');
 const passwords = require('../passwords');
 const config = require('../config');
 const settings = require('../settings');
+const appSettings = require('../app-settings');
 const oauth2 = require('../oauth2');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
 const { parseTripBody, newTrip } = require('./trips');
@@ -324,13 +325,16 @@ function callbackUrlFor(req, sso) {
 
 function getSettings(ctx) {
   const stored = db.load().settings.sso;
+  const ai = appSettings.sanitize('ai');
+  const huawei = appSettings.sanitize('huawei');
   let baseUrlHost = null;
-  try { baseUrlHost = new URL(config.llm.baseUrl).host; } catch (_) { /* 无效地址不回显原值 */ }
+  try { baseUrlHost = new URL(ai.baseUrl).host; } catch (_) { /* 无效地址不回显原值 */ }
   ctx.json(200, {
     loginMethods: settings.getLoginMethods(), effectiveMethods: settings.getEffectiveMethods(),
     sso: sanitizedSso(stored, settings.getSsoStatus().configured), callbackUrl: callbackUrlFor(ctx.req, stored),
-    ai: { configured: Boolean(config.llm.apiKey && config.llm.model), model: config.llm.model || null, baseUrlHost },
-    huaweiConfigured: Boolean(config.huawei.clientId && config.huawei.clientSecret),
+    ai: { ...ai, baseUrlHost }, huawei,
+    access: appSettings.sanitize('access'), sessions: appSettings.sanitize('sessions'),
+    huaweiConfigured: huawei.configured,
     authMode: oauth2.gatewayEnabled() ? 'gateway' : 'local',
   });
 }

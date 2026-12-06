@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
 
 const directory = makeTempDir('app-settings-');
 process.env.DATA_DIR = directory;
@@ -173,4 +173,300 @@ test('save persists encrypted fields, sanitizes responses and audits only safe l
     assert.ok(!safe.includes(secret));
   }
   assert.match(JSON.parse(persisted).settings.ai.apiKeyEnc, /^v1:/);
+});
+
+async function integration(t, extraEnv = {}) {
+  const passwordHash = require('../src/passwords').hashPassword('dummy-password');
+  const server = await startServer({ SETTINGS_ENCRYPTION_KEY: 'ab'.repeat(32), ...extraEnv }, {
+    users: [
+      { id: 'fixture-admin', account: 'admin@example.test', nickname: '测试管理员', passwordHash, source: 'local', role: 'admin' },
+      { id: 'fixture-user', account: 'user@example.test', nickname: '测试用户', passwordHash, source: 'local', role: 'user' },
+    ],
+  });
+  t.after(() => server.stop());
+  let logs = '';
+  server.child.stdout.on('data', (chunk) => { logs += chunk; });
+  server.child.stderr.on('data', (chunk) => { logs += chunk; });
+  async function api(method, pathname, body, token) {
+    const response = await fetch(server.base + pathname, {
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, data: await response.json() };
+  }
+  const admin = (await api('POST', '/api/auth/login', { account: 'admin@example.test', password: 'dummy-password' })).data;
+  const user = (await api('POST', '/api/auth/login', { account: 'user@example.test', password: 'dummy-password' })).data;
+  assert.ok(admin.access_token);
+  assert.ok(user.access_token);
+  return { server, api, admin, user, logs: () => logs };
+}
+
+async function persistedWhen(server, predicate) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    try {
+      const state = JSON.parse(fs.readFileSync(path.join(server.dataDir, 'db.json'), 'utf8'));
+      if (predicate(state)) return state;
+    } catch (_) { /* 等待防抖原子保存完成。 */ }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('等待设置落盘超时');
+}
+
+function tokenClaims(token) {
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+}
+
+test('admin settings routes guard all writes/tests and GET preserves compatibility fields', async (t) => {
+  const { api, admin, user } = await integration(t);
+  for (const [method, pathname] of [
+    ...['ai', 'huawei', 'access', 'sessions'].map((group) => ['PUT', `/api/admin/settings/${group}`]),
+    ['POST', '/api/admin/settings/ai/test'],
+  ]) {
+    assert.equal((await api(method, pathname, {})).status, 401);
+    assert.equal((await api(method, pathname, {}, user.access_token)).status, 403);
+  }
+  const response = await api('GET', '/api/admin/settings', undefined, admin.access_token);
+  assert.equal(response.status, 200);
+  assert.equal(response.data.authMode, 'local');
+  assert.equal(response.data.huaweiConfigured, false);
+  assert.deepEqual(response.data.sessions, { accessTokenTtl: 7200, refreshTokenTtl: 2592000 });
+  assert.deepEqual(response.data.access, { corsOrigins: [], webApiOrigins: [] });
+  assert.equal(response.data.ai.baseUrlHost, 'api.openai.com');
+  assert.equal(response.data.ai.hasApiKey, false);
+  assert.equal(response.data.ai.timeoutMs, 60000);
+  assert.equal(response.data.huawei.hasClientSecret, false);
+  assert.ok(response.data.sso);
+  assert.ok(response.data.loginMethods);
+});
+
+test('admin settings API encrypts round trips, keeps/clears secrets and never audits them', async (t) => {
+  const { server, api, admin, logs } = await integration(t);
+  const token = admin.access_token;
+  const responses = [];
+  for (const [group, body] of [
+    ['ai', { baseUrl: 'https://model.example.test/v1/', model: 'model-a', apiKey: 'dummy-integration-api-key', timeoutMs: 2000 }],
+    ['huawei', { clientId: 'client-a', clientSecret: 'dummy-integration-huawei-secret' }],
+    ['access', { corsOrigins: ['https://web.example.test/'], webApiOrigins: ['https://api.example.test'] }],
+    ['sessions', { accessTokenTtl: 600, refreshTokenTtl: 7200 }],
+  ]) {
+    const result = await api('PUT', `/api/admin/settings/${group}`, body, token);
+    assert.equal(result.status, 200);
+    assert.ok(result.data[group]);
+    responses.push(result.data);
+  }
+  const first = await persistedWhen(server, (state) => state.settings.sessions.accessTokenTtl === 600);
+  assert.match(first.settings.ai.apiKeyEnc, /^v1:/);
+  assert.match(first.settings.huawei.clientSecretEnc, /^v1:/);
+  for (const group of ['ai', 'huawei']) {
+    const field = group === 'ai' ? 'apiKey' : 'clientSecret';
+    const encryptedField = `${field}Enc`;
+    assert.equal((await api('PUT', `/api/admin/settings/${group}`, { [field]: '' }, token)).status, 200);
+    const state = await persistedWhen(server, (value) => value.events.length >= first.events.length + (group === 'ai' ? 1 : 2));
+    assert.equal(state.settings[group][encryptedField], first.settings[group][encryptedField]);
+  }
+  const settings = (await api('GET', '/api/admin/settings', undefined, token)).data;
+  assert.equal(settings.ai.configured, true);
+  assert.equal(settings.huaweiConfigured, true);
+  assert.equal(settings.ai.baseUrl, 'https://model.example.test/v1');
+  assert.equal(settings.ai.baseUrlHost, 'model.example.test');
+  responses.push(settings);
+  const events = (await api('GET', '/api/admin/events?limit=20', undefined, token)).data;
+  assert.ok(events.items.some((event) => event.action === 'settings.ai'));
+  for (const dummy of ['dummy-integration-api-key', 'dummy-integration-huawei-secret']) {
+    assert.ok(!JSON.stringify([responses, events, first]).includes(dummy));
+    assert.ok(!logs().includes(dummy));
+  }
+  assert.ok(!Object.hasOwn(settings.ai, 'apiKeyEnc'));
+  assert.ok(!Object.hasOwn(settings.huawei, 'clientSecretEnc'));
+  assert.equal((await api('PUT', '/api/admin/settings/ai', { apiKey: null }, token)).data.ai.hasApiKey, false);
+  assert.equal((await api('PUT', '/api/admin/settings/huawei', { clientSecret: null }, token)).data.huawei.hasClientSecret, false);
+  assert.equal((await api('GET', '/api/auth/config')).data.methods.huawei, false);
+});
+
+test('admin settings reject invalid bodies/fields atomically with Chinese field errors', async (t) => {
+  const { api, admin } = await integration(t);
+  const token = admin.access_token;
+  const before = (await api('GET', '/api/admin/settings', undefined, token)).data;
+  for (const [group, body, field] of [
+    ['ai', null, 'body'], ['ai', [], 'body'], ['ai', { timeoutMs: 999 }, 'timeoutMs'],
+    ['ai', { apiKey: 42 }, 'apiKey'], ['ai', { model: 'x'.repeat(201) }, 'model'],
+    ['huawei', { tokenUrl: 'http://localhost/token' }, 'tokenUrl'],
+    ['access', { webApiOrigins: ['https://dummy-private@api.example.test/path'] }, 'webApiOrigins'],
+    ['sessions', { accessTokenTtl: 299 }, 'accessTokenTtl'],
+    ['sessions', { accessTokenTtl: 7200, refreshTokenTtl: 3600 }, 'refreshTokenTtl'],
+  ]) {
+    const response = await api('PUT', `/api/admin/settings/${group}`, body, token);
+    assert.equal(response.status, 400);
+    assert.equal(response.data.error, 'invalid_request');
+    assert.match(response.data.fields[field], /[\u4e00-\u9fff]/);
+    assert.ok(!JSON.stringify(response.data).includes('dummy-private'));
+  }
+  assert.deepEqual((await api('GET', '/api/admin/settings', undefined, token)).data, before);
+  assert.equal((await api('GET', '/api/admin/events', undefined, token)).data.items.length, 0);
+});
+
+test('CORS, CSP, TTL and Huawei availability update on the next request without restart', async (t) => {
+  const { server, api, admin } = await integration(t);
+  const token = admin.access_token;
+  const accessBefore = tokenClaims(token);
+  const refreshBefore = tokenClaims(admin.refresh_token);
+  assert.equal(accessBefore.exp - accessBefore.iat, 7200);
+  assert.equal(refreshBefore.exp - refreshBefore.iat, 2592000);
+  assert.equal((await api('GET', '/api/auth/config')).data.methods.huawei, false);
+  assert.equal((await api('PUT', '/api/admin/settings/access', {
+    corsOrigins: ['https://web.example.test'], webApiOrigins: ['https://api.example.test'],
+  }, token)).status, 200);
+  const allowed = await fetch(server.base + '/api/health', { headers: { Origin: 'https://web.example.test' } });
+  assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://web.example.test');
+  const denied = await fetch(server.base + '/api/health', { headers: { Origin: 'https://other.example.test' } });
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
+  const preflight = await fetch(server.base + '/api/auth/login', { method: 'OPTIONS', headers: { Origin: 'https://web.example.test' } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://web.example.test');
+  const csp = (await fetch(server.base + '/?api=https://untrusted.example.test')).headers.get('content-security-policy');
+  assert.match(csp, /connect-src 'self' https:\/\/api.example.test/);
+  assert.ok(!csp.includes('untrusted.example.test'));
+  await api('PUT', '/api/admin/settings/access', { corsOrigins: [], webApiOrigins: [] }, token);
+  const reset = await fetch(server.base + '/');
+  assert.equal(reset.headers.get('access-control-allow-origin'), '*');
+  assert.match(reset.headers.get('content-security-policy'), /connect-src 'self'(;|$)/);
+  await api('PUT', '/api/admin/settings/sessions', { accessTokenTtl: 600, refreshTokenTtl: 3600 }, token);
+  const refreshed = await api('POST', '/api/auth/refresh', { refresh_token: admin.refresh_token });
+  assert.equal(refreshed.status, 200);
+  assert.equal(refreshed.data.expires_in, 600);
+  const accessAfter = tokenClaims(refreshed.data.access_token);
+  const refreshAfter = tokenClaims(refreshed.data.refresh_token);
+  assert.equal(accessAfter.exp - accessAfter.iat, 600);
+  assert.equal(refreshAfter.exp - refreshAfter.iat, 3600);
+  assert.equal((await api('GET', '/api/me', undefined, token)).status, 200);
+  assert.equal(tokenClaims(token).exp, accessBefore.exp);
+  await api('PUT', '/api/admin/settings/huawei', { clientId: 'client-a', clientSecret: 'dummy-huawei-live' }, token);
+  assert.equal((await api('GET', '/api/auth/config')).data.methods.huawei, true);
+  await api('PUT', '/api/admin/settings/huawei', { clientSecret: null }, token);
+  assert.equal((await api('GET', '/api/auth/config')).data.methods.huawei, false);
+});
+
+test('moved AI, Huawei, origins and TTL environment variables are ignored', async (t) => {
+  const { server, api, admin } = await integration(t, {
+    LLM_API_BASE_URL: 'http://127.0.0.1:1', LLM_API_KEY: 'dummy-env-key', LLM_MODEL: 'ignored-model', LLM_TIMEOUT_MS: '1000',
+    HUAWEI_CLIENT_ID: 'ignored-client', HUAWEI_CLIENT_SECRET: 'dummy-env-secret',
+    HUAWEI_ACCOUNT_TOKEN_URL: 'https://ignored.example.test/token', HUAWEI_ACCOUNT_USERINFO_URL: 'https://ignored.example.test/userinfo',
+    CORS_ORIGINS: 'https://ignored.example.test', WEB_API_ORIGINS: 'not a valid origin',
+    ACCESS_TOKEN_TTL: '300', REFRESH_TOKEN_TTL: '3600',
+  });
+  const response = await api('GET', '/api/admin/settings', undefined, admin.access_token);
+  assert.equal(response.data.ai.configured, false);
+  assert.equal(response.data.ai.model, '');
+  assert.equal(response.data.ai.timeoutMs, 60000);
+  assert.equal(response.data.huaweiConfigured, false);
+  assert.equal(response.data.huawei.clientId, '');
+  assert.equal(admin.expires_in, 7200);
+  const refresh = tokenClaims(admin.refresh_token);
+  assert.equal(refresh.exp - refresh.iat, 2592000);
+  const page = await fetch(server.base + '/');
+  assert.equal(page.headers.get('access-control-allow-origin'), '*');
+  assert.match(page.headers.get('content-security-policy'), /connect-src 'self'(;|$)/);
+  assert.equal((await api('GET', '/api/ai/status', undefined, admin.access_token)).data.configured, false);
+  await api('PUT', '/api/admin/settings/ai', { model: 'saved-model', apiKey: 'dummy-saved-key' }, admin.access_token);
+  assert.equal((await api('GET', '/api/ai/status', undefined, admin.access_token)).data.model, 'saved-model');
+});
+
+async function fakeAi(t, requests) {
+  const http = require('node:http');
+  const provider = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      requests.push({ url: req.url, authorization: req.headers.authorization, body: text ? JSON.parse(text) : null });
+      if (req.url.startsWith('/failed/')) { res.writeHead(401); res.end('dummy-upstream-secret'); return; }
+      if (req.url.startsWith('/redirect/')) { res.writeHead(302, { Location: '/v1/models' }); res.end(); return; }
+      if (req.url.startsWith('/slow/')) return;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(req.url.endsWith('/models') ? { data: [] } : { choices: [{ message: { content: '测试响应' } }] }));
+    });
+  });
+  await new Promise((resolve) => provider.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    provider.closeAllConnections();
+    await new Promise((resolve) => provider.close(resolve));
+  });
+  return `http://127.0.0.1:${provider.address().port}`;
+}
+
+test('AI live settings change requests and model snapshots without restarting', async (t) => {
+  const requests = [];
+  const base = await fakeAi(t, requests);
+  const { api, admin } = await integration(t);
+  const token = admin.access_token;
+  assert.equal((await api('POST', '/api/ai/chat', { message: '测试' }, token)).status, 503);
+  for (const model of ['model-a', 'model-b']) {
+    await api('PUT', '/api/admin/settings/ai', { baseUrl: `${base}/v1`, apiKey: `dummy-${model}`, model, timeoutMs: 2000 }, token);
+    const chat = await api('POST', '/api/ai/chat', { message: '测试' }, token);
+    assert.equal(chat.status, 200);
+    assert.equal(chat.data.model, model);
+    assert.equal(chat.data.reply, '测试响应');
+    assert.equal(requests.at(-1).body.model, model);
+    assert.equal(requests.at(-1).authorization, `Bearer dummy-${model}`);
+  }
+  await api('PUT', '/api/admin/settings/ai', { apiKey: null }, token);
+  assert.equal((await api('POST', '/api/ai/chat', { message: '测试' }, token)).status, 503);
+});
+
+test('AI draft tests use saved/blank secrets, stay transient and sanitize upstream failures', async (t) => {
+  const requests = [];
+  const base = await fakeAi(t, requests);
+  const { api, admin, logs } = await integration(t);
+  const token = admin.access_token;
+  assert.equal((await api('POST', '/api/admin/settings/ai/test', {}, token)).data.error, 'ai_unavailable');
+  const draft = { baseUrl: `${base}/v1`, model: 'draft-model', apiKey: 'dummy-draft-key', timeoutMs: 1000 };
+  const tested = await api('POST', '/api/admin/settings/ai/test', draft, token);
+  assert.deepEqual(tested, { status: 200, data: { ok: true, model: 'draft-model' } });
+  assert.equal(requests.at(-1).authorization, 'Bearer dummy-draft-key');
+  assert.equal((await api('GET', '/api/admin/settings', undefined, token)).data.ai.hasApiKey, false);
+  assert.equal((await api('GET', '/api/admin/events', undefined, token)).data.items.length, 0);
+  await api('PUT', '/api/admin/settings/ai', draft, token);
+  assert.equal((await api('POST', '/api/admin/settings/ai/test', {}, token)).data.ok, true);
+  assert.equal((await api('POST', '/api/admin/settings/ai/test', { apiKey: '' }, token)).data.ok, true);
+  assert.equal((await api('POST', '/api/admin/settings/ai/test', { timeoutMs: 999 }, token)).status, 400);
+  for (const route of ['failed', 'redirect', 'slow']) {
+    const response = await api('POST', '/api/admin/settings/ai/test', { baseUrl: `${base}/${route}` }, token);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.ok, false);
+    assert.equal(response.data.error, 'ai_connection_failed');
+    assert.ok(!JSON.stringify(response.data).includes('dummy-upstream-secret'));
+  }
+  assert.ok(!logs().includes('dummy-draft-key'));
+});
+
+test('Huawei exchange reads live endpoints and secrets and never returns upstream errors', async () => {
+  const { exchangeAuthorizationCode } = require('../src/huawei');
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  let failWith = '';
+  globalThis.fetch = async (endpoint, options) => {
+    requests.push({ endpoint, options });
+    if (failWith === 'network') throw new Error('dummy-network-secret');
+    if (failWith === 'provider') return new Response(JSON.stringify({ error_description: 'dummy-provider-secret' }), { status: 400 });
+    return new Response(JSON.stringify(endpoint.includes('token') ? { access_token: 'dummy-access' } : { sub: 'huawei-sub', display_name: '测试用户' }));
+  };
+  try {
+    for (const suffix of ['a', 'b']) {
+      appSettings.save('huawei', {
+        clientId: `client-${suffix}`, clientSecret: `dummy-secret-${suffix}`,
+        tokenUrl: `https://huawei.example.test/token-${suffix}`, userInfoUrl: `https://huawei.example.test/userinfo-${suffix}`,
+      });
+      assert.equal((await exchangeAuthorizationCode('dummy-code')).openId, 'huawei-sub');
+      assert.equal(requests.at(-2).endpoint, `https://huawei.example.test/token-${suffix}`);
+      assert.equal(requests.at(-2).options.body.get('client_secret'), `dummy-secret-${suffix}`);
+      assert.equal(requests.at(-1).endpoint, `https://huawei.example.test/userinfo-${suffix}`);
+    }
+    for (const failure of ['network', 'provider']) {
+      failWith = failure;
+      await assert.rejects(exchangeAuthorizationCode('dummy-code'), (error) => error.status === 502 && !error.message.includes('dummy-'));
+    }
+    appSettings.save('huawei', { clientSecret: null });
+    await assert.rejects(exchangeAuthorizationCode('dummy-code'), (error) => error.status === 501);
+  } finally { globalThis.fetch = originalFetch; }
 });

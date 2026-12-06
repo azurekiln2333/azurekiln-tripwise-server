@@ -5,6 +5,7 @@ const config = require('./config');
 const jwt = require('./jwt');
 const db = require('./db');
 const oauth2 = require('./oauth2');
+const appSettings = require('./app-settings');
 
 /**
  * 令牌签发/校验与 auth 中间件。
@@ -13,6 +14,7 @@ const oauth2 = require('./oauth2');
  */
 
 function issueLocalTokens(user) {
+  const ttl = appSettings.ttl();
   const now = Math.max(Date.now(), Date.parse(user.tokensValidAfter) || 0) / 1000;
   const base = {
     iss: config.jwtIssuer, sub: user.id, account: user.account,
@@ -24,20 +26,20 @@ function issueLocalTokens(user) {
     jti,
     typ: 'access',
     iat: now,
-    exp: now + config.accessTokenTtlSeconds,
+    exp: now + ttl.accessTokenTtl,
   }, config.jwtSecret, config.jwtIssuer);
   const refreshToken = jwt.sign({
     ...base,
     jti: crypto.randomUUID(),
     typ: 'refresh',
     iat: now,
-    exp: now + config.refreshTokenTtlSeconds,
+    exp: now + ttl.refreshTokenTtl,
   }, config.jwtSecret, config.jwtIssuer);
   return {
     access_token: accessToken,
     refresh_token: refreshToken,
     token_type: 'Bearer',
-    expires_in: config.accessTokenTtlSeconds,
+    expires_in: ttl.accessTokenTtl,
   };
 }
 

@@ -8,11 +8,15 @@
 const { spawn } = require('child_process');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const { makeTempDir, recycleTempDir } = require('../test/helpers/server');
 
 const PORT = 8899 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
 const DATA_DIR = makeTempDir('smoke-');
+process.env.DATA_DIR = DATA_DIR;
+process.env.SETTINGS_ENCRYPTION_KEY = 'cd'.repeat(32);
+const secretbox = require('../src/secretbox');
 const PROVIDER_KEY = 'smoke-provider-secret-do-not-disclose';
 const PROVIDER_MODEL = 'smoke-model';
 const UPSTREAM_PRIVATE_MARKER = 'UPSTREAM_PRIVATE_MARKER';
@@ -126,17 +130,13 @@ async function waitForBackend(server) {
 }
 
 function startBackend(port, dataDir, llm) {
+  // 启动前预置假配置，不依赖环境播种或管理员初始化流程。
+  const ai = llm.apiKey ? {
+    baseUrl: llm.baseUrl, apiKeyEnc: secretbox.encrypt(llm.apiKey), model: llm.model, timeoutMs: llm.timeoutMs,
+  } : {};
+  fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify({ settings: { ai } }));
   return spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      DATA_DIR: dataDir,
-      // Override inherited shell values for deterministic configured and unavailable cases.
-      LLM_API_BASE_URL: llm.baseUrl || '',
-      LLM_API_KEY: llm.apiKey || '',
-      LLM_MODEL: llm.model || '',
-      LLM_TIMEOUT_MS: String(llm.timeoutMs || ''),
-    },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
@@ -314,7 +314,7 @@ async function main() {
   const providerPort = await listen(fakeProvider);
   const providerBase = `http://127.0.0.1:${providerPort}/v1`;
   const server = startBackend(PORT, DATA_DIR, {
-    baseUrl: providerBase, apiKey: PROVIDER_KEY, model: PROVIDER_MODEL, timeoutMs: 300,
+    baseUrl: providerBase, apiKey: PROVIDER_KEY, model: PROVIDER_MODEL, timeoutMs: 1000,
   });
   const backendStderr = monitorBackend(server);
   let unavailableServer = null;

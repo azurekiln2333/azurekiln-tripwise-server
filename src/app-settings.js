@@ -34,7 +34,11 @@ function get(group) {
   const raw = require('./db').load().settings[group];
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const key of Object.keys(result)) {
-      if (raw[key] !== undefined && (raw[key] !== null || result[key] === null)) result[key] = structuredClone(raw[key]);
+      const value = raw[key];
+      const valid = result[key] === null ? (value === null || typeof value === 'string')
+        : Array.isArray(result[key]) ? Array.isArray(value) && value.every((item) => typeof item === 'string')
+        : typeof value === typeof result[key];
+      if (valid) result[key] = structuredClone(value);
     }
   }
   return result;

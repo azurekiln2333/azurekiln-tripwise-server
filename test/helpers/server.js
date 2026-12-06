@@ -24,14 +24,14 @@ function recycleTempDir(directory) {
   } else fs.rmSync(directory, { recursive: true, force: true });
 }
 
-async function startServer(extraEnv = {}) {
+async function startServer(extraEnv = {}, initialData = null) {
   const dataDir = makeTempDir();
+  if (initialData) fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify(initialData));
   const child = spawn(process.execPath, [path.join(repo, 'src/server.js')], {
     cwd: repo,
     env: {
       ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: dataDir,
-      OAUTH2_TOKEN_URL: '', HUAWEI_CLIENT_ID: '', HUAWEI_CLIENT_SECRET: '',
-      LLM_API_KEY: '', LLM_MODEL: '', CORS_ORIGINS: '',
+      OAUTH2_TOKEN_URL: '',
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
