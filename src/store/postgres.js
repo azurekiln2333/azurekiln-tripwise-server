@@ -2,10 +2,9 @@
 
 const { Pool } = require('pg');
 const { MIGRATIONS, META } = require('./schema');
-const { TABLES, rowOf } = require('./rows');
+const { TABLES, rowOf, json } = require('./rows');
 const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
@@ -128,7 +127,7 @@ function createPostgresAdapter(connectionString, { logger = console, onFatal } =
     const { table, columns, key } = TABLES[collection];
     const updates = columns.filter((column) => column !== key).map((column) => `${column} = EXCLUDED.${column}`);
     // 分批：PostgreSQL 每条语句最多 65535 个绑定参数（users 4 列，约 16000 行就超）。
-    for (const batch of batches(records, { sizeOf: (record) => rowOf(collection, record)[2].length })) {
+    for (const batch of batches(records, { sizeOf: (record) => Buffer.byteLength(json(rowOf(collection, record))) })) {
       const values = [];
       const tuples = batch.map((record) => {
         const row = rowOf(collection, record);

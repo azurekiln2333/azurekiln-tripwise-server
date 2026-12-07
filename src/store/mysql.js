@@ -2,7 +2,7 @@
 
 const mysql = require('mysql2/promise');
 const { MIGRATIONS, META } = require('./schema');
-const { TABLES, rowOf } = require('./rows');
+const { TABLES, rowOf, json } = require('./rows');
 const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
 
@@ -136,7 +136,7 @@ function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}
       .map((column) => `${column} = VALUES(${column})`).join(', ');
     const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES ? ON DUPLICATE KEY UPDATE ${updates}`;
     // 分批：单条语句的包大小受 max_allowed_packet（默认 64 MB）限制。
-    for (const batch of batches(records, { sizeOf: (record) => rowOf(collection, record)[2].length })) {
+    for (const batch of batches(records, { sizeOf: (record) => Buffer.byteLength(json(rowOf(collection, record))) })) {
       await connection.query(sql, [batch.map((record) => rowOf(collection, record))]);
     }
   }
