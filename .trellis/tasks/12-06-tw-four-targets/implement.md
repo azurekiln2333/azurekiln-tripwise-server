@@ -40,7 +40,8 @@ Worktree: `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-speed-20261206`
 - [x] Benchmark report validation: tests-only `1c1d6a3` fails on both databases in **47912325366**; fix `e94fd2c` rejects missing metrics, mismatched workload dimensions, mixed revisions/repetitions, and non-positive measurements. Green **47913391547** on postgres/mysql/docker-smoke.
 - [x] SQL measurement tooling: `scripts/bench/run.js` runs 16-worker login/health probes, 100k-trip owner reads and commit-inclusive write latency; `summary.js` compares identical scripts on SQL baseline `36c7a69` and candidate, median across repeats. `bench.yml` has only `workflow_dispatch`; it is not part of push CI or `npm test`.
 - [ ] Run the manual Bench workflow and record actual per-dialect before/after numbers. **Blocked by GitHub workflow registration**: `gh workflow run bench.yml --ref feat/tw-speed -f baseline_ref=36c7a69 -f repeats=3` and the dispatch REST endpoint return 404 because the workflow does not exist on the default branch. `gh workflow list --all` lists only CI. Main/bootstrap integration belongs to the main agent; do not edit `ci.yml`, default-branch settings, or main from this worktree to bypass it.
-- [ ] PR to main and fresh Pi review by the main agent (whole repository + PR diff, bugs only); then fix findings and watch PR CI. Do not merge main here.
+- [x] Open PR **#17** (`feat/tw-speed` → `main`); latest implementation green **47913391547**. Push/PR CI for the evidence commit: **47914785360** / **47914805234**.
+- [ ] Fresh Pi review by the main agent (whole repository + PR diff, bugs only); fix findings and watch PR CI. Do not merge main here.
 
 ### Evidence / integration notes
 
@@ -49,4 +50,3 @@ Worktree: `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-speed-20261206`
 - Spec-update judgment: the auth spec needs the post-hash bearer/session/actor check documented; `.trellis/spec/` belongs to E under current ownership, so the main agent should integrate that addition instead of B editing it independently. The executable contract lives in the gated tests and the code comment.
 - No frontend files changed by B; existing page/API contracts remain unchanged. Browser acceptance still needs the G Playwright harness (PR #16), which has not landed on main at this checkpoint.
 - Do not claim completion or 100x improvement without the manual measurement run. Do not treat the old fixture failure run `47902969203` (missing DATABASE_URL) as fail-before evidence for auth correctness.
-
