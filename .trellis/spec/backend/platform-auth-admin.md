@@ -101,7 +101,7 @@ Redirect reasons: `sso_disabled`, `transaction_expired`, `provider_error`, `stat
 - `test/auth-platform.test.js`: same-ms local reset and disabled-user access/login/refresh rejection. `test/auth-legacy-data.test.js`: old gateway data loads unchanged, no gateway helpers are exported, old tokens are rejected, and admins list/delete legacy users with ownership cascades while preserving session/tombstone records.
 - `test/login-methods.test.js`, `test/sso-config.test.js`: effective flags, exact 403/409, emergency restart preserving persisted false, no lockout through recovery override.
 - `test/oidc.test.js`, `test/oidc-client.test.js`, `test/oidc-ttl.test.js`, `test/secretbox.test.js`, `test/sso-users.test.js`: real local mock IdP PKCE flow, claim tampering, callback/exchange replay, secret redaction/encryption, switch changed during token await, exact TTL boundaries 59999/60000 and 599999/600000 ms.
-- Before offline fixture edits, wait for the expected persisted state, stop the server, then edit. Close services before recycling temporary directories; unit DB fixtures flush pending writes with `saveNow()` before recycling. Never use arbitrary sleeps or force-exit to mask races.
+- Before offline fixture edits, `halt()` the server (it holds the database instance lock), edit the database, then `restart()` it on the same database and `DATA_DIR`. Reading needs no stop: a response means the write is committed. Close services before recycling temporary directories. Never use arbitrary sleeps or force-exit to mask races.
 
 ## 7. Wrong vs Correct
 

@@ -228,7 +228,9 @@ Resumed after a connection-reset rotation. Active-task pointer had been lost and
 - 上一会话 UND_ERR_SOCKET 断流后按父 implement §3 轮换；核实模型 
 ewapi/deepseek-v4.1-flash、thinking max，cwd 为本 worktree、分支 eat/tw-web-frontend，不切回 sol。
 - 接续核对：本地 HEAD 已到 af4249，远端分支仍停在旧头 5732650（未推）；main..HEAD DAG 正确，未做任何历史改写、未 rebase。
-- **发现主 agent 复核时未落盘的缺陷**：af4249 已给 efreshing entry 写入 uthGeneration 字段，但复用比较只比了 session/connection 代数与 sameIdentity，漏比 efreshing.authGeneration === expectedAuthGeneration。后果：旧 refresh 在飞时同账号重登，重登后的 401 仍会复用挂起 entry，	est/web-api.test.js 新增用例  refresh started before a re-login is not shared with the new session 直接挂死（此前 
+- **发现主 agent 复核时未落盘的缺陷**：af4249 已给 
+efreshing entry 写入 uthGeneration 字段，但复用比较只比了 session/connection 代数与 sameIdentity，漏比 
+efreshing.authGeneration === expectedAuthGeneration。后果：旧 refresh 在飞时同账号重登，重登后的 401 仍会复用挂起 entry，	est/web-api.test.js 新增用例  refresh started before a re-login is not shared with the new session 直接挂死（此前 
 pm test 卡住即此因）。
 - 修复只补一行比较；
 ode --check 通过，
@@ -245,7 +247,8 @@ pm test 44/44 + smoke 120/120，此前挂起问题已随  aad42c 消失。
 on-fast-forward（远端 33 提交不在本地、本地 40 不在远端）。属分支分叉而非连接中断，故不触发重试轮换；未 force-push、未 merge、未合 main。等主 agent 决定以 force-with-lease 或 merge 方式对齐远端 PR #3。
 - 用户授权后执行 git push --force-with-lease（显式 lease 锁定旧头 5732650）：5732650...e0a406b (forced update) 成功，仅在 eat/tw-web-frontend，origin/main 仍  233bab 未动。
 - 推送前遇一次 schannel SSL 握手失败，等 20s 后 ls-remote 恢复即继续，未无限重试。
-- PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/elease skipped（符合 PR 触发预期）。
+- PR #3 head 已为 0a406b；CI run 47251682636（push run 47251674105）completed success：	est 12s、docker-smoke 26s success，image/
+elease skipped（符合 PR 触发预期）。
 
 ## 2026-12-04 — C3 OIDC 轮换接续（tw-pi-2，newapi/deepseek-v4.1-flash / max）
 
@@ -427,3 +430,37 @@ C1-C7 merged and archived; 167 unit/integration tests, 120 smoke checks, 21 API 
 - [x] PRD grep 验收：src、.env.example 零命中；README.md、docs/deploy.md 仅迁移表命中（有意保留）。
 - [ ] 未做真实浏览器 390/1280 明暗视觉验证（只做了静态 CSS 核查），PRD 对应项保持未勾。
 - 合并后 main 上首轮全量 185 项中 1 项失败（输出未保留），随后两轮 188/188；与 p2/p4 报告的偶发失败同类，转入下一任务定位。
+
+
+## Session 4: SQL storage: PostgreSQL/MySQL replace db.json
+<!-- trellis-session: v=2 fp=323f3e169f93c2df -->
+
+**Date**: 2026-12-07
+**Task**: SQL storage: PostgreSQL/MySQL replace db.json
+**Branch**: `main`
+
+### Summary
+
+Replaced db.json with PostgreSQL (default) / MySQL storage: in-memory working set, commit-before-response in one transaction, retries then fail-stop (503 + exit), instance lock, insertion-order seq column, TEXT/LONGTEXT docs, utf8mb4_0900_bin. Compose bundles PostgreSQL (MySQL overlay with allowPublicKeyRetrieval for caching_sha2_password). Test harness: restart/halt on the same database, seed only given rows, SSO seed in child process, temp DATA_DIR. CI-only verification per user (no local tests/builds).
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cbff600` | chore(merge): merge feat/sql-deploy into main |
+| `1417bdd` | fix(deploy): let the bundled mysql connection fetch the server auth key |
+| `cd05242` | fix(test): restore wrapped writes after close and expect the initial admin |
+| `327d2e9` | test(store): restart servers on the same database and seed only given rows |
+| `cb99d9b` | fix(store): load users, trips, destinations and events in insertion order |
+
+### Testing
+
+- [OK] CI 47828336534 main: test(postgres), test(mysql), docker-smoke, image all success
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Ask user about paused README rewrite, four-targets task and stale tw-*/readme worktrees

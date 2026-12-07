@@ -2,76 +2,92 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpers/db');
 
-async function readSaved(file) {
-  for (let i = 0; i < 100; i += 1) {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (data.settings?.destinationsSeeded) return data;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('Migration was not saved');
-}
+if (bailWithoutDatabase()) return;
 
-test('legacy database migrates additively and destination seeding is idempotent', async (t) => {
-  const directory = makeTempDir('migration-');
-  t.after(() => recycleTempDir(directory));
-  const file = path.join(directory, 'db.json');
+const { runScript } = require('./helpers/proc');
+
+test('legacy rows migrate additively and destination seeding is idempotent', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const database = await createDatabase();
+  let server = null;
+  t.after(async () => {
+    if (server) await server.stop();
+    await database.drop().catch(() => {});
+  });
   const old = {
     users: [{ id: 'legacy', account: 'old@example.com', nickname: '原用户', createdAt: '2025-01-01T00:00:00.000Z' }],
     trips: [{ id: 'old-trip', userId: 'legacy', title: '保留行程' }],
-    favorites: { legacy: ['kyoto'] }, revokedJti: ['old-jti'],
+    favorites: { legacy: ['kyoto'] },
+    destinations: [],
+    settings: {},
   };
-  fs.writeFileSync(file, JSON.stringify(old));
-  let server = await startServer({ DATA_DIR: directory });
-  try {
-    const migrated = await readSaved(file);
-    assert.equal(migrated.users[0].role, 'user');
-    assert.equal(migrated.users[0].disabled, false);
-    assert.equal(migrated.users[0].updatedAt, old.users[0].createdAt);
-    for (const key of ['email', 'ssoIssuer', 'ssoSubject', 'lastLoginAt', 'tokensValidAfter']) {
-      assert.equal(migrated.users[0][key], null);
-    }
-    assert.deepEqual(migrated.trips, old.trips);
-    assert.deepEqual(migrated.favorites, old.favorites);
-    assert.deepEqual(migrated.revokedJti, old.revokedJti);
-    assert.deepEqual(migrated.settings.loginMethods, { password: true, register: true, huawei: true });
-    assert.equal(migrated.settings.sso.clientSecretEnc, null);
-    assert.equal(migrated.settings.sso.enabled, false);
-    assert.deepEqual(migrated.events, []);
-    assert.equal(migrated.destinations.length, 6);
-    assert.ok(migrated.destinations.every((item) => item.published && item.image === null && item.updatedAt));
-    await server.stop();
-    server = await startServer({ DATA_DIR: directory });
-    const response = await fetch(server.base + '/api/destinations');
-    assert.equal((await response.json()).destinations.length, 6);
-    await server.stop();
-    // 已经播种后，管理员删空目录也不能在重启时复活。
-    migrated.destinations = [];
-    migrated.settings.loginMethods.register = false;
-    migrated.settings.sso.providerName = '保留设置';
-    fs.writeFileSync(file, JSON.stringify(migrated));
-    server = await startServer({ DATA_DIR: directory });
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.deepEqual(saved.destinations, []);
-    const emptyCheck = spawnSync(process.execPath, ['-e', "const db = require('./src/db'); require('node:assert/strict').deepEqual(db.listDestinations(), []); db.saveNow();"], {
-      cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8',
-    });
-    assert.equal(emptyCheck.status, 0, emptyCheck.stderr);
-    assert.equal(saved.settings.loginMethods.register, false);
-    assert.equal(saved.settings.sso.providerName, '保留设置');
-  } finally { await server.stop(); }
+  server = await startServer({ DATABASE_URL: database.url }, old);
+  // 迁移后用户被补齐字段；目的地在 destinationsSeeded 未设时自动播种 6 条。
+  // db.init() 要取实例锁：先停服务（保留库），读完再按需重启。
+  const read = async () => {
+    await server.halt();
+    const result = await runScript(`
+      const db = require('./src/db');
+      await db.init();
+      console.log(JSON.stringify(db.load()));
+      await db.close();
+    `, { DATABASE_URL: database.url });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout.trim().split('\n').pop());
+  };
+  const migrated = await read();
+  // 载入顺序 = 插入顺序：旧用户在前，启动时新建的初始管理员在后。
+  assert.deepEqual(migrated.users.map((user) => [user.account, user.role]), [
+    ['old@example.com', 'user'], ['admin@tripwise.local', 'admin'],
+  ]);
+  assert.equal(migrated.users[0].disabled, false);
+  assert.equal(migrated.users[0].updatedAt, old.users[0].createdAt);
+  for (const key of ['email', 'ssoIssuer', 'ssoSubject', 'lastLoginAt', 'tokensValidAfter']) {
+    assert.equal(migrated.users[0][key], null);
+  }
+  assert.equal(migrated.trips[0].title, '保留行程');
+  assert.deepEqual(migrated.favorites, old.favorites);
+  assert.deepEqual(migrated.settings.loginMethods, { password: true, register: true, huawei: true });
+  assert.equal(migrated.settings.sso.clientSecretEnc, null);
+  assert.equal(migrated.settings.sso.enabled, false);
+  // 旧库没有管理员，启动时只新增初始管理员及其审计事件。
+  assert.deepEqual(migrated.events.map((event) => event.action), ['user.bootstrap_admin']);
+  assert.equal(migrated.destinations.length, 6);
+  assert.ok(migrated.destinations.every((item) => item.published && item.image === null && item.updatedAt));
+  await server.restart();
+  const response = await fetch(server.base + '/api/destinations');
+  assert.equal((await response.json()).destinations.length, 6);
+  await server.halt();
+  // 已经播种后，管理员删空目录也不能在重启时复活。
+  const cleared = await runScript(`
+    const assert = require('node:assert/strict');
+    const db = require('./src/db');
+    await db.init();
+    for (const destination of db.listDestinations({ includeDrafts: true })) db.deleteDestination(destination.id);
+    db.load().settings.loginMethods.register = false;
+    db.load().settings.sso.providerName = '保留设置';
+    db.scheduleSave();
+    await db.flush();
+    assert.deepEqual(db.listDestinations({ includeDrafts: true }), []);
+    await db.close();
+  `, { DATABASE_URL: database.url });
+  assert.equal(cleared.status, 0, cleared.stderr);
+  await server.restart();
+  const after = await read();
+  assert.deepEqual(after.destinations, []);
+  assert.equal(after.settings.loginMethods.register, false);
+  assert.equal(after.settings.sso.providerName, '保留设置');
 });
 
-test('database collection helpers cascade deletions and cap newest-first audit events', (t) => {
-  const directory = makeTempDir('db-collections-');
-  t.after(() => recycleTempDir(directory));
+test('database collection helpers cascade deletions and cap newest-first audit events', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const script = `
     const assert = require('node:assert/strict');
     const db = require('./src/db');
+    await db.init();
     const user = db.createUser({ account: 'user@example.com', nickname: '用户' });
     db.insertTrip({ id: 'trip', userId: user.id });
     db.setFavorites(user.id, ['kyoto', 'dali']);
@@ -89,10 +105,12 @@ test('database collection helpers cascade deletions and cap newest-first audit e
     assert.equal(db.deleteUser(user.id), true);
     assert.equal(db.listAllTrips().length, 0);
     assert.deepEqual(db.listFavorites(user.id), []);
-    db.saveNow();
+    await db.flush();
+    await db.reload();
+    assert.equal(db.load().events.length, 1000);
+    assert.equal(db.listAllTrips().length, 0);
+    await db.close();
   `;
-  const result = spawnSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8',
-  });
+  const result = await runScript(script);
   assert.equal(result.status, 0, result.stderr);
 });

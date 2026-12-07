@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-12-05
+- **Total Sessions**: 4
+- **Last Active**: 2026-12-07
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~423 | Active |
+| `journal-1.md` | ~468 | Active |
 | `journal-tw-pi-1.md` | ~98 | Archived |
 | `journal-integration.md` | ~96 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-12-07 | SQL storage: PostgreSQL/MySQL replace db.json | `cbff600`, `1417bdd`, `cd05242`, `327d2e9`, `cb99d9b` | `main` |
 | 3 | 2026-12-05 | Complete Tripwise platform integration and public release | `32bd63c`, `1e7dca8`, `d15b7ef` | `main` |
 | 2 | 2026-12-04 | Resume C3 SSO core and await C2 integration | `1c915c4` | `feat/tw-sso-oidc` |
 | 1 | 2026-12-02 | Complete C1 and prepare parallel delivery | `848812d` | `main` |
