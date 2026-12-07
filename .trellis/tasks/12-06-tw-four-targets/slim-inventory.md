@@ -2,6 +2,50 @@
 
 Task: `.trellis/tasks/12-06-tw-four-targets` · line E (`feat/tw-slim`)
 
+## SQL rebase checkpoint (2026-12-08)
+
+`rebase-sql.md` overrides the historical measurements below. SQL baseline: main `36c7a69`;
+merge resolved/pushed as `6207e08`. Retained SQL deployment/backup and initial-admin instructions;
+removed the never-used 40-line deployment upgrade table and SSO migration wording.
+No local tests/builds were run. Fresh measurements follow in the next inventory commit.
+
+### Compatibility deletion evidence
+
+- `git grep -n -E 'gatewaySub|ownerIds|findUserByOwnerId' -- src web test scripts docs`
+  before deletion finds only `src/db.js`, `src/routes/admin.js` and
+  `test/auth-legacy-data.test.js`; after deletion it has **zero hits**.
+- Production user constructors are `src/db.js:createUser()` only: bootstrap, password
+  registration, Huawei login, admin creation and SSO all call it. It initializes every
+  field that the removed `migrate()` user loop filled (`role`, `disabled`, `email`,
+  `ssoIssuer`, `ssoSubject`, `updatedAt`, `lastLoginAt`, `tokensValidAfter`).
+  No production caller writes `gatewaySub` or creates `source: 'gateway'`.
+- `src/auth.js:authenticate()` produces `sub: user.id`; trips/favorites routes use that
+  `ctx.auth.sub`, and admin creation/transfer validates a real `user.id`. Thus real
+  ownership is one id, not a gateway alias. Cascades and admin owner lookup now use
+  exact ids; live SQL dirty marking remains intact.
+- The removed legacy test was the sole producer/assertion of gateway-owned rows and
+  alias lookups. Current-account cascades, owner transfer/search and session rejection
+  remain covered by `test/admin.test.js`, `test/migration.test.js` and
+  `test/auth-platform.test.js` (coverage must be verified in CI, not claimed locally).
+- Startup settings defaults, SSO defaults, destination seeding and its persisted
+  one-time marker are **kept**: an empty SQL database still needs them. Only the
+  old-user fill-in loop and its now-unused `fill()` change-result tracking are removed.
+
+### Outside E ownership / pending verification
+
+- `test/migration.test.js` first test still asserts that incomplete legacy users get
+  field defaults. Its fixture/expectations must be updated by the coordinator before
+  integration; E is not authorized to edit that file.
+- `.trellis/spec/backend/{index,platform-auth-admin}.md` still mandate legacy user
+  filling/gateway aliases and mention the removed test; coordinator must align them.
+- `README.md` still contains its own old-environment upgrade table; outside E ownership.
+- GitHub Actions major outage: merge run `47901009972` (manual dispatch) is queued,
+  jobs `[]`; no available failed logs and no two-dialect success claim yet.
+
+---
+
+## Historical pre-SQL measurements (not current SQL coverage)
+
 Every number below is measured on `feat/tw-slim` at base `bf4f385` (after `env-deploy-only`
 merged), with the scripts in `.bench-scratch/` (not committed):
 

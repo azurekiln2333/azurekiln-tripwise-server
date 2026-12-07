@@ -140,13 +140,12 @@ function deleteUser(ctx) {
 function listTrips(ctx) {
   const { q, userId, status } = ctx.query;
   if (status && !['upcoming', 'ongoing', 'past'].includes(status)) return invalid(ctx, '行程状态无效');
-  const ids = userId ? db.ownerIds(userId) : null;
   const trips = db.listAllTrips().filter((trip) => {
-    if (ids && !ids.includes(trip.userId)) return false;
+    if (userId && trip.userId !== userId) return false;
     if (status && tripStatus(trip) !== status) return false;
-    return matches(q, trip.title, trip.destination, db.findUserByOwnerId(trip.userId)?.nickname);
+    return matches(q, trip.title, trip.destination, db.findUserById(trip.userId)?.nickname);
   });
-  return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserByOwnerId(trip.userId))));
+  return paginated(ctx, trips.map((trip) => toAdminTrip(trip, db.findUserById(trip.userId))));
 }
 
 /** 管理员为指定用户创建行程：复用普通行程校验与初始化，归属目标用户并写审计。 */
@@ -154,7 +153,7 @@ function createTrip(ctx) {
   const body = ctx.body;
   if (!objectBody(body)) return invalid(ctx, '请提交行程信息对象');
   if (typeof body.userId !== 'string' || !body.userId.trim()) return invalid(ctx, '请指定行程归属用户');
-  const owner = db.findUserByOwnerId(body.userId.trim());
+  const owner = db.findUserById(body.userId.trim());
   if (!owner) return missing(ctx, '目标用户不存在');
   const parsed = parseTripBody(body, false);
   if (parsed.error) return invalid(ctx, parsed.error);
@@ -167,7 +166,7 @@ function createTrip(ctx) {
 function getTrip(ctx) {
   const trip = db.findTrip(ctx.params.id);
   if (!trip) return missing(ctx, '行程不存在');
-  return ctx.json(200, { trip: { ...trip, owner: toOwner(db.findUserByOwnerId(trip.userId)) } });
+  return ctx.json(200, { trip: { ...trip, owner: toOwner(db.findUserById(trip.userId)) } });
 }
 
 function updateTrip(ctx) {
@@ -305,7 +304,7 @@ function overview(ctx) {
       destinations: destinations.length, publishedDestinations: published, draftDestinations: destinations.length - published,
     },
     recentTrips: [...trips].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-      .slice(0, 5).map((trip) => toAdminTrip(trip, db.findUserByOwnerId(trip.userId))),
+      .slice(0, 5).map((trip) => toAdminTrip(trip, db.findUserById(trip.userId))),
     destinationDistribution: [...distribution].map(([destination, count]) => ({ destination, count }))
       .sort((a, b) => b.count - a.count || a.destination.localeCompare(b.destination)),
     events: db.listEvents({ limit: 8 }),
