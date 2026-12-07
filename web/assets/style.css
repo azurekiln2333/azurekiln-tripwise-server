@@ -354,6 +354,7 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .nav button[aria-current="page"] { color: var(--accent-text); background: var(--accent-soft); }
 .nav .od-icon { --od-icon-size: 18px; }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.conn-chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .me-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px 4px 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 14px; }
 .me-btn:hover { border-color: var(--line-strong); }
 .me-btn .od-icon { --od-icon-size: 16px; color: var(--muted); }
@@ -383,6 +384,7 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .menu-item.danger .od-icon { color: var(--bad); }
 .menu .seg { display: flex; margin: 4px 8px 8px; }
 .menu .seg button { flex: 1; min-height: 40px; padding: 0 8px; }
+.menu .conn-row { padding: 8px 12px; }
 
 .main { display: block; min-height: calc(100vh - var(--topbar-h)); padding-bottom: 72px; outline: none; }
 .tabbar { display: none; }
@@ -390,6 +392,8 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 @media (max-width: 767px) {
   :root { --topbar-h: 56px; }
   .nav { display: none; }
+  .conn-chip .txt { display: none; }
+  .conn-chip { width: 32px; padding: 0; justify-content: center; }
   .me-btn .name, .me-btn > .od-icon { display: none; }
   .me-btn { padding: 4px; }
   .main { padding-bottom: calc(var(--tabbar-h) + 40px + env(safe-area-inset-bottom)); }

@@ -471,6 +471,15 @@
     if (!S.auth || !S.auth.methods.password || !S.auth.methods.register) S.authMode = 'login';
   }
 
+  function connText(c) {
+    if (!c || c.mode === 'pending') return { title: '正在检测…', sub: '' };
+    if (c.mode === 'remote') {
+      return { title: '已连接服务', sub: '本地 JWT' };
+    }
+    if (c.mode === 'offline') return { title: '未连接服务', sub: '无法连接 ' + c.base.replace(/^https?:\/\//, '') + '，请稍后重试' };
+    return { title: '离线演示', sub: '数据只存在这个浏览器里，不会同步到服务端' };
+  }
+
   function showLogin() {
     ++S.seq;
     closeMenu();
@@ -488,7 +497,6 @@
     const reg = S.authMode === 'register' && methods.password && methods.register;
     const demo = S.conn && S.conn.mode === 'demo';
     const other = methods.sso || methods.huawei;
-    const connection = connCardHTML();
     return '<section class="login-art">'
       + '<span class="logo">' + LOGO + '行程有谱</span>'
       + '<div><h1>把旅行安排好。</h1>'
@@ -501,7 +509,7 @@
       + (methods.password && methods.register ? '<div class="seg" role="tablist" aria-label="登录或注册">'
       + '<button type="button" role="tab" aria-selected="' + !reg + '" tabindex="' + (reg ? -1 : 0) + '" data-act="auth-mode" data-mode="login">登录</button>'
       + '<button type="button" role="tab" aria-selected="' + reg + '" tabindex="' + (reg ? 0 : -1) + '" data-act="auth-mode" data-mode="register">注册</button></div>' : '')
-      + (connection ? '<div class="conn-card" id="conn-card">' + connection + '</div>' : '')
+      + '<div class="conn-card" id="conn-card">' + connCardHTML() + '</div>'
       + (demo && !reg ? '<div class="demo-hint">' + ic('info') + '<span class="od-fill">演示账号 <span class="mono">' + TW.DEMO_ACCOUNT.account + '</span> / <span class="mono">' + TW.DEMO_ACCOUNT.password + '</span></span>'
         + '<button type="button" class="btn btn-ghost" data-act="fill-demo">一键填入</button></div>' : '')
       + (methods.password ? '<div class="od-stack" style="--od-gap:16px">'
@@ -524,12 +532,12 @@
 
   function connCardHTML() {
     const c = S.conn || {};
-    if (c.mode === 'remote' && c.sameOrigin && !c.explicitBase && S.auth) return '';
+    const t = connText(c);
+    if (c.mode === 'remote' && c.sameOrigin && !c.explicitBase && S.auth) return '<span role="status">' + esc(t.title + ' · ' + t.sub) + '</span>';
     const address = location.protocol === 'file:' || c.explicitBase;
-    return (c.mode === 'offline' ? '<div class="conn-row"><span class="od-fill"><strong>未连接服务</strong><span class="sub">'
-      + esc('无法连接 ' + c.base.replace(/^https?:\/\//, '') + '，请稍后重试') + '</span></span></div>' : '')
-      + (c.mode === 'demo' ? '<p class="hint">演示数据只保存在当前浏览器，不会同步到服务端。</p>' : '')
-      + '<button type="button" class="btn btn-ghost" data-act="reconnect-login">' + ic('refresh') + '<span>重新检测</span></button>'
+    return '<div class="conn-row"><span class="dot dot-' + (c.mode || 'pending') + '" aria-hidden="true"></span>'
+      + '<span class="od-fill"><strong>' + esc(t.title) + '</strong><span class="sub">' + esc(t.sub) + '</span></span>'
+      + '<button type="button" class="btn btn-ghost" data-act="reconnect-login">' + ic('refresh') + '<span>重新检测</span></button></div>'
       + (c.mode === 'offline' ? '<button type="button" class="btn btn-ghost" data-act="use-demo">使用离线演示</button>' : '')
       + (c.mode === 'demo' ? '<button type="button" class="btn btn-ghost" data-act="leave-demo">连接真实服务</button>' : '')
       + (address && S.connOpen
@@ -574,6 +582,12 @@
 
   function renderChrome() {
     renderNav();
+    const c = S.conn;
+    const chip = $('#conn-chip');
+    const t = connText(c);
+    chip.innerHTML = '<span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="txt">' + (c.mode === 'remote' ? '已连接服务' : c.mode === 'offline' ? '未连接服务' : '离线演示') + '</span>';
+    chip.title = t.title + (t.sub ? ' · ' + t.sub : '');
+    chip.setAttribute('aria-label', '数据连接:' + t.title);
     const nick = S.user ? S.user.nickname : '';
     const me = $('#me-btn');
     me.innerHTML = '<span class="avatar">' + esc(initial(nick)) + '</span><span class="name">' + esc(nick) + '</span>' + ic('down');
@@ -591,11 +605,14 @@
   function menuHTML() {
     const u = S.user || {};
     const c = S.conn;
+    const t = connText(c);
     const themeBtn = (k, label, icon) => '<button type="button" data-act="theme" data-theme="' + k + '" aria-pressed="' + (S.theme === k) + '">' + ic(icon) + '<span>' + label + '</span></button>';
     return '<div class="menu-head"><span class="avatar avatar-lg">' + esc(initial(u.nickname)) + '</span><div class="od-fill"><strong>' + esc(u.nickname) + '</strong><span>' + esc(u.account) + '</span></div></div>'
       + '<div class="menu-sep"></div>'
-      + '<button type="button" class="menu-item" data-act="reconnect">' + ic('refresh') + '<span>重新检测连接</span></button>'
-      + '<button type="button" class="menu-item" data-act="account">' + ic('key') + '<span>账号信息</span></button>'
+      + '<div class="menu-label">数据连接</div>'
+      + '<div class="conn-row"><span class="dot dot-' + c.mode + '" aria-hidden="true"></span><span class="od-fill"><strong>' + esc(t.title) + '</strong><span class="sub">' + esc(t.sub) + '</span></span>'
+      + '<button type="button" class="icon-btn" data-act="reconnect" aria-label="重新检测连接">' + ic('refresh') + '</button></div>'
+      + '<button type="button" class="menu-item" data-act="account">' + ic('key') + '<span>账号与登录状态</span></button>'
       + '<button type="button" class="menu-item" data-act="open-chat">' + ic('chat') + '<span>旅行问答</span></button>'
       + (u.role === 'admin' ? '<a class="menu-item" href="/admin">' + ic('monitor') + '<span>管理后台</span></a>' : '')
       + '<div class="menu-sep"></div>'
@@ -1583,20 +1600,25 @@
 
   async function openAccount() {
     closeMenu();
-    openDialog(dlgHead('账号信息') + '<div class="dlg-body" id="acct-body"><div class="skel" style="height:160px"></div></div>'
+    openDialog(dlgHead('账号与登录状态') + '<div class="dlg-body" id="acct-body"><div class="skel" style="height:160px"></div></div>'
       + '<div class="dlg-foot"><button type="button" class="btn btn-primary" data-act="dlg-close">好的</button></div>', { cls: 'dlg-sm' });
     try {
-      const u = await TW.me();
+      const res = await Promise.all([TW.me(), TW.introspect().catch(() => ({ active: false }))]);
+      const u = res[0];
+      const it = res[1];
       S.user = u;
       renderChrome();
       const src = { local: '账号密码', huawei: '华为账号', sso: 'SSO 单点登录' };
+      const mins = it.active && it.exp ? Math.max(0, Math.round((it.exp * 1000 - Date.now()) / 60000)) : null;
       const body = $('#acct-body');
       if (!body) return;
       body.innerHTML = '<div class="od-row" style="--od-gap:14px"><span class="avatar avatar-lg">' + esc(initial(u.nickname)) + '</span><div class="od-fill"><b>' + esc(u.nickname) + '</b><span class="muted small" style="display:block">' + esc(u.account) + '</span></div></div>'
         + '<dl class="kv"><dt>登录方式</dt><dd>' + esc(src[u.source] || u.source) + '</dd>'
         + '<dt>角色</dt><dd>' + (u.role === 'admin' ? '管理员' : '普通用户') + '</dd>'
         + '<dt>用户 ID</dt><dd class="mono small">' + esc(u.id) + '</dd>'
-        + '<dt>数据来源</dt><dd>' + (S.conn.mode === 'remote' ? '服务端 ' + esc(S.conn.base) : '离线演示（本浏览器）') + '</dd></dl>';
+        + '<dt>数据来源</dt><dd>' + (S.conn.mode === 'remote' ? '服务端 ' + esc(S.conn.base) : '离线演示（本浏览器）') + '</dd>'
+        + '<dt>认证模式</dt><dd>本地 JWT</dd>'
+        + '<dt>访问令牌</dt><dd>' + (it.active ? '<span class="badge badge-ok">有效</span>' + (mins != null ? ' <span class="muted small">约 ' + mins + ' 分钟后过期,到期会自动续期</span>' : '') : '<span class="badge badge-warn">已失效</span>') + '</dd></dl>';
     } catch (e) {
       const body = $('#acct-body');
       if (body) body.innerHTML = '<div class="alert alert-bad">' + ic('alert') + '<span>' + esc(e.message) + '</span></div>';
@@ -1687,22 +1709,22 @@
     const changed = prev !== S.conn.mode + '@' + S.conn.base;
     S.loginNotice = null;
     if (fromLogin) {
-      if (await afterConnect(prev)) return;
+      if (await afterConnect(prev)) { toast('已恢复登录'); return; }
       if (S.conn.mode === 'remote') S.connOpen = false;
       showLogin();
-      if (S.conn.mode === 'offline') toast('未连接服务，请稍后重试', 'bad');
+      toast(S.conn.mode === 'remote' ? '已连接服务' : S.conn.mode === 'demo' ? '已切换到离线演示' : '未连接服务，请稍后重试', S.conn.mode === 'remote' ? null : 'bad');
       return;
     }
     if (changed) {
       S.user = null;
       closeMenu();
-      if (await afterConnect(prev)) return;
-      if (S.conn.mode === 'offline') S.loginNotice = '未连接服务，请重新检测连接或显式选择离线演示。';
+      if (await afterConnect(prev)) { toast('已切换数据来源'); return; }
+      S.loginNotice = S.conn.mode === 'remote' ? '已连接服务，请用服务端账号登录。' : '未连接服务，请重新检测连接或显式选择离线演示。';
       showLogin();
       return;
     }
     renderChrome();
-    if (S.conn.mode === 'offline') toast('未连接服务，请稍后重试', 'bad');
+    toast(S.conn.mode === 'remote' ? '服务连接正常' : '未连接服务，请稍后重试', S.conn.mode === 'remote' ? null : 'bad');
   }
 
   const ACT = {
