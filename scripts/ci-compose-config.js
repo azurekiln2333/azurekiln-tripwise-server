@@ -143,7 +143,11 @@ const scenarios = {
     check(config) {
       assert.strictEqual(config.services.tripwise.image, 'tripwise:local');
       assert.strictEqual(config.services.tripwise.build.dockerfile, 'Dockerfile');
-      assert.deepEqual(config.services.watchtower.profiles, ['auto-update']);
+      // 源码构建版默认不启动 watchtower：它只在 auto-update profile 下。
+      // `compose config` 会省略未启用 profile 的服务，所以“不存在”与“带该 profile”都算通过。
+      const watchtower = config.services.watchtower;
+      assert(!watchtower || JSON.stringify(watchtower.profiles) === '["auto-update"]',
+        `watchtower must stay behind the auto-update profile: ${JSON.stringify(watchtower)}`);
       // 内置 PostgreSQL 仍使用官方镜像。
       assert.strictEqual(config.services.postgres.image, 'postgres:17-alpine');
     },
