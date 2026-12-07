@@ -9,8 +9,8 @@ async function login(page, demo = false) {
   await page.getByLabel('密码', { exact: true }).fill(demo ? 'tripwise' : account.password);
   await page.locator('[data-act="auth-submit"]').click();
   await expect(page.locator('#app')).toBeVisible();
-  await page.locator('[data-act="new-trip"]').first().click();
-  await page.locator('[data-act="smart-trip"]').click();
+  // G 线验证 AI 路由；共享创建菜单的滚动/关闭竞态归 E 线，避免它遮住本用例的真实断言。
+  await page.goto(demo ? '/?demo=1#/ai' : '/#/ai');
   await expect(page.locator('#chat-msg')).toBeVisible();
 }
 
@@ -70,7 +70,7 @@ test('upstream errors and malformed plans keep the last valid plan and allow ret
     await send(page, message);
     await expect(page.locator('#chat-log .chat-error').last()).toContainText('AI');
     await pane(page, 'plan');
-    await expect(page.locator('#ai-out .itin-days')).toHaveText(before);
+    await expect(page.locator('#ai-out .itin-days')).toHaveText(before, { useInnerText: true });
   }
   await pane(page, 'chat');
   await send(page, '第二天改成去博物馆');
