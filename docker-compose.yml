@@ -1,8 +1,14 @@
-# 拉取版：直接运行 GHCR 公开镜像，watchtower 负责自动更新。
-#   docker compose -f docker-compose.yml up -d
+# 拉取版：直接运行 GHCR 公开镜像，watchtower 负责自动更新；内置 PostgreSQL 作为数据库。
+#   docker compose up -d
 # 可调项全部从 .env（或 shell / 面板注入的环境变量）读取，没有 .env、变量未设置或留空时
 # 使用 ${变量:-默认值} 中的默认值。项目名用 COMPOSE_PROJECT_NAME 设置。
 # env_file 的 required: false 需要 Docker Compose 2.24 及以上。
+#
+# 数据库有三种部署方式（详见 docs/deploy.md）：
+#   1. 内置 PostgreSQL（本文件默认）：不设置 DATABASE_URL。
+#   2. 内置 MySQL：叠加 docker-compose.mysql.yml。
+#   3. 外部数据库：设置 DATABASE_URL，并设 TRIPWISE_POSTGRES_REPLICAS=0 关掉内置库。
+# 应用在启动时重试连接数据库（DATABASE_CONNECT_TIMEOUT_MS），因此不依赖 depends_on 的启动顺序。
 services:
   tripwise:
     image: ${TRIPWISE_IMAGE:-ghcr.io/azurekiln2333/azurekiln-tripwise-server:latest}
@@ -12,17 +18,53 @@ services:
       - path: .env
         required: false
     # 端口映射和数据挂载也用 PORT、DATA_DIR，这里把同一个值传进容器，
-    # 变量来自 .env 还是 shell 都能保持两边一致。
+    # 变量来自 .env 还是 shell 都能保持两边一致。DATABASE_URL 默认指向内置 PostgreSQL，
+    # 设置了外部 DATABASE_URL（.env 或 shell）时以它为准。
     environment:
       HOST: "${HOST:-0.0.0.0}"
       PORT: "${PORT:-17652}"
       DATA_DIR: "${DATA_DIR:-/app/data}"
+      DATABASE_URL: "${DATABASE_URL:-postgres://${TRIPWISE_DB_USER:-tripwise}:${TRIPWISE_DB_PASSWORD:-tripwise}@postgres:5432/${TRIPWISE_DB_NAME:-tripwise}}"
+      DATABASE_CONNECT_TIMEOUT_MS: "${DATABASE_CONNECT_TIMEOUT_MS:-60000}"
     ports:
       - "${TRIPWISE_BIND_HOST:-127.0.0.1}:${TRIPWISE_PORT:-17652}:${PORT:-17652}"
     volumes:
+      # DATA_DIR 只保存自动生成的密钥（master.key、.dev-jwt-secret），业务数据都在数据库里。
       - "${TRIPWISE_DATA_DIR:-./data}:${DATA_DIR:-/app/data}"
     labels:
       com.centurylinklabs.watchtower.enable: "${TRIPWISE_AUTO_UPDATE:-true}"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "${TRIPWISE_LOG_MAX_SIZE:-10m}"
+        max-file: "${TRIPWISE_LOG_MAX_FILE:-3}"
+
+  postgres:
+    image: ${TRIPWISE_POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: ${TRIPWISE_DB_RESTART:-unless-stopped}
+    # 内置数据库的实例数：默认 1。设为 0（MySQL 覆盖文件或外部数据库）时不启动本服务。
+    deploy:
+      replicas: "${TRIPWISE_POSTGRES_REPLICAS:-1}"
+    environment:
+      POSTGRES_USER: "${TRIPWISE_DB_USER:-tripwise}"
+      POSTGRES_PASSWORD: "${TRIPWISE_DB_PASSWORD:-tripwise}"
+      POSTGRES_DB: "${TRIPWISE_DB_NAME:-tripwise}"
+      # 子目录：在绑定挂载的目录里避开宿主机的 lost+found，并让权限归属清晰。
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      # 默认 ./postgres；也可以指向任意宿主机路径或具名卷（不带 ./ 或 / 前缀）。
+      - "${TRIPWISE_DB_DIR:-./postgres}:/var/lib/postgresql/data"
+    # 不发布端口：只在 compose 网络内可达。
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    labels:
+      # watchtower 绝不能自动升级数据库镜像：大版本升级需要人工备份与迁移。
+      com.centurylinklabs.watchtower.enable: "false"
       com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
     logging:
       driver: json-file

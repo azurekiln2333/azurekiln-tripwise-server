@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/index.md","reason":"Backend conventions, error shape, security and test rules"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Session, bootstrap, lockout and settings contracts the invariants and properties check"}
+{"file":".trellis/spec/backend/static-hosting.md","reason":"Static/CSP contracts touched by slim work"}
+{"file":".trellis/spec/frontend/index.md","reason":"Frontend rules for web/assets deletions and frontend bug properties"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Refresh/session-generation rules behind the frontend fix commits"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Dedupe guidance for the slim line"}

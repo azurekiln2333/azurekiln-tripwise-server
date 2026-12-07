@@ -16,7 +16,11 @@ ENV NODE_ENV=production \
     DATA_DIR=/app/data \
     APP_VERSION=${APP_VERSION}
 
-COPY package.json ./package.json
+# 运行时依赖（pg、mysql2）按 package-lock.json 精确安装，不带上开发依赖。
+# 先复制清单再安装，源码改动不会让这一层缓存失效。
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
 COPY src/ ./src/
 COPY web/ ./web/
 # C2 提供 grant-admin.js；白名单中的 ci-backend.sh 保证 C2 合并前目录非空。

@@ -36,7 +36,7 @@ Wrong: pass only `new URL(req.url, base).pathname` into the static guard and tes
 
 ### 1. 范围与触发
 
-修改 `?api=`、HTML CSP、API CORS 或管理面板“跨域与连接”时适用。来源只由管理员保存到 `db.json` 的 `settings.access`，不得新增环境变量或从请求参数授权。
+修改 `?api=`、HTML CSP、API CORS 或管理面板“跨域与连接”时适用。来源只由管理员保存到数据库设置 `settings.access`，不得新增环境变量或从请求参数授权。
 
 ### 2. 签名
 
