@@ -111,12 +111,13 @@ function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}
   }
 
   async function readAll() {
-    const [users] = await pool.query('SELECT doc FROM tw_users');
-    const [trips] = await pool.query('SELECT doc FROM tw_trips');
+    // 按插入序号 seq 读：内存列表顺序与插入顺序一致（见 schema.js）。事件新的在前，同一毫秒按插入倒序。
+    const [users] = await pool.query('SELECT doc FROM tw_users ORDER BY seq');
+    const [trips] = await pool.query('SELECT doc FROM tw_trips ORDER BY seq');
     const [favorites] = await pool.query('SELECT user_id, doc FROM tw_favorites');
-    const [destinations] = await pool.query('SELECT doc FROM tw_destinations');
+    const [destinations] = await pool.query('SELECT doc FROM tw_destinations ORDER BY seq');
     const [settings] = await pool.query('SELECT name, doc FROM tw_settings');
-    const [events] = await pool.query('SELECT doc FROM tw_events ORDER BY at DESC');
+    const [events] = await pool.query('SELECT doc FROM tw_events ORDER BY at DESC, seq DESC');
     const [revoked] = await pool.query('SELECT jti, expires_at FROM tw_revoked_tokens');
     return {
       users: users.map((row) => parse(row.doc)),

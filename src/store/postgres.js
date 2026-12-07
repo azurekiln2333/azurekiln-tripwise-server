@@ -102,13 +102,14 @@ function createPostgresAdapter(connectionString, { logger = console, onFatal } =
   }
 
   async function readAll() {
+    // 按插入序号 seq 读：内存列表顺序与插入顺序一致（见 schema.js）。事件新的在前，同一毫秒按插入倒序。
     const [users, trips, favorites, destinations, settings, events, revoked] = await Promise.all([
-      pool.query('SELECT doc FROM tw_users'),
-      pool.query('SELECT doc FROM tw_trips'),
+      pool.query('SELECT doc FROM tw_users ORDER BY seq'),
+      pool.query('SELECT doc FROM tw_trips ORDER BY seq'),
       pool.query('SELECT user_id, doc FROM tw_favorites'),
-      pool.query('SELECT doc FROM tw_destinations'),
+      pool.query('SELECT doc FROM tw_destinations ORDER BY seq'),
       pool.query('SELECT name, doc FROM tw_settings'),
-      pool.query('SELECT doc FROM tw_events ORDER BY at DESC'),
+      pool.query('SELECT doc FROM tw_events ORDER BY at DESC, seq DESC'),
       pool.query('SELECT jti, expires_at FROM tw_revoked_tokens'),
     ]);
     return {
