@@ -1,6 +1,8 @@
 # 源码构建版：叠加在 docker-compose.yml 上，用本目录的 Dockerfile 构建镜像。
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.mysql.yml -f docker-compose.build.yml up -d --build
 # 本地构建的镜像无法从仓库拉取更新，因此应用不参与自动更新，watchtower 默认不启动。
+# 内置数据库仍从远端拉取官方镜像（与拉取版一致）；它不在自动更新范围内。
 services:
   tripwise:
     image: ${TRIPWISE_BUILD_IMAGE:-tripwise:local}

@@ -12,19 +12,59 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   test:
+    name: test (${{ matrix.dialect }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dialect: postgres
+            image: postgres:17-alpine
+            test_database_url: postgres://tripwise:tripwise@127.0.0.1:5432/tripwise_test
+          - dialect: mysql
+            image: mysql:8.4
+            test_database_url: mysql://root:root@127.0.0.1:3306/tripwise_test?allowPublicKeyRetrieval=true
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_USER: tripwise
+          POSTGRES_PASSWORD: tripwise
+          POSTGRES_DB: tripwise_test
+          MYSQL_ROOT_PASSWORD: root
+          # root 必须能从 runner（容器外）连进来：镜像默认只建 root@localhost，
+          # 而测试 helper 要 CREATE/DROP 每个用例的 tw_t_* 库，只有 root 有权限。
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: tripwise_test
+        ports:
+          - 5432:5432
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.dialect == 'postgres' && 'pg_isready -U tripwise' || 'mysqladmin ping -h 127.0.0.1 -uroot -proot' }}"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: ${{ matrix.test_database_url }}
+      CI: 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund
       - run: bash scripts/ci-backend.sh
 
   docker-smoke:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # 临时目录 helper 会经 src/store 加载 pg / mysql2。
+      - run: npm ci --no-audit --no-fund
       - name: Build and verify the runtime image
         run: bash scripts/ci-docker-smoke.sh
 
@@ -138,7 +178,10 @@ jobs:
             -e EXPECTED_APP_VERSION "$published_image" -e '
             const assert = require("node:assert/strict");
             const fs = require("node:fs");
-            assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "package.json", "scripts", "src", "web"]);
+            // 运行镜像按 package-lock.json 安装 pg / mysql2，因此多了 node_modules 与 package-lock.json。
+            assert.deepEqual(fs.readdirSync("/app").sort(), ["docker-entrypoint.sh", "node_modules", "package-lock.json", "package.json", "scripts", "src", "web"]);
+            require.resolve("pg");
+            require.resolve("mysql2");
             const scripts = fs.readdirSync("/app/scripts");
             assert(scripts.includes("ci-backend.sh"));
             assert(scripts.every(name => ["ci-backend.sh", "grant-admin.js"].includes(name)));

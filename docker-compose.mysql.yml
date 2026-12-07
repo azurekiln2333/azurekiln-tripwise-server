@@ -1,0 +1,43 @@
+# 内置 MySQL 覆盖文件：叠加在 docker-compose.yml 上，关掉内置 PostgreSQL，改用 MySQL。
+#   docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
+# 所有可调项与默认值同 docker-compose.yml；MySQL 专属项见下。DATABASE_URL 默认改为
+# mysql://<user>:<password>@mysql:3306/<name>?allowPublicKeyRetrieval=true，仍可被 .env / shell 中的 DATABASE_URL 覆盖。
+# allowPublicKeyRetrieval：MySQL 8 默认用 caching_sha2_password 认证，不走 TLS 时客户端必须向服务器取 RSA 公钥，
+# 否则首次连接（以及 MySQL 每次重启后）认证失败、应用起不来。内置库只在 compose 内网可达、不发布端口，取公钥是安全的。
+services:
+  tripwise:
+    environment:
+      DATABASE_URL: "${DATABASE_URL:-mysql://${TRIPWISE_DB_USER:-tripwise}:${TRIPWISE_DB_PASSWORD:-tripwise}@mysql:3306/${TRIPWISE_DB_NAME:-tripwise}?allowPublicKeyRetrieval=true}"
+
+  postgres:
+    # 用 MySQL 时默认不启动内置 PostgreSQL；显式把 TRIPWISE_POSTGRES_REPLICAS 设为 1 才会启动。
+    deploy:
+      replicas: "${TRIPWISE_POSTGRES_REPLICAS:-0}"
+
+  mysql:
+    image: ${TRIPWISE_MYSQL_IMAGE:-mysql:8.4}
+    restart: ${TRIPWISE_DB_RESTART:-unless-stopped}
+    environment:
+      MYSQL_ROOT_PASSWORD: "${TRIPWISE_DB_ROOT_PASSWORD:-${TRIPWISE_DB_PASSWORD:-tripwise}}"
+      MYSQL_DATABASE: "${TRIPWISE_DB_NAME:-tripwise}"
+      MYSQL_USER: "${TRIPWISE_DB_USER:-tripwise}"
+      MYSQL_PASSWORD: "${TRIPWISE_DB_PASSWORD:-tripwise}"
+    volumes:
+      # 默认 ./mysql；也可以指向任意宿主机路径或具名卷（不带 ./ 或 / 前缀）。
+      - "${TRIPWISE_DB_DIR:-./mysql}:/var/lib/mysql"
+    # 不发布端口：只在 compose 网络内可达。
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    labels:
+      # watchtower 绝不能自动升级数据库镜像：大版本升级需要人工备份与迁移。
+      com.centurylinklabs.watchtower.enable: "false"
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME:-tripwise}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "${TRIPWISE_LOG_MAX_SIZE:-10m}"
+        max-file: "${TRIPWISE_LOG_MAX_FILE:-3}"

@@ -2,16 +2,15 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
+const { runScript } = require('./helpers/proc');
 
 async function configuredServer(t, loginMethods, sso = {}, extra = {}) {
-  const directory = makeTempDir('login-methods-');
-  t.after(() => recycleTempDir(directory));
-  fs.writeFileSync(path.join(directory, 'db.json'), JSON.stringify({ settings: { loginMethods, sso } }));
-  const server = await startServer({ DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '', ...extra });
+  const server = await startServer({ FORCE_PASSWORD_LOGIN: '', ...extra }, { settings: { loginMethods, sso } });
   t.after(() => server.stop());
   return server;
 }
@@ -24,6 +23,7 @@ async function post(server, endpoint, body = {}) {
 }
 
 test('public config and server enforce effective disabled login methods before validation', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await configuredServer(t, { password: false, register: true, huawei: false }, {
     enabled: true, issuer: 'https://idp.example', clientId: 'client', providerName: '测试 SSO',
   });
@@ -40,6 +40,7 @@ test('public config and server enforce effective disabled login methods before v
 });
 
 test('FORCE_PASSWORD_LOGIN recovers password login without changing persisted switches', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const server = await configuredServer(t, { password: false, register: false, huawei: false }, {}, { FORCE_PASSWORD_LOGIN: '1' });
   const config = await (await fetch(server.base + '/api/auth/config')).json();
   assert.equal(config.methods.password, true);
@@ -49,13 +50,13 @@ test('FORCE_PASSWORD_LOGIN recovers password login without changing persisted sw
   assert.equal(response.body.error, 'invalid_grant');
 });
 
-test('emergency password recovery cannot persist a lockout-producing switch change', (t) => {
-  const directory = makeTempDir('forced-password-lockout-');
-  t.after(() => recycleTempDir(directory));
+test('emergency password recovery cannot persist a lockout-producing switch change', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const script = `
     const assert = require('node:assert/strict');
     const db = require('./src/db');
     const settings = require('./src/settings');
+    await db.init();
     assert.equal(settings.getLoginMethods().password, true);
     const actor = { id: 'admin', account: 'admin@example.com' };
     const disabled = { password: false, register: false, huawei: false };
@@ -70,22 +71,20 @@ test('emergency password recovery cannot persist a lockout-producing switch chan
     assert.equal(saved.loginMethods.password, true);
     assert.equal(db.load().settings.loginMethods.password, true);
     settings.assertNotLockout({ password: settings.getLoginMethods().password, ssoEnabled: false });
-    db.saveNow();
+    await db.flush();
+    await db.close();
   `;
-  const result = spawnSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' }, encoding: 'utf8',
-  });
+  const result = await runScript(script, { FORCE_PASSWORD_LOGIN: '1' });
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('object-signature lockout guard requires configured SSO and a usable SSO admin', (t) => {
-  const directory = makeTempDir('lockout-');
-  t.after(() => recycleTempDir(directory));
+test('object-signature lockout guard requires configured SSO and a usable SSO admin', async (t) => {
+  if (!databaseOrSkip(t)) return;
   const script = `
     const assert = require('node:assert/strict');
     const db = require('./src/db');
     const settings = require('./src/settings');
+    await db.init();
     const actor = { id: 'admin', account: 'admin@example.com' };
     const next = { password: false, register: false, huawei: false };
     const blocked = () => assert.throws(() => settings.updateLoginMethods(next, actor), (err) => err.status === 409 && err.code === 'lockout_risk');
@@ -104,10 +103,9 @@ test('object-signature lockout guard requires configured SSO and a usable SSO ad
     settings.assertNotLockout({ password: true, ssoEnabled: false });
     assert.throws(() => settings.updateLoginMethods({ ...next, huawei: 'false' }, actor), (err) => err.status === 400);
     assert.equal(db.load().settings.loginMethods.huawei, false);
-    db.saveNow();
+    await db.flush();
+    await db.close();
   `;
-  const result = spawnSync(process.execPath, ['-e', script], {
-    cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '' }, encoding: 'utf8',
-  });
+  const result = await runScript(script, { FORCE_PASSWORD_LOGIN: '' });
   assert.equal(result.status, 0, result.stderr);
 });

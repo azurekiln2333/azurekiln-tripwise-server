@@ -1,5 +1,9 @@
 'use strict';
 
+const { bailWithoutDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { makeTempDir, recycleTempDir } = require('./helpers/server');

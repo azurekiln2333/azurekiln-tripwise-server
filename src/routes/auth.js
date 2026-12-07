@@ -8,6 +8,7 @@ const huawei = require('../huawei');
 const auth = require('../auth');
 const settings = require('../settings');
 const { validateAccount, validateNickname, validatePassword } = require('../validators');
+const { allocateUpstreamAccount } = require('../accounts');
 
 /**
  * 认证接口(与 OAuth2 契约对齐,仅 local 模式):
@@ -86,9 +87,10 @@ async function huaweiLogin(ctx) {
     const identity = await huawei.exchangeAuthorizationCode(code);
     let user = db.findUserByHuaweiId(identity.unionId, identity.openId);
     if (!user) {
-      const stableId = identity.unionId || identity.openId;
+      // 华为身份 id 来自上游：账号转小写后会撞车，交给专用分配器（冲突加 -2、-3，怪异 id 用哈希）。
       user = db.createUser({
-        account: `huawei:${stableId}`,
+        account: allocateUpstreamAccount('huawei:', identity.unionId || identity.openId || '',
+          (candidate) => Boolean(db.findUserByAccount(candidate))),
         nickname: identity.nickname,
         source: 'huawei',
         huaweiUnionId: identity.unionId,
@@ -129,7 +131,7 @@ function refresh(ctx) {
   if (!auth.tokenIsCurrent(payload, user)) {
     return ctx.json(401, { error: 'invalid_grant', error_description: 'refresh_token 已失效' });
   }
-  db.revokeToken(payload.jti); // 旋转:旧 refresh 作废
+  db.revokeToken(payload.jti, payload.exp); // 旋转:旧 refresh 作废
   ctx.json(200, { ...auth.issueLocalTokens(user), user: auth.publicUser(user) });
 }
 
@@ -138,8 +140,8 @@ function logout(ctx) {
   const localRefresh = refreshToken && jwt.verify(refreshToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   const localAccess = accessToken && jwt.verify(accessToken, config.jwtSecret, config.jwtIssuer, { ignoreExpiration: true });
   // 只吊销本服务签发的令牌;jti 缺失时无可吊销记录。
-  if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti);
-  if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti);
+  if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti, localRefresh.exp);
+  if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti, localAccess.exp);
   ctx.json(200, { revoked: true });
 }
 

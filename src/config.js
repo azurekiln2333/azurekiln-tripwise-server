@@ -42,8 +42,15 @@ module.exports = {
   webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web')),
   appVersion: process.env.APP_VERSION || require('../package.json').version,
   dataDir,
-  dbFile: path.join(dataDir, 'db.json'),
   settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
+
+  // ---- SQL 存储（design §2） ----
+  // DATABASE_URL 必填；缺省或非 postgres/mysql 时 db.init() 报错，不回落文件存储。
+  // 用 getter 读取：测试与脚本会在 require 之后再注入环境变量。
+  get databaseUrl() { return (process.env.DATABASE_URL || '').trim(); },
+  get databaseConnectTimeoutMs() { return parseInt(process.env.DATABASE_CONNECT_TIMEOUT_MS || '60000', 10); },
+  // 提交后逐条对比内存与数据库，测试/排查用。
+  get storeVerify() { return process.env.TRIPWISE_STORE_VERIFY === '1'; },
 
   jwtSecret: resolveJwtSecret(),
   jwtIssuer: 'azurekiln-tripwise-server',

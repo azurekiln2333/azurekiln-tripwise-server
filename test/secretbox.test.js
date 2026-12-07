@@ -8,6 +8,8 @@ process.env.TEST_TMP_DIR = 'E:/MyNewProjects/Temp/azurekiln-tripwise-server-tw-s
 const { makeTempDir, recycleTempDir } = require('./helpers/server');
 
 const secretboxPath = path.resolve(__dirname, '../src/secretbox.js');
+// 子进程超时：脚本异常时不退出会让整个测试文件挂死。
+const SPAWN_OPTIONS = { encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL' };
 let config;
 const originalKey = process.env.SETTINGS_ENCRYPTION_KEY;
 const withEnvKey = (key, fn) => {
@@ -62,11 +64,11 @@ test('secretbox reports lost master-key recovery rather than silently generating
   const dataDir = makeTempDir('secretbox-missing-');
   t.after(() => recycleTempDir(dataDir));
   const env = { ...process.env, DATA_DIR: dataDir, SETTINGS_ENCRYPTION_KEY: '' };
-  const create = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); process.stdout.write(box.encrypt('persisted'));`], { encoding: 'utf8', env });
+  const create = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); process.stdout.write(box.encrypt('persisted'));`], { ...SPAWN_OPTIONS, env });
   assert.equal(create.status, 0, create.stderr);
   const keyFile = path.join(dataDir, 'master.key');
   require('node:fs').renameSync(keyFile, `${keyFile}.backup`);
-  const decrypt = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); try { box.decrypt(${JSON.stringify(create.stdout)}); process.exit(2); } catch (error) { process.stdout.write(error.message); }`], { encoding: 'utf8', env });
+  const decrypt = spawnSync(process.execPath, ['-e', `process.env.DATA_DIR=${JSON.stringify(dataDir)}; process.env.SETTINGS_ENCRYPTION_KEY=''; const box=require(${JSON.stringify(secretboxPath)}); try { box.decrypt(${JSON.stringify(create.stdout)}); process.exit(2); } catch (error) { process.stdout.write(error.message); }`], { ...SPAWN_OPTIONS, env });
   assert.equal(decrypt.status, 0, decrypt.stderr);
   assert.match(decrypt.stdout, /restore DATA_DIR\/master\.key/);
   require('node:fs').renameSync(`${keyFile}.backup`, keyFile);
@@ -86,7 +88,7 @@ test('secretbox provisions a protected master key under DATA_DIR when env key is
     process.stdout.write(box.keyStatus().source);
   `;
   const result = spawnSync(process.execPath, ['-e', script], {
-    encoding: 'utf8',
+    ...SPAWN_OPTIONS,
     env: { ...process.env, DATA_DIR: dataDir, SETTINGS_ENCRYPTION_KEY: '' },
   });
   assert.equal(result.status, 0, result.stderr);

@@ -8,8 +8,8 @@
 const { spawn } = require('child_process');
 const http = require('http');
 const path = require('path');
-const fs = require('fs');
 const { makeTempDir, recycleTempDir } = require('../test/helpers/server');
+const databases = require('../test/helpers/db');
 
 const PORT = 8899 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -129,14 +129,13 @@ async function waitForBackend(server) {
   });
 }
 
-function startBackend(port, dataDir, llm) {
-  // 启动前预置假配置，不依赖环境播种或管理员初始化流程。
+function startBackend(port, dataDir, databaseUrl, llm) {
+  // 启动前把假配置直接写进该次运行的独立数据库，不依赖环境播种或管理员初始化流程。
   const ai = llm.apiKey ? {
     baseUrl: llm.baseUrl, apiKeyEnc: secretbox.encrypt(llm.apiKey), model: llm.model, timeoutMs: llm.timeoutMs,
   } : {};
-  fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify({ settings: { ai } }));
   return spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, DATABASE_URL: databaseUrl },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
@@ -308,12 +307,32 @@ async function runConfiguredAiChecks(access, providerRequests, base = BASE) {
   }
 }
 
+/** `npm test` 包含冒烟测试；没有 TEST_DATABASE_URL 时跳过冒烟并大声提示（CI 始终提供）。 */
 async function main() {
+  if (!(process.env.TEST_DATABASE_URL || '').trim()) {
+    if (process.env.CI === 'true' || process.env.CI === '1') {
+      console.error('CI 必须提供 TEST_DATABASE_URL，冒烟测试不允许跳过');
+      process.exit(1);
+    }
+    console.error(`${'!'.repeat(8)} 跳过冒烟测试：未设置 TEST_DATABASE_URL ${'!'.repeat(8)}`);
+    recycleTempDir(DATA_DIR);
+    process.exit(0);
+  }
+  // 冒烟测试也要真数据库：用 TEST_DATABASE_URL 建两个独立库（AI 开 / AI 关）。
+  const primary = await databases.createDatabase();
+  const secondary = await databases.createDatabase();
   const providerRequests = [];
   const fakeProvider = startFakeProvider(providerRequests);
   const providerPort = await listen(fakeProvider);
   const providerBase = `http://127.0.0.1:${providerPort}/v1`;
-  const server = startBackend(PORT, DATA_DIR, {
+  await databases.seedDatabase(primary.url, {
+    settings: {
+      ai: {
+        baseUrl: providerBase, apiKeyEnc: secretbox.encrypt(PROVIDER_KEY), model: PROVIDER_MODEL, timeoutMs: 1000,
+      },
+    },
+  });
+  const server = startBackend(PORT, DATA_DIR, primary.url, {
     baseUrl: providerBase, apiKey: PROVIDER_KEY, model: PROVIDER_MODEL, timeoutMs: 1000,
   });
   const backendStderr = monitorBackend(server);
@@ -492,7 +511,7 @@ async function main() {
     check('unknown route 404', r.status === 404);
 
     await stopBackend(server);
-    unavailableServer = startBackend(PORT + 1000, unavailableDataDir, {});
+    unavailableServer = startBackend(PORT + 1000, unavailableDataDir, secondary.url, {});
     unavailableStderr = monitorBackend(unavailableServer);
     await waitForBackend(unavailableServer);
     const unavailableBase = `http://127.0.0.1:${PORT + 1000}`;
@@ -524,6 +543,8 @@ async function main() {
     fakeProvider.closeAllConnections?.();
     await new Promise((resolve) => fakeProvider.close(resolve));
     recycleTempDir(unavailableDataDir);
+    await primary.drop().catch(() => {});
+    await secondary.drop().catch(() => {});
   }
 
   console.log(`\nsmoke result: ${passed} passed, ${failed} failed`);
