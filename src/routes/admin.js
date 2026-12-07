@@ -55,8 +55,15 @@ async function createUser(ctx) {
   if (error) return invalid(ctx, error);
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
-  // 先 await 算完哈希，再做状态检查与写入：检查(findUserByAccount)与创建之间不得再有 await。
+  // 先 await 算完哈希，再复核操作者与目标状态；复核到创建之间不得再有 await。
+  const actor = ctx.auth.user;
+  const actorSession = actor.tokensValidAfter || null;
   const passwordHash = await passwords.hashPassword(body.password);
+  const currentActor = db.findUserById(actor.id);
+  if (currentActor !== actor || !auth.isAdmin(currentActor)
+    || (currentActor.tokensValidAfter || null) !== actorSession) {
+    return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
+  }
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
   const user = db.createUser({
     account: body.account, nickname: String(body.nickname).trim(),
@@ -107,8 +114,15 @@ async function updateUser(ctx) {
   if (body.account !== undefined && validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
   // 异步哈希必须在所有状态检查之前先算完：await 之后到本次修改完成之间不得再有 await。
   // 否则两个管理员并发互相降级时，各自都在对方仍是管理员时通过 protectUser，哈希后一起落地，最终 0 个管理员。
+  const actor = ctx.auth.user;
+  const actorSession = actor.tokensValidAfter || null;
   let passwordHash = null;
   if (body.password !== undefined) passwordHash = await passwords.hashPassword(body.password);
+  const currentActor = db.findUserById(actor.id);
+  if (currentActor !== actor || !auth.isAdmin(currentActor)
+    || (currentActor.tokensValidAfter || null) !== actorSession) {
+    return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
+  }
   // 等待期间用户可能被删除/重命名：按 id 重新读取，之后全程同步。
   user = db.findUserById(ctx.params.id);
   if (!user) return missing(ctx, '用户不存在');
