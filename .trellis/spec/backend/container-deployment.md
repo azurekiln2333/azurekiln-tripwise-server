@@ -45,12 +45,15 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - Good: pull deployment starts with `docker compose -f docker-compose.yml up -d`, with or without `.env`, and persists `TRIPWISE_DATA_DIR`; the public image needs no login.
 - Bad: hard-code `PORT: "17652"` in Compose `environment` or as the mapping target. A `.env` `PORT` is then silently overridden, or the server listens on a port nothing maps to.
 - Base: build deployment works offline from source and does not run Watchtower by default.
-- Bad: bind `./data` without checking `db.json` ownership, or execute `grant-admin.js` beside the live server; concurrent JSON writes can lose data.
+- Bad: run `grant-admin.js` beside the live server, or start a second Tripwise instance on the same database. Both are refused by the database instance lock; do not work around it.
+- Bad: a MySQL `DATABASE_URL` without TLS and without `allowPublicKeyRetrieval=true`. MySQL 8 uses `caching_sha2_password`; the first connection (and every connection after a MySQL restart) then fails authentication and the app cannot start. Tests can miss this because a root healthcheck warms the server's auth cache; the Docker smoke connects as the app user and catches it. The bundled MySQL default URL carries `?allowPublicKeyRetrieval=true` (compose-internal network only).
+- Bad: let Watchtower update the bundled PostgreSQL / MySQL image. Database major upgrades need a manual dump and restore, so database services carry `com.centurylinklabs.watchtower.enable: "false"`.
 - Bad: use broad `!scripts/**` dockerignore exceptions. Exclude `scripts/**` first, then re-include only approved files to keep test scripts out of production images.
 
 ## 6. Tests required
 
-- `npm test` remains green before each commit.
+- Branch CI is green before merge (tests and builds run in CI only, not on the developer machine).
+- `docker compose config` omits services whose profile is not active: a check for a profiled service (for example Watchtower in the build overlay) must accept “absent” as well as “present with that profile”.
 - `bash -n scripts/ci-docker-smoke.sh`; parse `.github/workflows/ci.yml` as YAML and statically verify the image conditions, explicit latest flavor, default-branch-only sha tag, explicit GH repo, and email test fixture.
 - GitHub Actions `docker-smoke`: build image; assert image and script allowlist; verify root and non-root entrypoint behavior, application PID 1 UID, persistent directory and DB ownership, healthcheck, HTML/API routes; resolve both Compose files with no `.env`, with the template, and with a custom `.env` (defaults, `APP_VERSION` absent unless set, port/mount/env following `PORT`/`DATA_DIR`, Watchtower mounting only the Docker socket); then `compose up` the built image with no `.env` and with a custom `PORT` until healthy.
 - On main/tag publication, verify repository public, package visibility exactly `public`, actual digest tags, amd64+arm64, image payload and an exact `APP_VERSION`, then write the redacted summary.

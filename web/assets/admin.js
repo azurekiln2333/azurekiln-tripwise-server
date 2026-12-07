@@ -1,5 +1,5 @@
 /* 行程有谱 · 管理后台
- * 阶段机：boot → offline / login / bootstrap / forbidden / ready。
+ * 阶段机：boot → offline / login / forbidden / ready。
  * 只有管理员（/api/me 的 role === 'admin'）才会渲染侧栏与数据；
  * 数据一律经 TW.admin（/api/admin/*），演示模式由 admin-api.js 适配。
  */
@@ -61,7 +61,7 @@
   function show(phase) {
     S.phase = phase;
     $('#admin-boot').hidden = phase !== 'boot';
-    $('#admin-auth').hidden = !['login', 'offline', 'forbidden', 'bootstrap'].includes(phase);
+    $('#admin-auth').hidden = !['login', 'offline', 'forbidden'].includes(phase);
     $('#admin-shell').hidden = phase !== 'ready';
     if (phase !== 'ready') $('#admin-me').textContent = '';
   }
@@ -90,6 +90,7 @@
     if (methods.huawei) html += '<button type="button" class="btn btn-ghost btn-block" data-action="login-huawei">' + ic('users') + '<span>华为账号登录</span></button>';
     if (!methods.password && !other) html += '<p class="hint" role="status">当前没有可用的登录方式，请联系管理员</p>';
     if (demo) html += '<p class="hint">演示模式下登录只校验本浏览器内的演示账号。</p>';
+    else if (methods.password) html += '<p class="hint">首次部署时，初始管理员账号和密码打印在服务启动日志里（Docker：<span class="mono">docker compose logs tripwise</span>）。</p>';
     html += '<p class="admin-auth-foot"><a class="link-btn" href="index.html">返回旅行前台</a></p></div>';
     return html;
   }
@@ -115,26 +116,10 @@
       + '</div></div>';
   }
 
-  // 初始化码表单：服务端尚无管理员时开放，普通账号用它升级为第一个管理员。
-  function bootstrapCard() {
-    const me = S.me || {};
-    return '<div class="admin-auth-card"><div class="admin-auth-head"><h1>输入初始化码</h1>'
-      + '<p>已登录 <strong>' + esc(me.nickname || me.account || '当前账号') + '</strong>，但还不是管理员。'
-      + '初始化码在服务启动日志里，输入后该账号将成为第一个管理员。</p></div>'
-      + '<div class="od-stack admin-auth-fields">'
-      + '<div class="alert alert-bad" id="admin-bootstrap-error" role="alert" hidden></div>'
-      + '<div class="field"><label for="admin-bootstrap-code">初始化码</label><input class="input" id="admin-bootstrap-code" type="text" autocomplete="off" placeholder="粘贴启动日志中的初始化码" aria-describedby="admin-bootstrap-error"></div>'
-      + '<button type="button" class="btn btn-primary btn-block" data-action="bootstrap-submit" id="admin-bootstrap-submit">成为管理员</button>'
-      + '<button type="button" class="btn btn-quiet btn-block" data-action="sign-out">退出登录</button>'
-      + '</div><p class="admin-auth-foot"><a class="link-btn" href="index.html">返回旅行前台</a></p></div>';
-  }
-
   function renderAuth(phase) {
     const state = phase || S.phase;
     const el = $('#admin-auth');
-    el.innerHTML = state === 'login' ? loginCard()
-      : state === 'offline' ? offlineCard()
-        : state === 'bootstrap' ? bootstrapCard() : forbiddenCard();
+    el.innerHTML = state === 'login' ? loginCard() : state === 'offline' ? offlineCard() : forbiddenCard();
   }
 
   // ---------- 引导 ----------
@@ -154,11 +139,7 @@
     if (!TW.session() && !(returned && returned.ok)) { show('login'); return renderAuth('login'); }
     try {
       const me = await readMe();
-      if (me.role !== 'admin') {
-        // 尚无管理员时服务端开放初始化通道：给已登录的普通账号一个输入初始化码的入口。
-        if (S.auth && S.auth.bootstrapOpen === true) { show('bootstrap'); return renderAuth('bootstrap'); }
-        show('forbidden'); return renderAuth('forbidden');
-      }
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
     } catch (e) {
       if (e && e.status === 403) { show('forbidden'); return renderAuth('forbidden'); }
       // 会话已过期或被吊销：清掉本地凭证再登录，不能当成“无权限”。
@@ -1027,6 +1008,15 @@
     return loginPanel;
   }
 
+  // 自动生成的地址来自请求头；反向代理没传对外域名时会变成 localhost 或 http，IdP 无法回跳。
+  function callbackHint(url, custom) {
+    if (custom) return '把这个地址填到 IdP 的回调白名单。保存后生效。';
+    const value = String(url || '');
+    const local = /^http:\/\//i.test(value) || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(value);
+    return '把这个地址填到 IdP 的回调白名单。默认按部署地址自动生成。'
+      + (local ? '当前地址是 localhost 或 http：请在部署配置里设置 PUBLIC_URL=https://你的域名，或勾选下方的自定义回调地址。' : '');
+  }
+
   function ssoPanelHTML() {
     const s = S.settings || {};
     const ssoPanel = '<section class="admin-panel" id="settings-sso"><header class="admin-panel-head"><h2>SSO 提供方</h2><span class="badge ' + (s.sso && s.sso.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (s.sso && s.sso.configured ? '配置完成' : '尚未配置完成') + '</span></header><div class="admin-panel-body">'
@@ -1038,9 +1028,9 @@
       + (S.ssoDraft.secretSaved ? '<label class="admin-check"><input type="checkbox" id="sso-clear-secret"' + (S.ssoDraft.clearSecret ? ' checked' : '') + '><span class="od-field"><strong>清除已保存的密钥</strong><small>切换为公共客户端或重新配置时使用。</small></span></label>' : '')
       + '</div></div>'
       + '<div class="form-grid">' + field('sso-scope', 'Scope', S.ssoDraft.scope, { attrs: 'placeholder="openid profile email"' }) + '</div>'
-      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '" readonly><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
-      + '<p class="hint">把这个地址填到 IdP 的回调白名单。' + (S.ssoDraft.customCallback ? '' : '默认按部署地址自动生成。') + '</p>'
-      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
+      + '<div class="field"><label for="sso-callback">回调地址</label><div class="admin-copy-row"><input class="input" id="sso-callback" type="url" value="' + esc(S.ssoDraft.customCallback ? S.ssoDraft.callbackUrl : (s.callbackUrl || '')) + '"' + (S.ssoDraft.customCallback ? '' : ' readonly') + ' placeholder="https://你的域名/api/auth/oidc/callback" aria-describedby="sso-callback-hint sso-callback-error"><button type="button" class="btn btn-quiet" data-action="copy-callback">复制</button></div>'
+      + '<p class="hint" id="sso-callback-hint">' + esc(callbackHint(s.callbackUrl, S.ssoDraft.customCallback)) + '</p><p class="err" id="sso-callback-error" hidden></p>'
+      + '<details class="admin-details"' + (S.ssoDraft.customCallback ? ' open' : '') + '><summary>自定义回调地址</summary>' + check('sso-custom-callback', '使用自定义回调地址', '勾选后可以直接编辑上面的地址。反向代理改了对外域名时使用。', S.ssoDraft.customCallback) + '</details></div>'
       + check('sso-auto-create', '自动创建用户', '首次 SSO 登录时自动建号（不会按邮箱关联已有本地账号）。', S.ssoDraft.autoCreateUsers)
       + '<div class="form-grid">' + field('sso-domains', '允许的邮箱域名', S.ssoDraft.allowedEmailDomains, { optional: true, textarea: true, rows: 3, hint: '每行一条；留空表示不限制域名。' })
       + field('sso-admin-subjects', '管理员 Subject', S.ssoDraft.adminSubjects, { optional: true, textarea: true, rows: 3, hint: '每行一条，命中即授予管理员。' }) + '</div>'
@@ -1296,7 +1286,9 @@
     };
     if (d.clientSecret) body.clientSecret = d.clientSecret;
     else if (d.clearSecret) body.clientSecret = null;
+    // 取消自定义时显式提交空值，服务端才会清掉已保存的自定义地址。
     if (d.customCallback && d.callbackUrl) body.callbackUrl = d.callbackUrl;
+    else if (!d.customCallback) body.callbackUrl = '';
     return body;
   }
 
@@ -1508,35 +1500,6 @@
     el.hidden = false;
   }
 
-  async function submitBootstrap() {
-    if (S.phase !== 'bootstrap' || !S.me || S.me.role === 'admin' || !(S.auth && S.auth.bootstrapOpen === true)) return;
-    const button = $('#admin-bootstrap-submit');
-    if (button && button.disabled) return;
-    const error = $('#admin-bootstrap-error');
-    const fail = (message) => { if (error) { error.textContent = message; error.hidden = false; } };
-    const code = inputValue('admin-bootstrap-code');
-    if (!code) return fail('请输入服务启动日志中的初始化码。');
-    if (error) error.hidden = true;
-    if (button) { button.disabled = true; button.textContent = '正在初始化…'; }
-    try {
-      await TW.admin.bootstrap({ code });
-      // 后端已让旧会话失效，清理浏览器凭据后返回本页登录卡片。
-      await TW.logout();
-      S.me = null;
-      S.notice = '管理员初始化成功，请重新登录。';
-      try { S.auth = await TW.authConfig({ force: true }); } catch (_) { S.auth.bootstrapOpen = false; }
-      show('login');
-      renderAuth('login');
-      const account = $('#admin-acc');
-      if (account) account.focus();
-    } catch (e) {
-      fail(e.message || '初始化失败，请重试。');
-    } finally {
-      const again = $('#admin-bootstrap-submit');
-      if (again) { again.disabled = false; again.textContent = '成为管理员'; }
-    }
-  }
-
   async function submitLogin() {
     const button = $('#admin-login-submit');
     const account = ($('#admin-acc') || {}).value || '';
@@ -1547,12 +1510,7 @@
       await TW.login(account.trim(), password);
       S.notice = null;
       const me = await readMe();
-      if (me.role !== 'admin') {
-        // 初始化码在其他浏览器使用后可能已关闭，登录后强制刷新状态。
-        try { S.auth = await TW.authConfig({ force: true }); } catch (_) { S.auth = null; }
-        const phase = S.auth && S.auth.bootstrapOpen === true ? 'bootstrap' : 'forbidden';
-        show(phase); return renderAuth(phase);
-      }
+      if (me.role !== 'admin') { show('forbidden'); return renderAuth('forbidden'); }
       await enter();
     } catch (e) {
       loginError(e.message || '登录失败，请重试');
@@ -1598,7 +1556,6 @@
     event.preventDefault();
     const action = button.dataset.action;
     if (action === 'login-submit') submitLogin();
-    else if (action === 'bootstrap-submit') submitBootstrap();
     else if (action === 'login-sso') TW.ssoLogin('/admin');
     else if (action === 'login-huawei') loginError('华为账号登录需要在鸿蒙 App 内拉起授权，网页版暂不支持，请使用其他登录方式。');
     else if (action === 'reconnect') reconnect();
@@ -1653,10 +1610,20 @@
     else if (el.id === 'sso-auto-create') { S.ssoDraft.autoCreateUsers = el.checked; }
     else if (el.id === 'sso-clear-secret') { S.ssoDraft.clearSecret = el.checked; }
     else if (el.id === 'sso-custom-callback') {
+      // 原地切换只读，不重绘面板：重绘会丢掉尚未保存的 Issuer、Client ID 与密钥输入。
+      const derived = (S.settings && S.settings.callbackUrl) || '';
+      const input = $('#sso-callback');
       S.ssoDraft.customCallback = el.checked;
-      if (!el.checked) S.ssoDraft.callbackUrl = S.settings.sso && S.settings.sso.callbackUrl || '';
-      const panel = $('#settings-sso');
-      if (panel) panel.outerHTML = ssoPanelHTML();
+      if (input) {
+        input.readOnly = !el.checked;
+        if (el.checked) input.removeAttribute('readonly'); else input.setAttribute('readonly', '');
+        if (!el.checked) input.value = derived;
+        else input.focus();
+      }
+      S.ssoDraft.callbackUrl = el.checked && input ? input.value.trim() : '';
+      const hint = $('#sso-callback-hint');
+      if (hint) hint.textContent = callbackHint(derived, el.checked);
+      fieldError('sso-callback', '');
     }
   });
 
@@ -1682,7 +1649,6 @@
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     if (S.phase === 'login' && (event.target.id === 'admin-acc' || event.target.id === 'admin-pw')) { event.preventDefault(); submitLogin(); return; }
-    if (S.phase === 'bootstrap' && event.target.id === 'admin-bootstrap-code') { event.preventDefault(); submitBootstrap(); return; }
     if (S.phase === 'ready' && S.view === 'settings' && event.target.tagName === 'INPUT') {
       const panel = event.target.closest('.admin-panel');
       const group = panel && panel.id.replace('settings-', '');
@@ -1723,7 +1689,7 @@
   });
 
   TW.onAuthLost(() => {
-    if (!['ready', 'bootstrap', 'forbidden'].includes(S.phase)) return;
+    if (!['ready', 'forbidden'].includes(S.phase)) return;
     S.notice = '登录已过期，请重新登录。';
     S.me = null;
     show('login');

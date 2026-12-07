@@ -46,6 +46,25 @@ function badRequest(ctx, message) {
   return null;
 }
 
+// 单个行程的字节上限：一行 trip 就是一个数据库行，无限增长最终会超出单语句上限，
+// 提交失败就会触发 fail-stop（重启后可以再来一遍，等于可重复的拒绝服务）。
+const MAX_TRIP_BYTES = 4 * 1024 * 1024;
+
+/**
+ * 往行程里追加/改内容前的字节数检查：现有行程 + 本次请求体超过 4 MB 就回 413，不改内存。
+ * 按 UTF-8 字节算（一个汉字 3 字节），不按 .length。
+ */
+function tripTooLarge(ctx, trip) {
+  const stored = Buffer.byteLength(JSON.stringify(trip));
+  const incoming = Buffer.byteLength(JSON.stringify(ctx.body || {}));
+  if (stored + incoming <= MAX_TRIP_BYTES) return false;
+  ctx.json(413, {
+    error: 'trip_too_large',
+    error_description: '行程数据超过 4 MB，请删除部分内容后再添加',
+  });
+  return true;
+}
+
 function str(v) { return typeof v === 'string' ? v.trim() : ''; }
 
 function parseTripBody(body, partial) {
@@ -141,6 +160,7 @@ function getTripRoute(ctx) {
 function updateTrip(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const parsed = parseTripBody(ctx.body || {}, true);
   if (parsed.error) return badRequest(ctx, parsed.error);
   Object.assign(trip, parsed.value);
@@ -159,6 +179,7 @@ function deleteTripRoute(ctx) {
 function setBudget(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const body = ctx.body || {};
   if (body.budget === null) {
     trip.budget = null;
@@ -177,6 +198,7 @@ function setBudget(ctx) {
 function addActivity(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const body = ctx.body || {};
   const dayIndex = Number(body.dayIndex);
   const title = str(body.title);
@@ -208,6 +230,7 @@ function findItem(list, id) {
 function updateActivity(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const activity = findItem(trip.activities, ctx.params.activityId);
   if (!activity) return ctx.json(404, { error: 'not_found', error_description: '安排不存在' });
   const body = ctx.body || {};
@@ -233,6 +256,7 @@ function deleteActivity(ctx) {
 function addTodo(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const title = str((ctx.body || {}).title);
   if (!title) return badRequest(ctx, '请填写待办内容');
   const todo = { id: crypto.randomUUID(), title, done: false };
@@ -245,6 +269,7 @@ function addTodo(ctx) {
 function updateTodo(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const todo = findItem(trip.todos, ctx.params.todoId);
   if (!todo) return ctx.json(404, { error: 'not_found', error_description: '待办不存在' });
   const body = ctx.body || {};
@@ -269,6 +294,7 @@ function deleteTodo(ctx) {
 function addPacking(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const name = str((ctx.body || {}).name);
   if (!name) return badRequest(ctx, '请填写行李名称');
   if (trip.packing.some((p) => p.name === name)) {
@@ -284,6 +310,7 @@ function addPacking(ctx) {
 function fillPackingTemplate(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const existing = new Set(trip.packing.map((p) => p.name));
   for (const name of PACKING_TEMPLATE) {
     if (!existing.has(name)) trip.packing.push({ id: crypto.randomUUID(), name, done: false });
@@ -296,6 +323,7 @@ function fillPackingTemplate(ctx) {
 function updatePacking(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const item = findItem(trip.packing, ctx.params.itemId);
   if (!item) return ctx.json(404, { error: 'not_found', error_description: '行李不存在' });
   const body = ctx.body || {};
@@ -320,6 +348,7 @@ function deletePacking(ctx) {
 function addExpense(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const body = ctx.body || {};
   const title = str(body.title);
   const amount = Number(body.amount);
@@ -348,6 +377,7 @@ function deleteExpense(ctx) {
 function addBooking(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const body = ctx.body || {};
   const title = str(body.title);
   const type = str(body.type) || 'other';
@@ -387,6 +417,7 @@ function deleteBooking(ctx) {
 function addJournal(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const body = ctx.body || {};
   const text = str(body.text);
   const dayIndex = Number(body.dayIndex);
@@ -422,6 +453,7 @@ function deleteJournal(ctx) {
 function setMembers(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
   const members = (ctx.body || {}).members;
   if (!Array.isArray(members) || members.some((m) => typeof m !== 'string')) {
     return badRequest(ctx, 'members 必须是字符串数组');

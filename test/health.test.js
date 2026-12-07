@@ -1,5 +1,9 @@
 'use strict';
 
+const { bailWithoutDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer } = require('./helpers/server');

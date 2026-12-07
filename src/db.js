@@ -1,23 +1,25 @@
 'use strict';
 
-const fs = require('fs');
 const config = require('./config');
 const crypto = require('crypto');
 const { kDestinations } = require('./catalog');
 const { DEFAULTS: APP_SETTINGS_DEFAULTS } = require('./app-settings');
+const { openStore } = require('./store');
+const { StoreVerifyError } = require('./store/errors');
 
 /**
- * JSON 文件数据库(单文件,原子写)。
- * 生产可替换为真正的数据库:本模块对外只暴露集合级方法,业务层不感知存储细节。
+ * 业务数据仓库。
+ *
+ * 工作集（working set）常驻内存，数据库是持久层：
+ * - 读取全部同步，来自内存；导出函数名与签名保持不变。
+ * - 写入通过 record 级 helper（saveUser / insertTrip / …）标记脏记录，
+ *   `await db.flush()` 在一个事务里提交所有脏行。
+ * - `await db.init()` 连接、取实例锁、跑迁移、全量载入、清理过期吊销记录。
+ * - 进程内不再有任何 db.json 读写。
  */
 
-const EMPTY = {
-  users: [], trips: [], favorites: {}, revokedJti: [],
-  destinations: [], settings: {}, events: [],
-  // 旧网关模式遗留字段:只保留、只读取,不再写入,不删除(加性迁移规则)。
-  gatewaySessions: [],
-  gatewayTombstones: [],
-};
+const MAX_EVENTS = 1000;
+const COLLECTIONS = ['users', 'trips', 'favorites', 'destinations', 'settings', 'events', 'revoked'];
 
 const SSO_DEFAULTS = {
   enabled: false, providerName: '统一身份认证', issuer: '', clientId: '',
@@ -26,51 +28,123 @@ const SSO_DEFAULTS = {
   updatedAt: null,
 };
 
-let state = null;
-let saveTimer = null;
+function emptyState() {
+  return {
+    users: [], trips: [], favorites: {}, revoked: new Map(),
+    destinations: [], settings: {}, events: [],
+  };
+}
 
-function load() {
-  if (state) return state;
-  try {
-    state = JSON.parse(fs.readFileSync(config.dbFile, 'utf8'));
-  } catch (_) {
-    state = JSON.parse(JSON.stringify(EMPTY));
+let state = null;
+let adapter = null;
+let verify = false;
+let dirty = new Map();
+let markCount = 0;
+let failed = null;
+let queue = Promise.resolve();
+
+// 提交失败重试：写事务幂等（整文档 upsert + delete），可以安全重放。
+const RETRY_DELAYS_MS = [200, 500, 1000];
+
+// ---------- 脏记录跟踪 ----------
+
+function recordKey(collection, record) {
+  if (collection === 'favorites') return record.userId;
+  if (collection === 'settings') return record.name;
+  if (collection === 'revoked') return record.jti;
+  return record.id;
+}
+
+function bucket(collection) {
+  let current = dirty.get(collection);
+  if (!current) {
+    current = { set: new Map(), del: new Set() };
+    dirty.set(collection, current);
   }
-  let changed = false;
-  if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
-  for (const [key, fallback] of Object.entries(EMPTY)) {
-    const valid = Array.isArray(fallback) ? Array.isArray(state[key])
-      : state[key] && typeof state[key] === 'object' && !Array.isArray(state[key]);
-    if (!valid) {
-      state[key] = structuredClone(fallback);
-      changed = true;
-    }
+  return current;
+}
+
+function mark(collection, record) {
+  const current = bucket(collection);
+  const key = String(recordKey(collection, record));
+  current.del.delete(key);
+  current.set.set(key, record);
+  markCount += 1;
+}
+
+function markDelete(collection, key) {
+  const current = bucket(collection);
+  current.set.delete(String(key));
+  current.del.add(String(key));
+  markCount += 1;
+}
+
+function markSettings(data) {
+  for (const name of Object.keys(data.settings)) mark('settings', { name, value: data.settings[name] });
+}
+
+function isDirty() {
+  for (const current of dirty.values()) if (current.set.size || current.del.size) return true;
+  return false;
+}
+
+function changeSetOf(entries) {
+  const out = {};
+  for (const collection of COLLECTIONS) {
+    const current = entries.get(collection);
+    if (!current || (!current.set.size && !current.del.size)) continue;
+    out[collection] = { set: [...current.set.values()], del: [...current.del] };
   }
-  if (migrate(state) || changed) scheduleSave();
-  return state;
+  return out;
+}
+
+// ---------- 载入 / 迁移 ----------
+
+function normalize(raw) {
+  const next = emptyState();
+  const source = raw && typeof raw === 'object' ? raw : {};
+  next.users = Array.isArray(source.users) ? source.users : [];
+  next.trips = Array.isArray(source.trips) ? source.trips : [];
+  next.favorites = source.favorites && typeof source.favorites === 'object' && !Array.isArray(source.favorites)
+    ? source.favorites : {};
+  next.destinations = Array.isArray(source.destinations) ? source.destinations : [];
+  next.settings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
+    ? source.settings : {};
+  next.events = Array.isArray(source.events) ? source.events : [];
+  next.revoked = new Map();
+  for (const entry of Array.isArray(source.revoked) ? source.revoked : []) {
+    const normalized = typeof entry === 'string' ? { jti: entry, exp: 0 }
+      : { jti: entry && entry.jti, exp: Math.floor(Number(entry && entry.exp) || 0) };
+    if (normalized.jti) next.revoked.set(String(normalized.jti), normalized.exp);
+  }
+  if (next.events.length > MAX_EVENTS) {
+    for (const dropped of next.events.slice(MAX_EVENTS)) markDelete('events', dropped.id);
+    next.events = next.events.slice(0, MAX_EVENTS);
+  }
+  return next;
 }
 
 function migrate(data) {
-  let changed = false;
   const now = new Date().toISOString();
   function fill(target, defaults) {
+    let changed = false;
     for (const [key, value] of Object.entries(defaults)) {
       if (target[key] === undefined || (target[key] === null && value !== null)) {
         target[key] = structuredClone(value);
         changed = true;
       }
     }
+    return changed;
   }
   for (const user of data.users) {
-    fill(user, {
+    if (fill(user, {
       role: 'user', disabled: false, email: null, ssoIssuer: null, ssoSubject: null,
       updatedAt: user.createdAt || now, lastLoginAt: null, tokensValidAfter: null,
-    });
+    })) mark('users', user);
   }
   for (const key of ['loginMethods', 'sso', ...Object.keys(APP_SETTINGS_DEFAULTS)]) {
     if (!data.settings[key] || typeof data.settings[key] !== 'object' || Array.isArray(data.settings[key])) {
       data.settings[key] = {};
-      changed = true;
     }
   }
   fill(data.settings.loginMethods, { password: true, register: true, huawei: true });
@@ -81,30 +155,173 @@ function migrate(data) {
       data.destinations = kDestinations.map((destination) => ({
         ...structuredClone(destination), published: true, image: null, createdAt: now, updatedAt: now,
       }));
+      for (const destination of data.destinations) mark('destinations', destination);
     }
     data.settings.destinationsSeeded = true;
-    changed = true;
   }
-  return changed;
+  // 迁移补齐的字段与所有设置分组都需落库。
+  markSettings(data);
+}
+
+function load() {
+  if (!state) {
+    state = emptyState();
+    migrate(state);
+  }
+  return state;
+}
+
+// ---------- 提交 / 载入 ----------
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 把当前脏记录取出提交。
+ *
+ * 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
+ * 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
+ */
+async function doFlush() {
+  if (failed) throw failed;
+  if (!adapter) return;
+  const pending = dirty;
+  dirty = new Map();
+  const changes = changeSetOf(pending);
+  const hasChanges = Object.keys(changes).length > 0;
+  if (hasChanges) {
+    let last;
+    let written = false;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        await adapter.write(changes);
+        written = true;
+        break;
+      } catch (err) {
+        last = err;
+        if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+    if (!written) {
+      // 失败即停机：内存已被并发请求共享，重载会丢掉别人尚未提交的修改。
+      failed = last instanceof Error ? last : new Error('数据库提交失败');
+      failed.code = failed.code || 'storage_unavailable';
+      throw failed;
+    }
+  }
+  if (verify) await verifyState();
 }
 
 function flush() {
-  const tmp = `${config.dbFile}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 1));
-  fs.renameSync(tmp, config.dbFile);
+  const next = queue.then(() => doFlush());
+  queue = next.catch(() => {});
+  return next;
 }
 
+/** 测试/运维用：从数据库重新载入（不在请求路径上使用）。 */
+async function reload() {
+  if (!adapter) throw new Error('db.reload() 在 db.init() 之前被调用');
+  dirty = new Map();
+  state = normalize(await adapter.readAll());
+  migrate(state);
+  failed = null;
+}
+
+function isFailed() { return Boolean(failed); }
+function failure() { return failed; }
+
+/**
+ * 测试专用：包装**已在用**的适配器（不重新连接、不重复取实例锁）。
+ * 传入的 wrap(realWrite) 返回新的 write 实现；返回恢复函数。
+ */
+function __wrapAdapterForTests(wrap) {
+  if (!adapter) throw new Error('__wrapAdapterForTests 需要在 db.init() 之后调用');
+  // 恢复函数绑定这一个适配器对象：db.close() 之后再恢复也不会碰到 null。
+  const target = adapter;
+  const realWrite = target.write.bind(target);
+  target.write = wrap(realWrite);
+  return () => { target.write = realWrite; };
+}
+
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) out[key] = stable(value[key]);
+    return out;
+  }
+  return value;
+}
+
+function canonical(data) {
+  const byId = (list) => [...(list || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const byKey = (obj) => {
+    const out = {};
+    for (const key of Object.keys(obj || {}).sort()) out[key] = obj[key];
+    return out;
+  };
+  return {
+    users: byId(data.users),
+    trips: byId(data.trips),
+    favorites: byKey(data.favorites),
+    destinations: byId(data.destinations),
+    settings: byKey(data.settings),
+    events: byId(data.events),
+    revoked: [...(data.revoked instanceof Map ? data.revoked.entries() : (data.revoked || []).map((entry) => [entry.jti, entry.exp]))]
+      .map(([jti, exp]) => ({ jti, exp: Math.floor(Number(exp) || 0) }))
+      .sort((a, b) => String(a.jti).localeCompare(String(b.jti))),
+  };
+}
+
+async function verifyState() {
+  // 全量对比只在“这一刻没有任何未提交改动”时才有意义：
+  // 否则别的请求合法地改了内存但还没 flush，必然不一致。
+  if (isDirty()) return;
+  const before = markCount;
+  const remote = canonical(await adapter.readAll());
+  // 读库期间若有新改动，这次结论不可靠，跳过而不是误报。
+  if (markCount !== before || isDirty()) return;
+  const local = canonical(load());
+  if (JSON.stringify(stable(local)) !== JSON.stringify(stable(remote))) {
+    throw new StoreVerifyError('内存与数据库不一致：存在未标记为脏或未提交的记录');
+  }
+}
+
+async function init({ onFatal } = {}) {
+  if (adapter) return;
+  verify = config.storeVerify;
+  const created = openStore(config.databaseUrl, { logger: console, onFatal });
+  await created.connect({ timeoutMs: config.databaseConnectTimeoutMs, retryMs: 2000 });
+  await created.lock();
+  adapter = created;
+  try {
+    await created.migrate();
+    // 先清空脏记录，再 normalize：normalize 里对超出上限的事件的 markDelete 必须留下。
+    dirty = new Map();
+    state = normalize(await created.readAll());
+    migrate(state);
+    pruneRevoked();
+    failed = null;
+    await doFlush();
+  } catch (err) {
+    adapter = null;
+    await created.close().catch(() => {});
+    throw err;
+  }
+}
+
+async function close() {
+  if (!adapter) return;
+  const current = adapter;
+  adapter = null;
+  stopPruneTimer();
+  await current.close();
+}
+
+// ---------- 旧同步 API 兼容 ----------
+
+/** scheduleSave 语义：把所有设置行标记为脏（设置总是少量）。 */
 function scheduleSave() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try { flush(); } catch (err) { console.error('[db] save failed:', err.message); }
-  }, 50);
-}
-
-function saveNow() {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  flush();
+  markSettings(load());
 }
 
 // ---------- users ----------
@@ -131,7 +348,7 @@ function createUser({ account, nickname, passwordHash, source, huaweiUnionId, hu
     account: String(account).trim().toLowerCase(),
     nickname,
     passwordHash: passwordHash || null,
-    source: source || 'local', // local | huawei | sso（旧数据可能为 gateway）
+    source: source || 'local',
     huaweiUnionId: huaweiUnionId || null,
     huaweiOpenId: huaweiOpenId || null,
     role,
@@ -140,7 +357,7 @@ function createUser({ account, nickname, passwordHash, source, huaweiUnionId, hu
     updatedAt: new Date().toISOString(), lastLoginAt: null, tokensValidAfter: null,
   };
   load().users.push(user);
-  scheduleSave();
+  mark('users', user);
   return user;
 }
 
@@ -166,7 +383,7 @@ function ownerIds(id) {
 
 function saveUser(user) {
   user.updatedAt = new Date().toISOString();
-  scheduleSave();
+  mark('users', user);
   return user;
 }
 
@@ -175,9 +392,16 @@ function deleteUser(id) {
   const before = data.users.length;
   const ids = ownerIds(id);
   data.users = data.users.filter((user) => user.id !== id);
+  for (const ownerId of ids) markDelete('users', ownerId);
+  const removedTrips = data.trips.filter((trip) => ids.includes(trip.userId));
   data.trips = data.trips.filter((trip) => !ids.includes(trip.userId));
-  for (const key of ids) delete data.favorites[key];
-  scheduleSave();
+  for (const trip of removedTrips) markDelete('trips', trip.id);
+  for (const key of ids) {
+    if (data.favorites[key] !== undefined) {
+      delete data.favorites[key];
+      markDelete('favorites', key);
+    }
+  }
   return data.users.length < before;
 }
 
@@ -199,22 +423,30 @@ function getTrip(userId, tripId) {
 
 function insertTrip(trip) {
   load().trips.push(trip);
-  scheduleSave();
+  mark('trips', trip);
   return trip;
 }
 
 function saveTrip(trip) {
-  scheduleSave();
+  mark('trips', trip);
+  return trip;
+}
+
+/** 把行程转给另一个用户并标记为待写（管理端复用）。 */
+function setTripOwner(trip, userId) {
+  trip.userId = userId;
+  trip.updatedAt = new Date().toISOString();
+  mark('trips', trip);
   return trip;
 }
 
 function deleteTrip(userId, tripId) {
-  const db = load();
-  const before = db.trips.length;
+  const data = load();
+  const before = data.trips.length;
   const ids = ownerIds(userId);
-  db.trips = db.trips.filter((t) => !(ids.includes(t.userId) && t.id === tripId));
-  scheduleSave();
-  return db.trips.length < before;
+  data.trips = data.trips.filter((t) => !(ids.includes(t.userId) && t.id === tripId));
+  markDelete('trips', tripId);
+  return data.trips.length < before;
 }
 
 // ---------- favorites ----------
@@ -224,10 +456,10 @@ function listFavorites(userId) {
 }
 
 function setFavorites(userId, ids) {
-  for (const id of ownerIds(userId)) delete load().favorites[id];
-  load().favorites[userId] = [...new Set(ids)];
-  scheduleSave();
-  return load().favorites[userId];
+  const unique = [...new Set(ids)];
+  load().favorites[userId] = unique;
+  mark('favorites', { userId, ids: unique });
+  return unique;
 }
 
 // ---------- destinations / settings / audit ----------
@@ -245,7 +477,7 @@ function saveDestination(destination) {
   const index = data.destinations.findIndex((item) => item.id === destination.id);
   if (index < 0) data.destinations.push(destination);
   else data.destinations[index] = destination;
-  scheduleSave();
+  mark('destinations', destination);
   return destination;
 }
 
@@ -253,10 +485,13 @@ function deleteDestination(id) {
   const data = load();
   const before = data.destinations.length;
   data.destinations = data.destinations.filter((destination) => destination.id !== id);
+  markDelete('destinations', id);
   for (const userId of Object.keys(data.favorites)) {
-    data.favorites[userId] = data.favorites[userId].filter((item) => item !== id);
+    if (!data.favorites[userId].includes(id)) continue;
+    const next = data.favorites[userId].filter((item) => item !== id);
+    data.favorites[userId] = next;
+    mark('favorites', { userId, ids: next });
   }
-  scheduleSave();
   return data.destinations.length < before;
 }
 
@@ -266,9 +501,12 @@ function addEvent({ actor, action, target, detail = '' }) {
     actor: { id: actor.id, account: actor.account }, action,
     target: { type: target.type, id: target.id, label: target.label }, detail,
   };
-  load().events.unshift(event);
-  load().events.length = Math.min(load().events.length, 1000);
-  scheduleSave();
+  const data = load();
+  data.events.unshift(event);
+  if (data.events.length > MAX_EVENTS) {
+    for (const dropped of data.events.splice(MAX_EVENTS)) markDelete('events', dropped.id);
+  }
+  mark('events', event);
   return event;
 }
 
@@ -278,29 +516,60 @@ function listEvents({ limit = 50, before } = {}) {
 
 // ---------- sessions ----------
 
-function revokeToken(jti) {
+function revokeToken(jti, exp) {
   if (!jti) return;
-  const db = load();
-  if (!db.revokedJti.includes(jti)) db.revokedJti.push(jti);
-  scheduleSave();
+  const entry = { jti, exp: Math.floor(Number(exp) || 0) };
+  load().revoked.set(jti, entry.exp);
+  mark('revoked', entry);
 }
 
 function isRevoked(jti) {
-  return load().revokedJti.includes(jti);
+  if (!jti) return false;
+  return load().revoked.has(String(jti));
 }
 
 function pruneRevoked() {
-  const db = load();
-  // 已过期的吊销记录无需保留;jwt.verify 会拒绝过期令牌。
-  if (db.revokedJti.length > 5000) {
-    db.revokedJti = db.revokedJti.slice(-2500);
-    scheduleSave();
+  const data = load();
+  if (!(data.revoked instanceof Map)) return;
+  const now = Math.floor(Date.now() / 1000);
+  for (const [jti, exp] of data.revoked) {
+    if (Number(exp) > 0 && Number(exp) <= now) {
+      data.revoked.delete(jti);
+      markDelete('revoked', jti);
+    }
   }
 }
 
+let pruneTimer = null;
+
+/** 每小时清理已过期吊销记录（定时器 unref，不阻塞退出；失败走 fail-stop 规则）。 */
+function startPruneTimer(intervalMs = 60 * 60 * 1000) {
+  if (pruneTimer) return;
+  pruneTimer = setInterval(() => {
+    if (failed || !adapter) return;
+    pruneRevoked();
+    flush().catch((err) => console.error('[db] revoked-token prune failed:', err.message));
+  }, intervalMs);
+  pruneTimer.unref();
+}
+
+function stopPruneTimer() {
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
+}
+
 module.exports = {
+  init,
+  reload,
+  flush,
+  close,
+  isDirty,
+  isFailed,
+  failure,
+  __wrapAdapterForTests,
+  startPruneTimer,
+  stopPruneTimer,
   load,
-  saveNow,
   scheduleSave,
   listUsers,
   saveUser,
@@ -324,6 +593,7 @@ module.exports = {
   getTrip,
   insertTrip,
   saveTrip,
+  setTripOwner,
   deleteTrip,
   listFavorites,
   setFavorites,

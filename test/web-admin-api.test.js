@@ -58,7 +58,7 @@ test('admin api exposes the documented surface and never leaks into api.js', asy
   for (const method of ['list', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.users[method], 'function', method);
   for (const method of ['list', 'get', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.trips[method], 'function', method);
   for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso', 'updateAi', 'testAi', 'updateHuawei', 'updateAccess', 'updateSessions']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
-  assert.equal(typeof api.TW.admin.bootstrap, 'function');
+  assert.equal('bootstrap' in api.TW.admin, false, 'the bootstrap-code client was removed');
   assert.equal(typeof api.TW.admin.events.list, 'function');
   assert.equal('sso' in api.TW, false, 'api.js no longer stores browser-side SSO entries');
 });
@@ -126,7 +126,7 @@ test('settings and events clients use the settings and cursor endpoints', async 
   assert.deepEqual(api.calls()[2].body, { enabled: true, allowedEmailDomains: ['example.com'] });
 });
 
-test('app settings clients preserve draft, secret and bootstrap request bodies', async () => {
+test('app settings clients preserve draft and secret request bodies', async () => {
   const api = await signedIn();
   const ai = { baseUrl: 'https://llm.example.test/v1', model: 'test-model', timeoutMs: 30000, apiKey: 'dummy-api-key' };
   const huawei = { clientId: 'test-client', clientSecret: 'dummy-client-secret', tokenUrl: 'https://huawei.example.test/token', userInfoUrl: 'https://huawei.example.test/userinfo' };
@@ -141,7 +141,6 @@ test('app settings clients preserve draft, secret and bootstrap request bodies',
   await api.TW.admin.settings.updateHuawei({ clientSecret: null });
   await api.TW.admin.settings.updateAccess(access);
   await api.TW.admin.settings.updateSessions(sessions);
-  await api.TW.admin.bootstrap({ code: 'dummy-bootstrap-code' });
   assert.deepEqual(api.calls().map((call) => [call.method, call.path, call.body]), [
     ['PUT', '/api/admin/settings/ai', ai],
     ['PUT', '/api/admin/settings/ai', { apiKey: '' }],
@@ -152,7 +151,6 @@ test('app settings clients preserve draft, secret and bootstrap request bodies',
     ['PUT', '/api/admin/settings/huawei', { clientSecret: null }],
     ['PUT', '/api/admin/settings/access', access],
     ['PUT', '/api/admin/settings/sessions', sessions],
-    ['POST', '/api/admin/bootstrap', { code: 'dummy-bootstrap-code' }],
   ]);
   assert.ok(api.calls().every((call) => call.auth === 'Bearer admin-access'), 'use shared authenticated requests');
 });
@@ -212,7 +210,6 @@ test('demo mode rejects settings and events instead of faking success', async ()
     ['settings.updateHuawei', () => api.TW.admin.settings.updateHuawei({ clientId: 'test-client' })],
     ['settings.updateAccess', () => api.TW.admin.settings.updateAccess({ corsOrigins: [], webApiOrigins: [] })],
     ['settings.updateSessions', () => api.TW.admin.settings.updateSessions({ accessTokenTtl: 7200, refreshTokenTtl: 2592000 })],
-    ['bootstrap', () => api.TW.admin.bootstrap({ code: 'dummy-bootstrap-code' })],
     ['events.list', () => api.TW.admin.events.list({ limit: 50 })]];
   for (const [name, call] of cases) {
     const pending = call();
@@ -382,7 +379,7 @@ function adminViews() {
   const marker = "  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });";
   assert.equal(source.split(marker).length, 2, 'admin startup marker stays unique');
   vm.runInContext(source.replace(marker,
-    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, submitBootstrap };'), api.context);
+    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, ssoPanelHTML, collectSso, ssoPayload };'), api.context);
   const v = api.context.adminViews;
   v.S.phase = 'ready'; v.S.view = 'settings'; v.S.seq = 1;
   v.S.settings = {
@@ -500,61 +497,25 @@ test('AI test checks the ok flag, escapes result text and does not replace input
   assert.match(result.innerHTML, /连接成功：test-model/);
 });
 
-test('signed-in non-admin gets bootstrap only when open and success returns to login', async () => {
-  const { S, api, element, boot, submitBootstrap } = adminViews();
-  const user = { id: 'u-first', nickname: '<first-user>', role: 'user' };
+test('the login card points to the initial admin in the startup log and non-admins are forbidden', async () => {
+  const { S, api, element, boot, submitLogin } = adminViews();
   api.TW.connect = async () => ({ mode: 'remote' });
   api.TW.finishSsoReturn = async () => null;
-  api.TW.authConfig = async () => ({ methods: { password: true }, bootstrapOpen: true });
-  api.TW.session = () => ({ user });
-  api.TW.me = async () => user;
+  api.TW.authConfig = async () => ({ methods: { password: true } });
+  api.TW.session = () => null;
   await boot();
-  assert.equal(S.phase, 'bootstrap');
-  assert.match(element('admin-auth').innerHTML, /输入初始化码/);
-  assert.match(element('admin-auth').innerHTML, /初始化码在服务启动日志里/);
-  assert.match(element('admin-auth').innerHTML, /&lt;first-user&gt;/);
-  element('admin-bootstrap-code', 'dummy-bootstrap-code');
-  element('admin-bootstrap-submit');
-  element('admin-bootstrap-error');
-  let submitted;
-  let loggedOut = 0;
-  api.TW.admin = { bootstrap: async (body) => { submitted = body; return { user: { ...user, role: 'admin' } }; } };
-  api.TW.logout = async () => { loggedOut += 1; };
-  api.TW.authConfig = async () => ({ methods: { password: true }, bootstrapOpen: false });
-  await submitBootstrap();
-  assert.equal(submitted.code, 'dummy-bootstrap-code');
-  assert.equal(loggedOut, 1);
-  assert.equal(S.me, null);
   assert.equal(S.phase, 'login');
-  assert.match(element('admin-auth').innerHTML, /初始化成功，请重新登录/);
-  assert.doesNotMatch(element('admin-auth').innerHTML, /dummy-bootstrap-code/);
-  await boot();
-  assert.equal(S.phase, 'forbidden');
-  assert.doesNotMatch(element('admin-auth').innerHTML, /admin-bootstrap-code/);
-});
+  assert.match(element('admin-auth').innerHTML, /初始管理员账号和密码打印在服务启动日志里/);
+  assert.doesNotMatch(element('admin-auth').innerHTML, /初始化码/);
 
-test('password login refreshes bootstrap status and rejected codes keep the form available', async () => {
-  const { S, api, element, submitLogin, submitBootstrap } = adminViews();
-  S.phase = 'login';
-  S.auth = { methods: { password: true }, bootstrapOpen: false };
   element('admin-acc', 'first@example.test');
   element('admin-pw', 'dummy-password');
   api.TW.login = async () => ({});
-  api.TW.me = async () => ({ id: 'first-user', role: 'user' });
-  let forced = false;
-  api.TW.authConfig = async ({ force }) => { forced = force; return { methods: { password: true }, bootstrapOpen: true }; };
+  api.TW.me = async () => ({ id: 'first-user', nickname: '<first-user>', role: 'user' });
   await submitLogin();
-  assert.equal(forced, true);
-  assert.equal(S.phase, 'bootstrap');
-  element('admin-bootstrap-code', 'dummy-invalid-code');
-  element('admin-bootstrap-submit');
-  const error = element('admin-bootstrap-error');
-  api.TW.admin = { bootstrap: async () => { throw new api.TW.ApiError(403, 'invalid_code', '初始化码无效'); } };
-  await submitBootstrap();
-  assert.equal(S.phase, 'bootstrap');
-  assert.equal(error.textContent, '初始化码无效');
-  assert.equal(error.hidden, false);
-  assert.equal(element('admin-bootstrap-submit').disabled, false);
+  assert.equal(S.phase, 'forbidden');
+  assert.match(element('admin-auth').innerHTML, /当前账号没有管理员权限/);
+  assert.match(element('admin-auth').innerHTML, /&lt;first-user&gt;/);
 });
 
 test('background SSO admin statistics update only their guide and ignore stale responses', async () => {
@@ -568,6 +529,43 @@ test('background SSO admin statistics update only their guide and ignore stale r
   guide.outerHTML = 'unchanged';
   await readSsoAdmins(S.seq - 1);
   assert.equal(guide.outerHTML, 'unchanged');
+});
+
+test('custom SSO callback becomes editable in place, keeps unsaved inputs and can be cleared again', () => {
+  const { S, element, listeners, ssoPanelHTML, collectSso, ssoPayload } = adminViews();
+  S.settings.callbackUrl = 'http://localhost/api/auth/oidc/callback';
+  S.ssoDraft = { ...S.ssoDraft, enabled: false, autoCreateUsers: true, callbackUrl: '', customCallback: false };
+  // 自动生成的地址只读，并提示 localhost 需要设置对外地址。
+  assert.match(ssoPanelHTML(), /id="sso-callback"[^>]*" readonly/);
+  assert.match(ssoPanelHTML(), /PUBLIC_URL=https:\/\/你的域名/);
+  for (const id of ['sso-client-secret', 'sso-scope', 'sso-domains', 'sso-admin-subjects', 'sso-admin-emails']) element(id, '');
+  element('sso-name', '公司 SSO');
+  element('sso-client-id', 'tripwise');
+  element('sso-issuer', 'https://login.example.test');
+  const input = element('sso-callback', S.settings.callbackUrl);
+  const hint = element('sso-callback-hint');
+  const panel = element('settings-sso');
+  panel.outerHTML = 'untouched panel';
+  const box = element('sso-custom-callback');
+
+  box.checked = true;
+  listeners.get('change')({ target: box });
+  assert.equal(input.readOnly, false, 'checking custom callback must make the input editable');
+  assert.equal(panel.outerHTML, 'untouched panel', 'toggling must not re-render the panel');
+  assert.equal(element('sso-issuer').value, 'https://login.example.test');
+  assert.doesNotMatch(hint.textContent, /PUBLIC_URL/);
+  input.value = 'https://trip.example.com/api/auth/oidc/callback';
+  const custom = collectSso();
+  assert.deepEqual(Object.keys(custom.errors), []);
+  assert.equal(ssoPayload(custom.value).callbackUrl, 'https://trip.example.com/api/auth/oidc/callback');
+  assert.doesNotMatch(ssoPanelHTML(), /id="sso-callback"[^>]*" readonly/);
+
+  box.checked = false;
+  listeners.get('change')({ target: box });
+  assert.equal(input.readOnly, true);
+  assert.equal(input.value, S.settings.callbackUrl);
+  // 取消自定义必须提交空值，否则服务端保留旧的自定义地址。
+  assert.equal(ssoPayload(collectSso().value).callbackUrl, '');
 });
 
 test('the admin client stays dependency free and parses as a single IIFE', () => {

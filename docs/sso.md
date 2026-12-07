@@ -23,7 +23,7 @@ SSO 默认关闭，开启后与账号密码登录并存，也可以在面板里�
 
 ## 2. 通过面板配置
 
-SSO 只能在管理后台配置，不从 `.env` 读取。先按[管理员文档](admin.md#首个管理员初始化)用启动日志中的初始化码取得首个管理员权限，再进行以下操作：
+SSO 只能在管理后台配置，不从 `.env` 读取。先按[管理员文档](admin.md#首个管理员初始化)用启动日志中的初始管理员账号和密码登录后台，再进行以下操作：
 
 1. 打开 `/admin` → 设置 → SSO 提供方。
 2. 填写显示名称、Issuer（HTTPS 地址）、Client ID 与 Client Secret。公共客户端可不填 Secret，仍使用 PKCE。
@@ -81,7 +81,7 @@ TRUST_PROXY=1
 
 - 临时开启密码登录：设置 `FORCE_PASSWORD_LOGIN=1` 并重启。它只影响「有效」开关，不会改写持久设置，
   也不能用来绕过防锁死护栏关闭 SSO；处理完请尽快移除。
-- 忘记本地管理员密码：由另一个可用管理员在后台重置。若没有可用管理员，但有能登录的已有账号，先停止服务，再使用同一 `DATA_DIR` 执行 `node scripts/grant-admin.js <account>`，启动后以该账号原有认证方式登录并处理。脚本只启用、提权并撤销旧会话，不创建用户或重置密码；完整命令见[离线授予管理员权限](admin.md#离线授予管理员权限)。
+- 忘记本地管理员密码：由另一个可用管理员在后台重置。若没有可用管理员，但有能登录的已有账号，先停止服务，再使用同一 `DATABASE_URL` 执行 `node scripts/grant-admin.js <account>`，启动后以该账号原有认证方式登录并处理。脚本只启用、提权并撤销旧会话，不创建用户或重置密码；完整命令见[离线授予管理员权限](admin.md#离线授予管理员权限)。
 - 需要彻底停用 SSO：设置 `FORCE_PASSWORD_LOGIN=1` 进入面板后，先开启密码登录，再关闭 SSO。
 
 ## 7. 失败原因码
@@ -113,10 +113,10 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 
 ## 8. 安全说明
 
-- clientSecret 以 AES-256-GCM 加密存储在 `db.json` 的 `clientSecretEnc`，任何 API 响应、日志、审计都不含明文。
+- clientSecret 以 AES-256-GCM 加密存储在数据库设置表的 `clientSecretEnc` 字段，任何 API 响应、日志、审计都不含明文。
 - 令牌不进入 URL：URL 里只有一次性 `sso_code`。
 - `next` 仅允许 `/` 与 `/admin`，其它值回落到 `/`。
-- SSO 提供方设置只保存在 `db.json` 的 `settings.sso`。面板保存与登录流程读取同一份实时配置，
+- SSO 提供方设置只保存在数据库设置表。面板保存与登录流程读取同一份实时配置，
   保存后不需重启，不会出现多份设置相互覆盖。
 - 关闭 SSO 后，进行中的回调与已签发的一次性码在下发任何新凭证前重新读取实时开关：
   回调返回 `sso_disabled` 而不是新 `sso_code`，`/api/auth/sso/exchange` 返回 403 `sso_disabled`。
@@ -133,6 +133,6 @@ POST /api/auth/sso/exchange   {"code": "<sso_code>"}
 一次性码重放与 60 秒过期、未验证邮箱与不在白名单的域名、本地同邮箱账号不被接管、
 停用账号、未启用 SSO、关闭 SSO 后回调/兑换被拒、坏 cookie 走 `transaction_expired`、
 关闭 SSO 的防锁死护栏、`FORCE_PASSWORD_LOGIN=1` 不能绕过持久 `password=false`、
-响应/审计/`db.json` 不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
+响应/审计/数据库不含 secret 明文、丢失 `master.key` 时 `discovery_failed` 而不崩溃。
 
 相关文档：[项目入口](../README.md) · [管理员与恢复](admin.md) · [管理后台](admin-panel.md) · [Web 登录](web.md) · [部署](deploy.md)。
