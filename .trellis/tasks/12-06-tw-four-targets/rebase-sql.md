@@ -74,3 +74,4 @@ Superseded 2026-12-08 by the AGENTS.md section "给 Pi 派任务": every line op
 - **E** also removes the status clutter the user named: "运行正常"-style status text, the connection chip/dot "已连接服务 · 本地 JWT" / "已连接服务", the "认证模式 本地 JWT" row and connection toasts. Errors that ask the user to act stay.
 - **Playwright** harness (top-level `e2e/`, `playwright.config.js`, the e2e job in `ci.yml`, devDependencies) belongs to line G (`12-08-tw-plan-chat`) and lands first as its own PR `feat/tw-e2e`. E adds e2e specs for the pages it touched after that lands.
 - Counterexample tests from C/D are committed as `node:test` `{ todo }` tests so CI stays green; Claude assigns the fix, and the fix PR turns them into normal tests.
+- **D paused** (user, 2026-12-08: four pi only, chat feature first). `feat/tw-invariants` stays at `e7cec16` (CI green). p5 now runs line G. D resumes on the first pi that frees up; its dispatch text is kept in the handoff script.
