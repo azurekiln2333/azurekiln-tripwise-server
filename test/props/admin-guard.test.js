@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { exhaust } = require('../helpers/prop');
 const { replay, routes, call } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
@@ -46,20 +47,42 @@ test('property: accepted admin and switch operations preserve a login path after
     users: [admin('self'), ssoAdmin('sso')], settings: { sso: configured },
   }, (w) => guardRule(w, sequence)));
   assert.equal(count, 43);
+  await rejectMutant('60dfb85-admin', () => replay({
+    users: [admin('self'), ssoAdmin('sso')], settings: { sso: configured },
+  }, (w) => guardRule(w, ['password-off', 'delete']), { mutant: {
+    id: '60dfb85-admin', file: 'src/routes/admin.js',
+    before: '  if (settings.isPasswordLoginDisabled() &&', after: '  if (false &&',
+  } }));
 });
 
+async function emergencyRule(w, force) {
+  assert.equal(w.settings.getLoginMethods().password, force);
+  assert.equal(w.settings.getEffectiveMethods().register, force);
+  assert.throws(() => w.settings.assertNotLockout({ password: false, ssoEnabled: false }), (error) => error.code === 'lockout_risk');
+  if (force) assert.throws(() => w.settings.assertNotLockout({ password: true, ssoEnabled: false }), (error) => error.code === 'lockout_risk');
+  else assert.doesNotThrow(() => w.settings.assertNotLockout({ password: true, ssoEnabled: false }));
+  await w.db.flush();
+  assert.deepEqual((await w.read()).settings.loginMethods, { password: false, register: true, huawei: false });
+}
+
 test('property: emergency password access neither changes stored switches nor bypasses the SSO guard', async () => {
+  const initial = { users: [admin('self')], settings: { loginMethods: { password: false, register: true, huawei: false } } };
   for (const force of [false, true]) {
-    await replay({ users: [admin('self')], settings: { loginMethods: { password: false, register: true, huawei: false } } }, async (w) => {
-      assert.equal(w.settings.getLoginMethods().password, force);
-      assert.equal(w.settings.getEffectiveMethods().register, force);
-      assert.throws(() => w.settings.assertNotLockout({ password: false, ssoEnabled: false }), (error) => error.code === 'lockout_risk');
-      if (force) assert.throws(() => w.settings.assertNotLockout({ password: true, ssoEnabled: false }), (error) => error.code === 'lockout_risk');
-      else assert.doesNotThrow(() => w.settings.assertNotLockout({ password: true, ssoEnabled: false }));
-      await w.db.flush();
-      assert.deepEqual((await w.read()).settings.loginMethods, { password: false, register: true, huawei: false });
-    }, { env: { FORCE_PASSWORD_LOGIN: force ? '1' : '' } });
+    await replay(initial, (w) => emergencyRule(w, force), { env: { FORCE_PASSWORD_LOGIN: force ? '1' : '' } });
   }
+  await rejectMutant('434b379-emergency', () => replay(initial, (w) => emergencyRule(w, true), {
+    env: { FORCE_PASSWORD_LOGIN: '1' }, mutant: {
+      id: '434b379-emergency', file: 'src/settings.js', before: 'function assertNotLockout({ password, ssoEnabled }) {',
+      after: 'function assertNotLockout({ password, ssoEnabled }) { if (config.forcePasswordLogin) return;\n',
+    },
+  }));
+  await rejectMutant('8f6bd94-emergency', () => replay(initial, (w) => emergencyRule(w, true), {
+    env: { FORCE_PASSWORD_LOGIN: '1' }, mutant: {
+      id: '8f6bd94-emergency', file: 'src/settings.js',
+      before: '  if (password && !(config.forcePasswordLogin && !storedPassword && ssoEnabled === false)) return;',
+      after: '  if (password) return;',
+    },
+  }));
 });
 
 test('property: password-off needs a configured enabled SSO provider and an active bound admin', async () => {

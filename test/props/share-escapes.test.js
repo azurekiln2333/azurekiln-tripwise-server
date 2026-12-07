@@ -17,9 +17,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { check, gen } = require('../helpers/prop');
+const { mutate } = require('./browser');
+const { rejectMutant, throwMutant } = require('./mutants');
 
-function shareScript() {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../web/assets/share.js'), 'utf8').replace(/\r\n/g, '\n');
+function shareScript(changes) {
+  const source = mutate(fs.readFileSync(path.resolve(__dirname, '../../web/assets/share.js'), 'utf8'), changes);
   const marker = '  window.TripShare = { open };';
   assert.equal(source.split(marker).length, 2);
   const context = vm.createContext({
@@ -32,9 +34,34 @@ function shareScript() {
   return context.window.shareTest;
 }
 
-/** 从 open() 里抽出的同一行逻辑：部署地址以当前页面为基准，本地文件才用保存过的基础地址。 */
-function baseFor(protocol, origin, stored, baseURI) {
-  return protocol === 'http:' || protocol === 'https:' ? origin + '/' : stored || baseURI;
+/** 运行真实 open()/update()，不复制产品里的基址选择逻辑。 */
+function sharedLink(href, stored, changes) {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) elements.set(id, { id, value: '', checked: true, hidden: true, disabled: false,
+      innerHTML: '', textContent: '', classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, focus() {} });
+    return elements.get(id);
+  };
+  const document = {
+    baseURI: href, activeElement: null,
+    querySelector(selector) { return selector === '#shared-main' ? null : element(selector.slice(1)); },
+    addEventListener() {},
+    createElement() {
+      return { open: false, set innerHTML(value) {
+        const input = /id="share-base" value="([^"]*)"/.exec(value);
+        if (input) element('share-base').value = input[1].replace(/&amp;/g, '&');
+      }, setAttribute() {}, addEventListener() {}, showModal() { this.open = true; } };
+    }, body: { appendChild() {} },
+  };
+  const context = vm.createContext({ document, location: new URL(href), navigator: {}, URL, URLSearchParams,
+    TextEncoder, TextDecoder, Uint8Array, btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
+    TW: { store: { get: () => stored } },
+  });
+  context.window = context;
+  const source = mutate(fs.readFileSync(path.resolve(__dirname, '../../web/assets/share.js'), 'utf8'), changes);
+  vm.runInContext(source, context);
+  context.TripShare.open({ title: '测试', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02', activities: [] });
+  return element('share-link').value;
 }
 
 test('property: share snapshots survive a round trip through the URL alphabet', async () => {
@@ -108,16 +135,23 @@ test('property: a share link always uses the deployed origin when the page is ht
   const stored = gen.string('https://old.example.com/index.html', 32);
   await check('deployed origin', gen.record({ host, scheme, stored }), async ({ host: name, scheme: protocol, stored: saved }) => {
     const origin = `${protocol}//${name}`;
-    assert.equal(baseFor(protocol, origin, saved, 'https://inner.example.com/index.html'), `${origin}/`, 'deployed pages must share their own origin');
-    // 非 http(s)（file:）时仍可使用用户保存的地址；无保存则退回文档地址。
-    assert.equal(baseFor('file:', 'null', saved, 'file:///C:/trip/index.html'), saved || 'file:///C:/trip/index.html');
-    assert.equal(baseFor('file:', 'null', '', 'file:///C:/trip/index.html'), 'file:///C:/trip/index.html');
+    const href = `${origin}/index.html`;
+    assert.equal(new URL(sharedLink(href, saved)).origin, origin, 'deployed pages must share their own origin');
+    const fallback = sharedLink('file:///C:/trip/index.html', 'https://saved.example.test/index.html');
+    assert.equal(new URL(fallback).origin, 'https://saved.example.test');
+    assert.ok(sharedLink('file:///C:/trip/index.html', '').startsWith('file:///C:/trip/share.html'));
   }, { runs: 60 });
+  await throwMutant('49eb048', () => {
+    const link = sharedLink('https://trip.example.test/index.html', 'https://obsolete.example.test/index.html', {
+      id: '49eb048', before: "location.protocol === 'http:' || location.protocol === 'https:' ? location.origin + '/'",
+      after: "false ? location.origin + '/'",
+    });
+    assert.equal(new URL(link).origin, 'https://trip.example.test');
+  });
 });
 
-test('property: the login artwork always resolves relative to its stylesheet', () => {
+function artworkRule(css) {
   const stylesheet = path.resolve(__dirname, '../../web/assets/style.css');
-  const css = fs.readFileSync(stylesheet, 'utf8');
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)]
     .map((match) => match[1])
     .filter((value) => /login|landing/.test(value));
@@ -128,4 +162,26 @@ test('property: the login artwork always resolves relative to its stylesheet', (
     assert.ok(fs.existsSync(resolved), `${value} must exist relative to web/assets (resolved ${resolved})`);
     assert.ok(!/^assets\//.test(value), `${value} is resolved from web/assets already; an "assets/" prefix would double it`);
   }
+}
+
+test('property: the login artwork always resolves relative to its stylesheet', async () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '../../web/assets/style.css'), 'utf8');
+  artworkRule(css);
+  await throwMutant('2c162cc', () => artworkRule(css.replace('url("stock/login.jpg")', 'url("assets/stock/login.jpg")')));
+});
+
+test('property: imported sharing code keeps digit escapes and remains executable', async () => {
+  const rule = (changes) => {
+    const api = shareScript(changes);
+    assert.equal(api.validDate('2030-02-28'), true);
+    const raw = { v: 1, t: '旅行', d: '京都', c: 1, p: true, a: [[0, '09:30', '散步']] };
+    assert.equal(api.decode(api.encode(api.normalize(raw))).a[0][1], '09:30');
+  };
+  rule();
+  await throwMutant('2a2b746-digits', () => rule({ id: '2a2b746-digits',
+    before: '/^\\d{4}-\\d{2}-\\d{2}$/', after: '/^d{4}-d{2}-d{2}$/',
+  }));
+  await rejectMutant('2a2b746-parse', async () => rule({ id: '2a2b746-parse',
+    before: "btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_')", after: "btoa(binary).replace(/+/g, '-').replace(///g, '_')",
+  }), { name: 'SyntaxError' });
 });

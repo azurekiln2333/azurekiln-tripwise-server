@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { check, gen } = require('../helpers/prop');
 const { replay, routes, call } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
@@ -38,7 +39,7 @@ test('property: whole-row batch sizing works for every collection across row-cou
   const dialect = process.env.TEST_DATABASE_URL.startsWith('mysql') ? 'mysql' : 'postgres';
   const change = { id: '629de8f', file: `src/store/${dialect}.js`,
     before: 'Buffer.byteLength(json(rowOf(collection, record)))', after: 'Buffer.byteLength(rowOf(collection, record)[2])' };
-  await assert.rejects(() => replay({}, (w) => batchRule(w, 1), { verify: false, mutant: change }), { code: 'ERR_INVALID_ARG_TYPE' });
+  await rejectMutant('629de8f', () => replay({}, (w) => batchRule(w, 1), { verify: false, mutant: change }), { code: 'ERR_INVALID_ARG_TYPE' });
   console.log('mutant killed: 629de8f assuming the document is always row[2]');
 });
 
@@ -59,7 +60,7 @@ test('property: batch partitions preserve every row and obey both row and UTF-8 
         }, { runs: 80 });
     }
     await rule(batches);
-    await assert.rejects(() => rule((records) => records.length ? [records] : []), /batch exceeds/);
+    await rejectMutant('55b64cb', () => rule((records) => records.length ? [records] : []), /batch exceeds/);
     console.log('mutant killed: 55b64cb unbounded single-statement change set');
   });
 });
@@ -99,6 +100,6 @@ test('property: every trip append refuses the UTF-8 cap without modifying memory
   await replay({ users: [OWNER] }, tripRule);
   const change = { id: 'afff836', file: 'src/routes/trips.js', before: 'function tripTooLarge(ctx, trip) {',
     after: 'function tripTooLarge(ctx, trip) { return false;\n' };
-  await assert.rejects(() => replay({ users: [OWNER] }, tripRule, { mutant: change }), /oversized mutation must return 413/);
+  await rejectMutant('afff836', () => replay({ users: [OWNER] }, tripRule, { mutant: change }), /oversized mutation must return 413/);
   console.log('mutant killed: afff836 missing trip byte cap');
 });

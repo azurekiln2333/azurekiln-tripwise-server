@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { check, gen } = require('../helpers/prop');
+const { rejectMutant, throwMutant } = require('./mutants');
 const repo = path.resolve(__dirname, '../..');
 const source = (name) => fs.readFileSync(path.join(repo, name), 'utf8').replace(/\r\n/g, '\n');
 
@@ -20,11 +21,11 @@ function visibilityRule(workflow) {
   }
 }
 
-test('property: the real publication shell rejects every visibility except public without changing it', () => {
+test('property: the real publication shell rejects every visibility except public without changing it', async () => {
   const workflow = source('.github/workflows/ci.yml');
   visibilityRule(workflow);
   assert.doesNotMatch(workflow, /gh api[^\n]*(?:-X|--method)\s+(?:PATCH|PUT|POST)/);
-  assert.throws(() => visibilityRule(workflow.replace('"$visibility" != public', '"$visibility" == private')), /must require/);
+  await throwMutant('b3872db', () => visibilityRule(workflow.replace('"$visibility" != public', '"$visibility" == private')), /must require/);
   console.log('mutant killed: b3872db allowing unknown package visibility');
 });
 
@@ -43,7 +44,7 @@ async function versionRule(workflow) {
 test('property: published main, release and prerelease image versions must match exactly', async () => {
   const workflow = source('.github/workflows/ci.yml');
   await versionRule(workflow);
-  await assert.rejects(() => versionRule(workflow.replace('assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
+  await rejectMutant('bd82e60', () => versionRule(workflow.replace('assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
     'assert.match(process.env.APP_VERSION, /^\\d+\\.\\d+\\.\\d+/);')), /strict equality/);
   console.log('mutant killed: bd82e60 version prefix/format check instead of equality');
 });
@@ -53,12 +54,12 @@ function templatesRule(env, workflow) {
   assert.match(workflow, /type=sha,format=short,prefix=sha-,enable=\{\{is_default_branch\}\}/, 'sha tags must be restricted to main');
 }
 
-test('property: deployment templates cannot override image versions and sha tags are main-only', () => {
+test('property: deployment templates cannot override image versions and sha tags are main-only', async () => {
   const env = source('.env.example');
   const workflow = source('.github/workflows/ci.yml');
   templatesRule(env, workflow);
-  assert.throws(() => templatesRule(`${env}\nAPP_VERSION=\n`, workflow), /must not override/);
-  assert.throws(() => templatesRule(env, workflow.replace('type=sha,format=short,prefix=sha-,enable={{is_default_branch}}',
+  await throwMutant('0f70b95-env', () => templatesRule(`${env}\nAPP_VERSION=\n`, workflow), /must not override/);
+  await throwMutant('0f70b95-tags', () => templatesRule(env, workflow.replace('type=sha,format=short,prefix=sha-,enable={{is_default_branch}}',
     'type=sha,format=short,prefix=sha-')), /sha tags/);
   console.log('mutant killed: 0f70b95 active template override and unrestricted sha tags');
 });
@@ -90,7 +91,7 @@ test('property: arbitrary non-runtime scripts stay outside the Docker build cont
   const rules = source('.dockerignore');
   await allowlistRule(rules);
   const deny = rules.split('\n').filter((line) => line !== 'scripts/**').join('\n');
-  await assert.rejects(() => allowlistRule(deny), /non-runtime scripts/);
+  await rejectMutant('811ed8b', () => allowlistRule(deny), /non-runtime scripts/);
   console.log('mutant killed: 811ed8b missing script deny rule');
 });
 
@@ -102,7 +103,7 @@ function databaseCiRule(workflow) {
   assert.equal(new URL(url[1]).searchParams.get('allowPublicKeyRetrieval'), 'true', 'bundled mysql must negotiate its auth key');
 }
 
-test('property: the MySQL CI connection has database-creation rights, runner access and key negotiation', () => {
+test('property: the MySQL CI connection has database-creation rights, runner access and key negotiation', async () => {
   const workflow = source('.github/workflows/ci.yml');
   databaseCiRule(workflow);
   for (const [id, change] of [
@@ -110,7 +111,7 @@ test('property: the MySQL CI connection has database-creation rights, runner acc
     ['18f4da4', (text) => text.replace("MYSQL_ROOT_HOST: '%'", "MYSQL_ROOT_HOST: 'localhost'")],
     ['1417bdd', (text) => text.replace('?allowPublicKeyRetrieval=true', '')],
   ]) {
-    assert.throws(() => databaseCiRule(change(workflow)), { code: 'ERR_ASSERTION' });
+    await throwMutant(id, () => databaseCiRule(change(workflow)), { code: 'ERR_ASSERTION' });
     console.log(`mutant killed: ${id} MySQL deployment connection contract`);
   }
   for (const filename of ['docker-compose.mysql.yml', 'scripts/ci-docker-smoke.sh']) {

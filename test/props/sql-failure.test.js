@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { replay } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
@@ -33,7 +34,7 @@ test('property: verify mode never compares a committed snapshot with pending con
     after: '  const before = markCount;' };
   // 同时去掉 readAll 后的第二次检查，恢复“直接比较并发内存”的缺陷。
   const second = { id: '4653953-after-read', file: 'src/db.js', before: '  if (markCount !== before || isDirty()) return;', after: '' };
-  await assert.rejects(() => replay({}, concurrentRule, { mutant: [mutant, second] }), { code: 'storage_inconsistent' });
+  await rejectMutant('4653953', () => replay({}, concurrentRule, { mutant: [mutant, second] }), { code: 'storage_inconsistent' });
   console.log('mutant killed: 4653953 verification against dirty concurrent memory');
 });
 
@@ -78,6 +79,6 @@ test('property: exhausted retries latch failure, preserve earlier SQL and refuse
   const mutant = { id: 'ad9c544', file: 'src/db.js',
     before: "      failed = last instanceof Error ? last : new Error('数据库提交失败');\n      failed.code = failed.code || 'storage_unavailable';\n      throw failed;",
     after: '      throw last;' };
-  await assert.rejects(() => replay({}, failStopRule, { mutant }), /permanent failure must latch fail-stop/);
+  await rejectMutant('ad9c544', () => replay({}, failStopRule, { mutant }), /permanent failure must latch fail-stop/);
   console.log('mutant killed: ad9c544 commit failure without a failure latch');
 });

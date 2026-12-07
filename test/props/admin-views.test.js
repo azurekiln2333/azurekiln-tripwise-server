@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { loadApi } = require('../helpers/web-sandbox');
+const { rejectMutant, throwMutant } = require('./mutants');
 
 function views(mutant) {
   const api = loadApi({ href: 'https://trip.example.com/admin' });
@@ -65,7 +66,7 @@ async function signOutRule(mutant) {
 
 test('property: sign-out reflects every combination of the latest login-method switches', async () => {
   await signOutRule();
-  await assert.rejects(() => signOutRule({
+  await rejectMutant('29472f1', () => signOutRule({
     before: '    try { S.auth = await TW.authConfig({ force: true }); } catch (_) { /* 保留旧快照，至少不阻断登录 */ }', after: '',
   }), /sign out must re-read/);
   console.log('mutant killed: 29472f1 cached login methods on sign out');
@@ -83,9 +84,9 @@ function phaseRule(mutant) {
   }
 }
 
-test('property: every authentication phase renders its own card independent of the previous phase', () => {
+test('property: every authentication phase renders its own card independent of the previous phase', async () => {
   phaseRule();
-  assert.throws(() => phaseRule({ before: '    const state = phase || S.phase;', after: '    const state = S.phase;' }), /requested phase/);
+  await throwMutant('e9d1d36', () => phaseRule({ before: '    const state = phase || S.phase;', after: '    const state = S.phase;' }), /requested phase/);
   console.log('mutant killed: e9d1d36 rendering the previous phase');
 });
 
@@ -115,9 +116,9 @@ function callbackRule(mutant) {
   }
 }
 
-test('property: custom callback toggles editability in place and clearing sends an explicit empty value', () => {
+test('property: custom callback toggles editability in place and clearing sends an explicit empty value', async () => {
   callbackRule();
-  assert.throws(() => callbackRule({ before: "(S.ssoDraft.customCallback ? '' : ' readonly')", after: "' readonly'" }), /custom callback must be editable/);
-  assert.throws(() => callbackRule({ before: "    else if (!d.customCallback) body.callbackUrl = '';", after: '' }), /must clear/);
+  await throwMutant('03d408b-edit', () => callbackRule({ before: "(S.ssoDraft.customCallback ? '' : ' readonly')", after: "' readonly'" }), /custom callback must be editable/);
+  await throwMutant('03d408b-clear', () => callbackRule({ before: "    else if (!d.customCallback) body.callbackUrl = '';", after: '' }), /must clear/);
   console.log('mutant killed: 03d408b readonly callback and omitted clear value');
 });

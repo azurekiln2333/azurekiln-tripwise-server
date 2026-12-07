@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { exhaust } = require('../helpers/prop');
 const { replay, routes, call } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
@@ -56,7 +57,7 @@ test('property: old access and refresh never revive after any administrative ses
   const count = await exhaust('session changes survive restart', ops, 2, (sequence) =>
     replay(data(), (w) => sessionRule(w, sequence)));
   assert.equal(count, 13);
-  await assert.rejects(() => replay(data(), (w) => sessionRule(w, ['password']), { mutant: {
+  await rejectMutant('54d6230', () => replay(data(), (w) => sessionRule(w, ['password']), { mutant: {
     id: '54d6230/64b21b0', file: 'src/auth.js', before: 'function tokenIsCurrent(payload, user) {',
     after: 'function tokenIsCurrent(payload, user) { return true;\n',
   } }), { code: 'ERR_ASSERTION' });
@@ -125,14 +126,71 @@ test('property: repeated resets in one millisecond monotonically advance the ses
 });
 
 test('property: even a correctly signed expired refresh cannot mint credentials', async () => {
-  await replay(data(), async (w) => {
+  async function rule(w) {
     const handlers = routes(w, 'auth');
     for (const secondsAgo of [0, 1, 60, 3600]) {
-      const token = w.jwt.sign({ sub: USER.id, typ: 'refresh', jti: `expired-${secondsAgo}`,
+      const token = w.jwt.sign({ iss: w.config.jwtIssuer, sub: USER.id, typ: 'refresh', jti: `expired-${secondsAgo}`,
         exp: Math.floor(Date.now() / 1000) - secondsAgo }, w.config.jwtSecret, w.config.jwtIssuer);
       const result = await call(w, handlers, 'POST /api/auth/refresh', { body: { refresh_token: token } });
       assert.equal(result.status, 401);
       assert.equal(result.body.access_token, undefined);
     }
-  });
+  }
+  await replay(data(), rule);
+  await rejectMutant('8f6bd94-expiry', () => replay(data(), rule, { mutant: {
+    id: '8f6bd94-expiry', file: 'src/routes/auth.js',
+    before: "  if (payload && typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000)) {", after: '  if (false) {',
+  } }));
+});
+
+async function deletedRule(w, recreate) {
+  const old = w.auth.issueLocalTokens(w.db.findUserById(USER.id));
+  assert.ok(await w.auth.authenticate(bearer(old.access_token)));
+  w.db.deleteUser(USER.id);
+  if (recreate) w.db.createUser({ account: USER.account, nickname: USER.nickname });
+  await w.restart();
+  assert.equal(await w.auth.authenticate(bearer(old.access_token)), null, 'deleted identity must not be authenticated');
+  assert.equal((await call(w, routes(w, 'auth'), 'POST /api/auth/refresh', { body: { refresh_token: old.refresh_token } })).status, 401);
+}
+
+test('property: deletion and same-account recreation never rebind an old token to a new identity', async () => {
+  for (const recreate of [false, true]) await replay(data(), (w) => deletedRule(w, recreate));
+  await rejectMutant('2276a65', () => replay(data(), (w) => deletedRule(w, false), { mutant: {
+    id: '2276a65', file: 'src/auth.js', before: '  const user = db.findUserById(local.sub);',
+    after: '  const user = db.findUserById(local.sub);\n  if (!user) return { sub: local.sub, user: null };',
+  } }));
+  await rejectMutant('3e44efe', () => replay(data(), (w) => deletedRule(w, true), { mutant: {
+    id: '3e44efe', file: 'src/auth.js', before: '  const user = db.findUserById(local.sub);',
+    after: '  const user = db.findUserById(local.sub) || db.findUserByAccount(local.account);',
+  } }));
+});
+
+test('property: authoritative session versions reject future-iat credentials from an obsolete session', async () => {
+  async function rule(w) {
+    const user = w.db.findUserById(USER.id);
+    w.auth.invalidateSessions(user);
+    const stale = w.jwt.sign({ iss: w.config.jwtIssuer, sub: user.id, typ: 'access', session: null,
+      iat: Date.now() / 1000 + 60, exp: Date.now() / 1000 + 3600 }, w.config.jwtSecret);
+    assert.equal(await w.auth.authenticate(bearer(stale)), null);
+    assert.ok(await w.auth.authenticate(bearer(w.auth.issueLocalTokens(user).access_token)));
+  }
+  await replay(data(), rule);
+  await rejectMutant('64b21b0', () => replay(data(), rule, { mutant: {
+    id: '64b21b0', file: 'src/auth.js', before: '  if (payload.session !== user.tokensValidAfter) return false;', after: '',
+  } }));
+});
+
+test('property: local logout revokes access and refresh without consulting an upstream service', async () => {
+  async function rule(w) {
+    const tokens = w.auth.issueLocalTokens(w.db.findUserById(USER.id));
+    const result = await call(w, routes(w, 'auth'), 'POST /api/auth/logout', { body: tokens });
+    assert.equal(result.status, 200);
+    await w.restart();
+    assert.deepEqual(await usability(w, tokens), { access: false, refresh: false });
+  }
+  await replay(data(), rule);
+  await rejectMutant('434b379-logout', () => replay(data(), rule, { mutant: {
+    id: '434b379-logout', file: 'src/routes/auth.js',
+    before: '  if (localRefresh && localRefresh.jti) db.revokeToken(localRefresh.jti, localRefresh.exp);\n  if (localAccess && localAccess.jti) db.revokeToken(localAccess.jti, localAccess.exp);', after: '',
+  } }));
 });

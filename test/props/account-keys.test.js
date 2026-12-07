@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 const { check, gen } = require('../helpers/prop');
+const { rejectMutant } = require('./mutants');
 
 // 纯函数的 mutant 也只在内存编译，不改工作树、不 require db/config。
 function load(relative, replace) {
@@ -54,7 +55,7 @@ test('property: every accepted account survives lowercase and UTF-8 within the S
     { id: 'd0fb204-length', before: '  if ([...key].length > MAX_ACCOUNT) return `账号不能超过 ${MAX_ACCOUNT} 个字符`;', after: '' },
     { id: 'd0fb204-control', before: "  if (CONTROL_RE.test(key)) return '账号不能包含控制字符';", after: '' },
   ]) {
-    await assert.rejects(() => accountProperty(load('src/validators.js', change)), /accepted account/);
+    await rejectMutant(change.id, () => accountProperty(load('src/validators.js', change)), /accepted account/);
     console.log(`mutant killed: ${change.id}`);
   }
 });
@@ -79,15 +80,15 @@ async function upstreamProperty(accounts) {
 
 test('property: Huawei account allocation isolates case-only IDs and always returns a bounded writable key', async () => {
   await upstreamProperty(load('src/accounts.js'));
-  await assert.rejects(() => upstreamProperty(load('src/accounts.js', {
+  await rejectMutant('991a052', () => upstreamProperty(load('src/accounts.js', {
     id: '991a052', before: '  if (!taken(candidate)) return candidate;', after: '  return candidate;',
   })), /upstream identities collided/);
   console.log('mutant killed: 991a052 ignoring case-folded account occupancy');
   // 前两次华为修复已经被专用分配器替代，重建旧的直接拼接算法作为等价 mutant。
-  await assert.rejects(() => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) => (prefix + raw).toLowerCase() }),
+  await rejectMutant('160c594-collision', () => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) => (prefix + raw).toLowerCase() }),
     /upstream identities collided/);
   let sequence = 0;
-  await assert.rejects(() => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) =>
+  await rejectMutant('160c594-unsafe', () => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) =>
     (prefix + raw).toLowerCase() + String(sequence++) }), /unsafe derived account/);
   console.log('mutant killed: 160c594 unsanitized Huawei key (equivalent deleted algorithm)');
 });

@@ -19,17 +19,20 @@ const vm = require('node:vm');
 const { check, gen } = require('../helpers/prop');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { startServer } = require('../helpers/server');
-const { loadApi, response } = require('../helpers/web-sandbox');
+const { response } = require('../helpers/web-sandbox');
+const { browser, mutate } = require('./browser');
+const { replay, routes, call } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 const admin = { id: 'u-admin', account: 'admin@example.com', nickname: '管理员', source: 'local', role: 'admin' };
 const tokens = { access_token: 'admin-access', refresh_token: 'admin-refresh', expires_in: 120, user: admin };
 const adminSource = fs.readFileSync(path.resolve(__dirname, '../../web/assets/admin-api.js'), 'utf8');
 
-async function demoAdmin(href = 'https://trip.example.com/admin?demo=1') {
-  const api = loadApi({ href, fetchImpl: (url) => (String(url).endsWith('/api/health')
+async function demoAdmin(href = 'https://trip.example.com/admin?demo=1', changes = {}) {
+  const api = browser({ href, fetchImpl: (url) => (String(url).endsWith('/api/health')
     ? response(200, { status: 'ok', service: 'tripwise', authMode: 'local' })
-    : response(200, {})) });
-  vm.runInContext(adminSource, api.context, { filename: 'admin-api.js' });
+    : response(200, {})) }, changes.api);
+  vm.runInContext(mutate(adminSource, changes.admin), api.context, { filename: 'admin-api.js' });
   await api.TW.connect();
   await api.TW.login('13800138000', 'tripwise');
   return api;
@@ -74,17 +77,21 @@ test('property: a destination id is accepted only when it is a short lowercase s
 });
 
 test('property: demo user writes match the server contract for roles and sessions', async () => {
-  const roles = gen.frequency([3, undefined], [1, 'admin'], [1, 'user']);
-  await check('demo user roles', roles, async (role, rng) => {
-    const api = await demoAdmin();
-    const body = { account: `prop${Math.floor(rng() * 1e6)}@example.com`, nickname: '属性用户', password: 'secret1' };
-    if (role !== undefined) body.role = role;
-    const created = await api.TW.admin.users.create(body);
-    // 与服务端 createUser 一致：role 缺省是 user，不是创建者的 admin。
-    assert.equal(created.user.role, role === undefined ? 'user' : role);
-    const list = await api.TW.admin.users.list({ pageSize: 100 });
-    assert.equal(list.items.find((item) => item.id === created.user.id).role, created.user.role);
-  }, { runs: 8 });
+  async function rule(changes) {
+    const api = await demoAdmin(undefined, changes);
+    for (const role of [undefined, 'user', 'admin']) {
+      const body = { account: `prop-${String(role)}@example.com`, nickname: '属性用户', password: 'secret1' };
+      if (role !== undefined) body.role = role;
+      const created = await api.TW.admin.users.create(body);
+      assert.equal(created.user.role, role === undefined ? 'user' : role);
+      const list = await api.TW.admin.users.list({ pageSize: 100 });
+      assert.equal(list.items.find((item) => item.id === created.user.id).role, created.user.role);
+    }
+  }
+  await rule();
+  await rejectMutant('945342e-role', () => rule({ admin: {
+    id: '945342e-role', before: "role: body.role === undefined ? 'user' : body.role", after: "role: body.role === undefined ? 'admin' : body.role",
+  } }));
 });
 
 test('property: demo user changes invalidate sessions exactly like the server does', async () => {
@@ -108,16 +115,21 @@ test('property: demo user changes invalidate sessions exactly like the server do
 });
 
 test('property: demo destination filters honour published as boolean or string, like the server', async () => {
-  const flag = gen.oneOf(true, false, 'true', 'false');
-  await check('demo published filter', flag, async (published) => {
-    const api = await demoAdmin();
+  async function rule(changes) {
+    const api = await demoAdmin(undefined, changes);
     const first = (await api.TW.admin.destinations.list({ pageSize: 100 })).items[0];
     await api.TW.admin.destinations.update(first.id, { published: false });
-    const items = (await api.TW.admin.destinations.list({ published, pageSize: 100 })).items;
-    const want = published === true || published === 'true';
-    assert.equal(items.some((item) => item.id === first.id), !want, `published=${JSON.stringify(published)}`);
-    for (const item of items) assert.equal(item.published !== false, want);
-  }, { runs: 6 });
+    for (const published of [false, true, 'false', 'true']) {
+      const items = (await api.TW.admin.destinations.list({ published, pageSize: 100 })).items;
+      const want = published === true || published === 'true';
+      assert.equal(items.some((item) => item.id === first.id), !want, `published=${JSON.stringify(published)}`);
+      for (const item of items) assert.equal(item.published !== false, want);
+    }
+  }
+  await rule();
+  await rejectMutant('5ff923f-filter', () => rule({ admin: {
+    id: '5ff923f-filter', before: "q.published === false || q.published === 'false' ? false : null", after: "q.published === 'false' ? false : null",
+  } }));
 });
 
 test('property: a partial demo destination update never drops untouched fields', async () => {
@@ -136,4 +148,22 @@ test('property: a partial demo destination update never drops untouched fields',
     }
     for (const [key, value] of Object.entries(changes)) assert.deepEqual(JSON.parse(JSON.stringify(after[key])), value);
   }, { runs: 8 });
+});
+
+test('property: numeric destination ids never enter the routable catalog', async () => {
+  if (bailWithoutDatabase()) return;
+  const owner = { id: 'prop-admin', account: 'root@prop.test', role: 'admin' };
+  async function rule(w) {
+    for (const id of [12, 123, 123456]) {
+      const result = await call(w, routes(w, 'admin'), 'POST /api/admin/destinations', {
+        actor: w.db.findUserById(owner.id), body: { id, name: `城市-${id}`, region: '测试', summary: '测试', suggestedDays: 1 },
+      });
+      assert.equal(result.status, 400);
+    }
+  }
+  await replay({ users: [owner] }, rule);
+  await rejectMutant('60dfb85-slug', () => replay({ users: [owner] }, rule, { mutant: {
+    id: '60dfb85-slug', file: 'src/routes/admin.js', before: "typeof out.id !== 'string' || !/^[a-z0-9-]{2,40}$/.test(out.id)",
+    after: '!/^[a-z0-9-]{2,40}$/.test(out.id)',
+  } }));
 });

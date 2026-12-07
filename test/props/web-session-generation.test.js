@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { check, gen } = require('../helpers/prop');
 const { response } = require('../helpers/web-sandbox');
 const { browser } = require('./browser');
+const { rejectMutant } = require('./mutants');
 
 const USER = { id: 'u-1', account: 'user@example.test', role: 'user' };
 const OTHER = { id: 'u-2', account: 'other@example.test', role: 'user' };
@@ -69,8 +70,8 @@ async function concurrentRule(mutant) {
 
 test('property: concurrent expired requests all reuse the rotated credentials without losing identity', async () => {
   await concurrentRule();
-  await assert.rejects(() => concurrentRule({ id: 'c5cb7b0', before: '  function setSession(data) {',
-    after: '  function setSession(data) { sessionGeneration++;' }));
+  await rejectMutant('c5cb7b0', () => concurrentRule({ id: 'c5cb7b0', before: '  function setSession(data) {',
+    after: '  function setSession(data) { sessionGeneration++;' }), /session_changed|登录状态已改变/);
   console.log('mutant killed: c5cb7b0 treating rotation as an identity change');
 });
 
@@ -94,7 +95,7 @@ async function staleRule(action, mutant) {
 
 test('property: refresh responses after logout, re-login or service switch never restore the old session', async () => {
   for (const action of ['logout', 'relogin', 'switch']) await staleRule(action);
-  await assert.rejects(() => staleRule('logout', { id: '48dfda7',
+  await rejectMutant('48dfda7', () => staleRule('logout', { id: '48dfda7',
     before: '        if (!sameIdentity(expectedSession, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) return false;', after: '' }),
   /late refresh resurrected/);
   console.log('mutant killed: 48dfda7 accepting a stale successful refresh');
@@ -119,7 +120,7 @@ async function delayed401Rule(mutant) {
 
 test('property: a 401 arriving after another rotation retries the current token exactly once', async () => {
   await delayed401Rule();
-  await assert.rejects(() => delayed401Rule({ id: '30112b9',
+  await rejectMutant('30112b9', () => delayed401Rule({ id: '30112b9',
     before: '      const rotated = session && session.access_token !== requestSession.access_token;', after: '      const rotated = false;' }),
   (error) => error.code === 'session_expired' || (error.code === 'ERR_ASSERTION' && /without another refresh/.test(error.message)));
   console.log('mutant killed: 30112b9 refreshing again instead of retrying the current token');
@@ -148,7 +149,7 @@ async function reloginRule(mutant) {
 
 test('property: re-login to the same account starts its own refresh generation', async () => {
   await reloginRule();
-  await assert.rejects(() => reloginRule([
+  await rejectMutant('baf4249/0aad42c', () => reloginRule([
     { id: 'baf4249', before: '        && refreshing.authGeneration === expectedAuthGeneration\n', after: '' },
     { id: '0aad42c', before: '        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration, expectedAuthGeneration)) {',
       after: '        && sameIdentity(refreshing.session, expectedSessionGeneration, expectedConnectionGeneration)) {' },

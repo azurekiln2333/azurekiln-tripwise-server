@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { bailWithoutDatabase } = require('../helpers/db');
 const { check, gen } = require('../helpers/prop');
 const { replay } = require('./helpers');
+const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
@@ -38,7 +39,7 @@ async function dirtyRule(w, count) {
 
 test('property: writes marked during a suspended commit reach the next transaction and restart', async () => {
   await check('dirty swap', gen.int(1, 5), (count) => replay({}, (w) => dirtyRule(w, count)), { runs: 3 });
-  await assert.rejects(() => replay({}, (w) => dirtyRule(w, 2), { verify: false, mutant: DIRTY_CLEAR }), /marks made during write/);
+  await rejectMutant('2fd3a75', () => replay({}, (w) => dirtyRule(w, 2), { verify: false, mutant: DIRTY_CLEAR }), /marks made during write/);
   console.log('mutant killed: 2fd3a75 dirty.clear after concurrent marks');
 });
 
@@ -57,7 +58,7 @@ async function replacementRule(w) {
 test('property: deleting and recreating an account in one transaction never hits uniqueness', async () => {
   await replay({}, replacementRule);
   const dialect = process.env.TEST_DATABASE_URL.startsWith('mysql') ? 'mysql' : 'postgres';
-  await assert.rejects(() => replay({}, replacementRule, { mutant: DELETE_LAST.find((entry) => entry.file.endsWith(`${dialect}.js`)) }),
+  await rejectMutant('2917a6a', () => replay({}, replacementRule, { mutant: DELETE_LAST.find((entry) => entry.file.endsWith(`${dialect}.js`)) }),
     (error) => error.code === '23505' || error.code === 'ER_DUP_ENTRY' || error.code === 'ERR_ASSERTION' || error.code === 'storage_inconsistent');
   console.log('mutant killed: 2917a6a upsert before delete');
 });
@@ -79,7 +80,7 @@ test('property: SQL uniqueness preserves case, accent, normalization and trailin
     const change = mutant('c1380f5', 'src/store/schema.js',
       "const MIGRATIONS = [\n  { version: 1, postgres: POSTGRES, mysql: MYSQL },",
       "const MIGRATIONS = [\n  { version: 1, postgres: POSTGRES, mysql: MYSQL.map((sql) => sql.replaceAll('utf8mb4_0900_bin', 'utf8mb4_0900_ai_ci')) },");
-    await assert.rejects(() => replay({}, exactAccountsRule, { verify: false, mutant: change }),
+    await rejectMutant('c1380f5', () => replay({}, exactAccountsRule, { verify: false, mutant: change }),
       (error) => error.code === 'ERR_ASSERTION' || error.code === 'ER_DUP_ENTRY');
     console.log('mutant killed: c1380f5 accent/case-insensitive mysql schema');
   }
@@ -109,7 +110,7 @@ test('property: JSON document fields round trip arbitrary UTF-16 including NUL a
     // 把最初的 doc TEXT 改回 jsonb；pg 的 jsonb 拒绝合法 JSON 里的 \u0000。
     change.before = 'const MYSQL = [';
     change.after = "for (let i = 0; i < POSTGRES.length; i += 1) POSTGRES[i] = POSTGRES[i].replace('doc TEXT', 'doc JSONB');\nconst MYSQL = [";
-    await assert.rejects(() => replay({}, (w) => documentRule(w, '\0'), { mutant: change }), { code: '22P05' });
+    await rejectMutant('977bb19', () => replay({}, (w) => documentRule(w, '\0'), { mutant: change }), { code: '22P05' });
     console.log('mutant killed: 977bb19 jsonb documents reject NUL');
   }
 });
@@ -148,7 +149,7 @@ test('property: updates preserve insertion order and reinserted records move to 
   await replay({}, (w) => orderRule(w, ids));
   const dialect = process.env.TEST_DATABASE_URL.startsWith('mysql') ? 'mysql' : 'postgres';
   const change = mutant('cb99d9b', `src/store/${dialect}.js`, 'SELECT doc FROM tw_trips ORDER BY seq', 'SELECT doc FROM tw_trips ORDER BY id');
-  await assert.rejects(() => replay({}, (w) => orderRule(w, ids), { mutant: change }), { code: 'ERR_ASSERTION' });
+  await rejectMutant('cb99d9b', () => replay({}, (w) => orderRule(w, ids), { mutant: change }), { code: 'ERR_ASSERTION' });
   console.log('mutant killed: cb99d9b primary-key order instead of insertion order');
 });
 
@@ -169,7 +170,7 @@ test('property: startup event pruning persists the newest thousand and remains i
   await replay({}, pruneRule);
   const change = mutant('09c0e6c', 'src/db.js', '    state = normalize(await created.readAll());\n    migrate(state);',
     '    state = normalize(await created.readAll());\n    dirty.clear();\n    migrate(state);');
-  await assert.rejects(() => replay({}, pruneRule, { verify: false, mutant: change }), /startup pruning/);
+  await rejectMutant('09c0e6c', () => replay({}, pruneRule, { verify: false, mutant: change }), /startup pruning/);
   console.log('mutant killed: 09c0e6c clearing startup deletion marks');
 });
 
@@ -182,6 +183,6 @@ test('property: restoring a wrapped writer is safe even after its database was c
   }
   await replay({}, rule);
   const change = mutant('cd05242', 'src/db.js', '  return () => { target.write = realWrite; };', '  return () => { adapter.write = realWrite; };');
-  await assert.rejects(() => replay({}, rule, { mutant: change }), { code: 'ERR_ASSERTION' });
+  await rejectMutant('cd05242', () => replay({}, rule, { mutant: change }), { code: 'ERR_ASSERTION' });
   console.log('mutant killed: cd05242 restoration dereferences closed singleton');
 });
