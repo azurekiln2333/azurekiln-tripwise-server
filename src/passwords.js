@@ -28,10 +28,14 @@ async function verifyPassword(password, stored) {
   if (typeof stored !== 'string') return false;
   const parts = stored.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const saltHex = parts[1];
+  const hashHex = parts[2];
+  // 存储格式固定为 16 字节盐、32 字节密钥；拒绝空/截断 hex，避免零长度比较返回 true。
+  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(hashHex)) return false;
   try {
-    const salt = Buffer.from(parts[1], 'hex');
-    const expected = Buffer.from(parts[2], 'hex');
-    const actual = await scrypt(String(password), salt, expected.length, { N: COST });
+    const salt = Buffer.from(saltHex, 'hex');
+    const expected = Buffer.from(hashHex, 'hex');
+    const actual = await scrypt(String(password), salt, KEYLEN, { N: COST });
     return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   } catch (_) {
     return false;
