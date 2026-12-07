@@ -69,7 +69,7 @@ TRUST_PROXY=1
 
 ## 5. 只保留 SSO 登录
 
-1. 先在面板确认 SSO 已启用且 `configured` 为 true；
+1. 在面板填写并保存 SSO 提供方，勾选“开启 SSO 登录”，主动测试连接并完成一次实际登录；
 2. 用 SSO 登录一个会被提升为管理员的账号（`adminSubjects` / `adminEmails` 命中）；
 3. 在面板关闭「账号密码登录」「注册」「华为账号登录」。
 
