@@ -235,9 +235,11 @@ function failure() { return failed; }
  */
 function __wrapAdapterForTests(wrap) {
   if (!adapter) throw new Error('__wrapAdapterForTests 需要在 db.init() 之后调用');
-  const realWrite = adapter.write.bind(adapter);
-  adapter.write = wrap(realWrite);
-  return () => { adapter.write = realWrite; };
+  // 恢复函数绑定这一个适配器对象：db.close() 之后再恢复也不会碰到 null。
+  const target = adapter;
+  const realWrite = target.write.bind(target);
+  target.write = wrap(realWrite);
+  return () => { target.write = realWrite; };
 }
 
 function stable(value) {

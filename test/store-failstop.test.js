@@ -141,6 +141,7 @@ test('after a fail-stop the failed write is absent and earlier writes are presen
   // tw_trips 被本用例删掉了，readAll 读不到；先把表建回来再断言其余数据。
   await restoreTrips(database);
   const stored = await readAll(database.url);
-  assert.deepEqual(stored.users.map((user) => user.account), ['keep@example.com'], 'the 201 register must persist');
+  // 首次启动建的初始管理员在前，注册成功（201）的账号在后。
+  assert.deepEqual(stored.users.map((user) => user.account), ['admin@tripwise.local', 'keep@example.com'], 'the 201 register must persist');
   assert.deepEqual(stored.trips, [], 'the 503 trip must never reach the database');
 });
