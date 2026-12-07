@@ -1,5 +1,8 @@
 'use strict';
 
+// 先把 DATA_DIR 指到临时目录：任何测试进程里 require 的 src 模块都不会在仓库里建 data/。
+require('./tmp').useTempDataDir();
+
 const { openStore, dialectOf } = require('../../src/store');
 
 /**
@@ -11,6 +14,7 @@ const { openStore, dialectOf } = require('../../src/store');
  */
 
 let counter = 0;
+const quiet = { logger: { error() {}, warn() {}, log() {} } };
 
 function adminUrl() {
   const url = (process.env.TEST_DATABASE_URL || '').trim();
@@ -51,16 +55,44 @@ function quoteIdentifier(name, dialect) {
   return dialect === 'mysql' ? `\`${name}\`` : `"${name}"`;
 }
 
-async function withAdmin(sql) {
+// CI 的数据库服务可能还在启动：每个进程第一次建库前带重试地等它就绪。
+let ready = null;
+function waitForAdmin() {
+  if (!ready) ready = (async () => {
+    const store = openStore(adminUrl(), quiet);
+    try {
+      await store.connect({ timeoutMs: Number(process.env.TEST_DATABASE_TIMEOUT_MS || 30000), retryMs: 500 });
+    } finally {
+      await store.close().catch(() => {});
+    }
+  })();
+  return ready;
+}
+
+/** 用管理员连接执行一条语句（建库/删库）。 */
+async function adminQuery(sql) {
+  await waitForAdmin();
   const url = adminUrl();
   const dialect = dialectOf(url);
-  const store = openStore(url, { logger: { error() {}, warn() {}, log() {} } });
-  try {
-    await store.connect({ timeoutMs: Number(process.env.TEST_DATABASE_TIMEOUT_MS || 30000), retryMs: 500 });
-    return await sql({ store, dialect, url });
-  } finally {
-    await store.close().catch(() => {});
+  if (dialect === 'postgres') {
+    const { Client } = require('pg');
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try {
+      await client.query(sql(dialect));
+    } finally {
+      await client.end();
+    }
+  } else {
+    const mysql = require('mysql2/promise');
+    const connection = await mysql.createConnection({ uri: url });
+    try {
+      await connection.query(sql(dialect));
+    } finally {
+      await connection.end();
+    }
   }
+  return dialect;
 }
 
 /**
@@ -70,29 +102,10 @@ async function withAdmin(sql) {
 async function createDatabase() {
   counter += 1;
   const name = `tw_t_${process.pid}_${counter}`;
-  const dialect = await withAdmin(async ({ dialect: kind, url }) => {
-    if (kind === 'postgres') {
-      const { Client } = require('pg');
-      const client = new Client({ connectionString: url });
-      await client.connect();
-      try {
-        await client.query(`CREATE DATABASE ${quoteIdentifier(name, 'postgres')}`);
-      } finally {
-        await client.end();
-      }
-    } else {
-      const mysql = require('mysql2/promise');
-      const connection = await mysql.createConnection({ uri: url });
-      try {
-        await connection.query(`CREATE DATABASE IF NOT EXISTS ${quoteIdentifier(name, 'mysql')} `
-      // utf8mb4_0900_bin：NO PAD、逐字节比较，和 JS 的 === 一样；utf8mb4_bin 是 PAD SPACE（'a' 等于 'a '）。
-          + 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin');
-      } finally {
-        await connection.end();
-      }
-    }
-    return kind;
-  });
+  const dialect = await adminQuery((kind) => (kind === 'postgres'
+    ? `CREATE DATABASE ${quoteIdentifier(name, kind)}`
+    // utf8mb4_0900_bin：NO PAD、逐字节比较，和 JS 的 === 一样；utf8mb4_bin 是 PAD SPACE（'a' 等于 'a '）。
+    : `CREATE DATABASE IF NOT EXISTS ${quoteIdentifier(name, kind)} DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`));
   const parsed = new URL(adminUrl());
   parsed.pathname = `/${name}`;
   const url = parsed.toString();
@@ -100,77 +113,40 @@ async function createDatabase() {
     url,
     database: name,
     dialect,
-    drop: () => dropDatabase({ name, dialect, url }),
+    drop: () => dropDatabase({ name }),
   };
 }
 
-async function dropDatabase({ name, dialect }) {
-  await withAdmin(async ({ dialect: kind, url }) => {
-    if (kind === 'postgres') {
-      const { Client } = require('pg');
-      const client = new Client({ connectionString: url });
-      await client.connect();
-      try {
-        await client.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(name, 'postgres')} WITH (FORCE)`);
-      } finally {
-        await client.end();
-      }
-    } else {
-      const mysql = require('mysql2/promise');
-      const connection = await mysql.createConnection({ uri: url });
-      try {
-        await connection.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(name, 'mysql')}`);
-      } finally {
-        await connection.end();
-      }
-    }
-  });
+async function dropDatabase({ name }) {
+  await adminQuery((kind) => (kind === 'postgres'
+    ? `DROP DATABASE IF EXISTS ${quoteIdentifier(name, kind)} WITH (FORCE)`
+    : `DROP DATABASE IF EXISTS ${quoteIdentifier(name, kind)}`));
 }
 
 /**
- * 直接把初始数据写入测试库（复用 src/store 的写入函数），全程不涉及 db.json。
- * 形状与旧 db.json 一致：{ users, trips, favorites, destinations, settings, events }。
+ * 把给出的行直接写进测试库（建表后用 src/store 的写入函数），不补任何默认值：
+ * 默认设置、目的地播种都由服务启动时的迁移完成，和生产路径一致。
+ * 形状：{ users, trips, favorites, destinations, settings, events, revoked }。
  */
-async function seedDatabase(url, data) {
-  const { DEFAULTS: APP_SETTINGS_DEFAULTS } = require('../../src/app-settings');
-  const { kDestinations } = require('../../src/catalog');
-  const store = openStore(url, { logger: { error() {}, warn() {}, log() {} } });
+async function seedDatabase(url, data = {}) {
+  const store = openStore(url, quiet);
   await store.connect({ timeoutMs: Number(process.env.TEST_DATABASE_TIMEOUT_MS || 30000), retryMs: 500 });
   try {
     await store.migrate();
-    const now = new Date().toISOString();
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
     const change = {};
-    const users = Array.isArray(data.users) ? data.users : [];
-    const trips = Array.isArray(data.trips) ? data.trips : [];
-    const destinations = Array.isArray(data.destinations) && data.destinations.length
-      ? data.destinations
-      : kDestinations.map((destination) => ({ ...structuredClone(destination), published: true, image: null, createdAt: now, updatedAt: now }));
-    const settings = { ...(data.settings && typeof data.settings === 'object' ? data.settings : {}) };
-    for (const key of ['loginMethods', 'sso', ...Object.keys(APP_SETTINGS_DEFAULTS)]) {
-      if (!settings[key] || typeof settings[key] !== 'object' || Array.isArray(settings[key])) settings[key] = {};
-    }
-    settings.loginMethods = { password: true, register: true, huawei: true, ...(settings.loginMethods || {}) };
-    settings.sso = { ...(settings.sso || {}) };
-    for (const [group, defaults] of Object.entries(APP_SETTINGS_DEFAULTS)) {
-      settings[group] = { ...structuredClone(defaults), ...(settings[group] || {}) };
-    }
-    if (settings.destinationsSeeded !== true) settings.destinationsSeeded = true;
-    const favorites = data.favorites && typeof data.favorites === 'object' ? data.favorites : {};
-    const events = Array.isArray(data.events) ? data.events.slice(0, 1000) : [];
-    const revoked = (Array.isArray(data.revoked) ? data.revoked : []).map((entry) => (
+    const add = (collection, set) => { if (set.length) change[collection] = { set, del: [] }; };
+    add('users', list(data.users));
+    add('trips', list(data.trips));
+    add('favorites', Object.entries(object(data.favorites)).map(([userId, ids]) => ({ userId, ids })));
+    add('destinations', list(data.destinations));
+    add('settings', Object.entries(object(data.settings)).map(([name, value]) => ({ name, value })));
+    add('events', list(data.events).slice(0, 1000));
+    add('revoked', list(data.revoked).map((entry) => (
       typeof entry === 'string' ? { jti: entry, exp: 0 } : { jti: entry.jti, exp: Math.floor(Number(entry.exp) || 0) }
-    )).filter((entry) => entry.jti);
-
-    if (users.length) change.users = { set: users, del: [] };
-    if (trips.length) change.trips = { set: trips, del: [] };
-    if (Object.keys(favorites).length) {
-      change.favorites = { set: Object.entries(favorites).map(([userId, ids]) => ({ userId, ids })), del: [] };
-    }
-    change.destinations = { set: destinations, del: [] };
-    change.settings = { set: Object.entries(settings).map(([name, value]) => ({ name, value })), del: [] };
-    if (events.length) change.events = { set: events, del: [] };
-    if (revoked.length) change.revoked = { set: revoked, del: [] };
-    await store.write(change);
+    )).filter((entry) => entry.jti));
+    if (Object.keys(change).length) await store.write(change);
   } finally {
     await store.close().catch(() => {});
   }

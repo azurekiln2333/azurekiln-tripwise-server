@@ -27,27 +27,29 @@ test('records marked dirty while a write is in flight stay dirty for the next fl
   await db.init();
   t.after(() => db.close().catch(() => {}));
 
-  let gateResolve = null;
-  const gate = new Promise((resolve) => { gateResolve = resolve; });
-  let writes = 0;
-  let stallAt = 0;
-  // 包装**正在使用**的适配器：再 openStore + lock 会撞上自己的实例锁。
+  // 第一次提交挂住：模拟“写事务进行中”。
+  // 只能在 write 真正开始时放行 gate，所以用拦截器把 flush 的写事务卡在数据库前。
+  const gate = { resolve: null, promise: null };
+  gate.promise = new Promise((resolve) => { gate.resolve = resolve; });
+  let pendingGate = false;
   const restore = db.__wrapAdapterForTests((realWrite) => async (changes) => {
-    writes += 1;
-    if (writes === stallAt) await gate;
+    if (pendingGate) {
+      pendingGate = false;
+      await gate.promise;
+    }
     return realWrite(changes);
   });
   t.after(restore);
 
-  // 第一次提交挂住：模拟“写事务进行中”。stallAt 必须在标记之前设好，
-  // 否则首次 flush（初始设置）早就把计数用掉了。
-  stallAt = writes + 1;
   db.createUser({ account: 'first@example.com', nickname: '第一个' });
+  pendingGate = true;
   const inFlight = db.flush();
   // 提交还在等数据库时，另一个请求标记了新的记录，它属于下一次提交。
+  // 直接调 mark 路径（createUser）避免依赖事件循环时序。
+  await new Promise((resolve) => setImmediate(resolve));
   db.createUser({ account: 'second@example.com', nickname: '第二个' });
   assert.equal(db.isDirty(), true, 'the newly marked record is dirty while the write is in flight');
-  gateResolve();
+  gate.resolve();
   await inFlight;
 
   // 修复前这里 dirty.clear() 会把 second 一起丢掉：它永远不落库，但请求已收到 200。

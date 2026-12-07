@@ -27,26 +27,26 @@ const legacyUser = {
 
 test('legacy gateway user records stay manageable and cascade on delete', async (t) => {
   if (!databaseOrSkip(t)) return;
-  let server;
-  // 同一个测试库要在服务停止后继续被读取/重启，所以由测试自己回收。
+  // 同一个测试库要在服务停止后继续被读取/重启，所以由测试自己建库、回收。
   const database = await createDatabase();
-  t.after(() => database.drop().catch(() => {}));
-  t.after(async () => { if (server) await server.stop(); });
+  let server = null;
+  t.after(async () => {
+    if (server) await server.stop();
+    await database.drop().catch(() => {});
+  });
 
-  server = await startServer({}, {
+  server = await startServer({ DATABASE_URL: database.url }, {
     users: [
       { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: passwords.hashPassword('test-only-password') },
       legacyUser,
     ],
     trips: [{ id: 'legacy-trip', userId: legacyUser.gatewaySub, title: '旧行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02' }],
     favorites: { [legacyUser.gatewaySub]: ['kyoto'] },
-  }, { dropDatabase: false });
-  const serverUrl = server.database;
+  });
 
   // 独立进程读取真实 db.load()，验证旧网关归属映射仍可解析。
-  // 实例锁是互斥的：先停服务再读。
-  await server.stop();
-  server = await startServer({ DATABASE_URL: serverUrl });
+  // db.init() 要取实例锁：先停服务（保留库），读完再重启。
+  await server.halt();
   const loaded = await runScript(`
     const assert = require('node:assert/strict');
     const db = require('./src/db');
@@ -62,8 +62,9 @@ test('legacy gateway user records stay manageable and cascade on delete', async 
       assert.equal(Object.hasOwn(db, name), false);
     }
     await db.close();
-  `, { DATABASE_URL: serverUrl });
+  `, { DATABASE_URL: database.url });
   assert.equal(loaded.status, 0, loaded.stderr);
+  await server.restart();
 
   const login = await request(server, 'POST', '/api/auth/login', { account: 'admin@example.com', password: 'test-only-password' });
   assert.equal(login.status, 200);
@@ -91,8 +92,7 @@ test('legacy gateway user records stay manageable and cascade on delete', async 
   assert.equal((await request(server, 'GET', '/api/admin/trips?userId=' + legacyUser.gatewaySub, undefined, token)).data.total, 0);
 
   // 删除必须已提交到数据库（响应返回即已提交）：停服务后再单独读一次。
-  await server.stop();
-  server = null;
+  await server.halt();
   const stored = await runScript(`
     const assert = require('node:assert/strict');
     const db = require('./src/db');
@@ -101,6 +101,6 @@ test('legacy gateway user records stay manageable and cascade on delete', async 
     assert.equal(db.findTrip('legacy-trip'), null);
     assert.equal(Object.hasOwn(db.load().favorites, 'legacy-upstream-sub'), false);
     await db.close();
-  `, { DATABASE_URL: serverUrl });
+  `, { DATABASE_URL: database.url });
   assert.equal(stored.status, 0, stored.stderr);
 });

@@ -18,10 +18,9 @@ async function request(server, method, url, body, token) {
 
 const INITIAL_ADMIN_RE = /初始管理员账号 (\S+) 初始密码 ([A-Za-z0-9_-]{16,})/;
 
-/** 实例锁是互斥的：读库前必须先停掉持有锁的服务进程。 */
+/** 读库不取实例锁：服务运行时也能直接读（响应返回即已提交）。 */
 async function readAll(server) {
   const { openStore } = require('../src/store');
-  await server.stop();
   const store = openStore(server.database);
   try {
     await store.connect({ timeoutMs: 5000, retryMs: 200 });
@@ -48,6 +47,7 @@ test('ADMIN_ACCOUNTS is ignored: registration never grants admin', async (t) => 
 test('first start creates an admin whose initial password appears only in the startup log', async (t) => {
   if (!databaseOrSkip(t)) return;
   const first = await startServer();
+  t.after(() => first.stop());
   const match = INITIAL_ADMIN_RE.exec(first.output());
   assert.ok(match, 'initial admin line missing: ' + first.output());
   const [, account, password] = match;
@@ -60,26 +60,25 @@ test('first start creates an admin whose initial password appears only in the st
   const event = events.body.items.find((item) => item.action === 'user.bootstrap_admin');
   assert.ok(event);
   assert.equal(JSON.stringify(event).includes(password), false);
-  await first.stop();
   // 数据库只存哈希，明文密码不存在于任何行。
   for (const user of (await readAll(first)).users) {
     assert.ok(!JSON.stringify(user).includes(password));
   }
 
   // 已有可用管理员时重启不再创建、不再打印，原密码继续有效。
-  const second = await startServer({ DATABASE_URL: first.database });
-  t.after(() => second.stop());
-  assert.doesNotMatch(second.output(), /初始管理员/);
-  assert.equal((await request(second, 'POST', '/api/auth/login', { account, password })).status, 200);
+  await first.restart();
+  assert.doesNotMatch(first.output(), /初始管理员/);
+  assert.equal((await request(first, 'POST', '/api/auth/login', { account, password })).status, 200);
 });
 
 test('a disabled initial admin is re-enabled with a new password and its old sessions end', async (t) => {
   if (!databaseOrSkip(t)) return;
   const first = await startServer();
+  t.after(() => first.stop());
   const [, account, password] = INITIAL_ADMIN_RE.exec(first.output());
   const login = await request(first, 'POST', '/api/auth/login', { account, password });
-  await first.stop();
-  // 直接改库：停用初始管理员，模拟“没有可用管理员”的启动。
+  await first.halt();
+  // 停服务后直接改库：停用初始管理员，模拟“没有可用管理员”的启动。
   const { openStore } = require('../src/store');
   const store = openStore(first.database);
   try {
@@ -91,14 +90,14 @@ test('a disabled initial admin is re-enabled with a new password and its old ses
     await store.close();
   }
 
-  const second = await startServer({ DATABASE_URL: first.database });
-  t.after(() => second.stop());
-  const match = INITIAL_ADMIN_RE.exec(second.output());
+  // 同一个 DATA_DIR 重启：JWT 密钥不变，旧 refresh 被拒只能是因为会话已失效。
+  await first.restart();
+  const match = INITIAL_ADMIN_RE.exec(first.output());
   assert.ok(match, 'no active admin, so a new initial password must be printed');
   assert.notEqual(match[2], password);
-  assert.equal((await request(second, 'POST', '/api/auth/login', { account, password })).status, 401);
-  assert.equal((await request(second, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token })).status, 401);
-  const relogin = await request(second, 'POST', '/api/auth/login', { account, password: match[2] });
+  assert.equal((await request(first, 'POST', '/api/auth/login', { account, password })).status, 401);
+  assert.equal((await request(first, 'POST', '/api/auth/refresh', { refresh_token: login.body.refresh_token })).status, 401);
+  const relogin = await request(first, 'POST', '/api/auth/login', { account, password: match[2] });
   assert.equal(relogin.status, 200);
   assert.equal(relogin.body.user.role, 'admin');
 });

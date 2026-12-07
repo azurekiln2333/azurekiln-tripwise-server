@@ -61,16 +61,15 @@ test('user-controlled strings never break a write and never stop the process', a
 
   await check('user strings stay writable', gen.record({
     account: nastyAccount,
-    nickname: nasty,
     title: nasty,
     note: nasty,
     journal: nasty,
-    destinationName: nasty,
   }), async (value) => {
-    // 注册：非法账号/昵称会 400，合法的一定要 201，绝不能出 5xx。
+    // 昵称固定为合法值：昵称含控制字符/超长会 400，那样永远跑不到后面的写路径。
+    // 昵称本身的校验由 validators-input.test.js 覆盖。
     const account = `${value.account}@example.test`;
     const registered = await api(server, 'POST', '/api/auth/register', {
-      account, nickname: value.nickname || 'x', password: '123456',
+      account, nickname: '昵称', password: '123456',
     });
     assert.ok([201, 400, 409].includes(registered.status), `register status ${registered.status}`);
     if (registered.status !== 201) return;

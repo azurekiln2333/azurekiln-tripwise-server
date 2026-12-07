@@ -30,24 +30,13 @@ async function api(server, method, pathname, body, token) {
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
-/** 把被 DROP 的 tw_trips 建回来，只为让 readAll 能跑完。 */
-async function restoreTrips(database) {
-  const { openStore } = require('../src/store');
-  const store = openStore(database.url);
-  try {
-    await store.connect({ timeoutMs: 10000, retryMs: 200 });
-    await store.migrate();
-  } finally {
-    await store.close();
-  }
-}
-
-/** 让 trip 写入必然失败（表不存在），启动与登录路径仍然可用；两种方言都支持。 */
-async function dropTrips(database) {  if (database.url.startsWith('mysql')) {
+/** 用一条独立连接执行若干语句（不经过 src/store，也就不碰实例锁与迁移版本）。 */
+async function execute(database, statements) {
+  if (database.url.startsWith('mysql')) {
     const mysql = require('mysql2/promise');
     const connection = await mysql.createConnection(database.url);
     try {
-      await connection.query('DROP TABLE tw_trips');
+      for (const sql of statements) await connection.query(sql);
     } finally {
       await connection.end();
     }
@@ -57,10 +46,25 @@ async function dropTrips(database) {  if (database.url.startsWith('mysql')) {
   const client = new Client({ connectionString: database.url });
   await client.connect();
   try {
-    await client.query('DROP TABLE tw_trips');
+    for (const sql of statements) await client.query(sql);
   } finally {
     await client.end();
   }
+}
+
+/**
+ * 把被 DROP 的 tw_trips 建回来，只为让 readAll 能跑完。
+ * 不能用 store.migrate()：schema_version 已经是最新，迁移会整步跳过。
+ */
+async function restoreTrips(database) {
+  const { MIGRATIONS } = require('../src/store/schema');
+  const dialect = database.url.startsWith('mysql') ? 'mysql' : 'postgres';
+  await execute(database, MIGRATIONS[0][dialect].filter((sql) => /\btw_trips\b/.test(sql)));
+}
+
+/** 让 trip 写入必然失败（表不存在），启动与登录路径仍然可用；两种方言都支持。 */
+async function dropTrips(database) {
+  await execute(database, ['DROP TABLE tw_trips']);
 }
 
 test('a write that fails twice commits on the third attempt without stopping', async (t) => {
