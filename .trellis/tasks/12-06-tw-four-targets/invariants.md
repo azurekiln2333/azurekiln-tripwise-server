@@ -1,0 +1,96 @@
+# D — SQL-backed invariant checks
+
+Task: `12-06-tw-four-targets`; branch: `feat/tw-invariants`.
+Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
+
+## Execution / evidence ledger
+
+- [x] Merge SQL main (`50ecaa1`) and commit the explorer (`468d62b`).
+- [x] Merge F's recursive CI runner (`5a8d58f`), without editing F's file.
+- [x] Write this source / method / bound register.
+- [ ] Commit real-module bounded exploration, with an independent database per exploration.
+- [ ] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
+- [ ] Commit deterministic await interleavings and executable counterexamples.
+- [ ] Inspect both PostgreSQL and MySQL CI results; record exact run / job IDs and counts.
+
+**Validation is pending, not passed.** GitHub Actions is in a major outage per the
+coordinator handoff. Run `47901006582` ended `startup_failure` in 0 s. No tests or
+builds are run locally. After recovery, dispatch `gh workflow run CI --ref
+feat/tw-invariants`, then inspect `gh run list --branch feat/tw-invariants` and
+`gh run view <id> --log-failed`. A missing run is not test evidence.
+
+## Interpretation of results
+
+A finite search is evidence only for its documented initial states, operation
+alphabet, state projection and bound. It is not a proof about all JavaScript,
+all external providers, arbitrary inputs or unbounded concurrency. `explore`
+reports states, transitions, truncation and shortest counterexample traces.
+Database restore is test-fixture work between transitions, not a product
+operation. All transitions invoke real domain functions or registered handlers;
+HTTP delivery / fail-stop claims must use the real server, not a simulated router.
+
+Status vocabulary: **planned** (not yet implemented), **CI pending** (implemented,
+not run), **bounded** (CI executed the stated bounded check), **counterexample**
+(executable desired-behavior assertion fails), **existing** (outside D's new
+coverage). Expected-failure assertions must remain visibly TODO until assigned
+fixes land; a green suite containing TODOs does not prove those invariants.
+
+## Source / method / bound register
+
+Sources below refer to `.trellis/spec/backend/platform-auth-admin.md` (PA),
+`.trellis/spec/backend/index.md` (BE), or the named production function.
+Bounds are to be finalized alongside the test implementation, never inferred
+from an old CI run.
+
+| IDs | Invariant / source | Method and intended bound | Status |
+|---|---|---|---|
+| I01–I04 | Active admin remains; no self disable/delete/demotion; persisted password-off retains an SSO admin; usable login path matches the **current issuer**, not just a nonblank subject. PA §3; `admin.protectUser`, `settings.assertNotLockout`, `ssoConfig.save` | Real admin/settings handlers; two admins, two issuers, password/SSO switches, bounded BFS | planned |
+| I05–I09 | Access/refresh/introspection reject reset, disabled or deleted owners; re-enable never revives old tokens; cutoffs advance even within one ms. PA §3; `auth.invalidateSessions`, auth routes | One old token pair, reset/disable/enable/delete/account-change sequences; frozen token clock | planned |
+| I10–I13 | Refresh rotates once; revoked tokens stay revoked until expiry; method disable alone does not revoke sessions; role read is live. PA §3; auth routes | Real token issue/auth/refresh plus dedicated boundary sequences | planned |
+| I14–I18 | Initial admin only when no active admin; no duplicate bootstrap account; existing account is re-enabled/promoted; old sessions invalidated on recovery; plaintext absent from persisted rows/audit. `bootstrap.ensureAdmin` | Bootstrap / disable / demote / alternate-admin states; actual password hashes | planned |
+| I19–I23 | AI/Huawei/SSO secrets encrypted at rest; sanitized output excludes plaintext/ciphertext; omitted/empty retain; null clears; save/read survives reload. PA §3; `appSettings`, `ssoConfig` | Finite secret edit alphabet, real encrypt/decrypt/save/sanitize and SQL reload | planned |
+| I24–I27 | Session TTL bounds and refresh≥access; access origins normalized/deduped; invalid settings atomic; SSO validation requires complete enabled config/openid/valid issuer. PA §3; settings validators | Boundary input tables / rejected-save snapshot equality | planned |
+| I28–I32 | SSO matches issuer+subject only, never email; domain/admin-email requires strict boolean verification; disabled SSO owner denied; account allocation unique. PA §3; `ssoUsers` | Finite identities / verification values and settings | planned |
+| I33–I37 | Callback rechecks live SSO after discovery/exchange/verification/userinfo awaits; changed issuer/policy cannot issue obsolete credentials. PA §3/§7; OIDC callback | Gate each of four awaited provider primitives, then conflict | planned |
+| I38–I40 | OIDC login discovery conflict cannot create local credentials; exchange consumes code and rechecks disabled/deleted owners; transactions/codes single use. PA §3; OIDC login/callback/exchange | Gated discovery plus callback/exchange/replay sequences | planned |
+| I41–I43 | Huawei awaited exchange rechecks method and disabled owner; future async password awaits require equivalent rechecks. PA §3; auth routes; rebase B §3 | Gate real route dependency promises; async password coverage follows B merge | planned |
+| I44–I48 | Marked operations + flush equal SQL readAll; deletion cascades; destination deletion cleans favorites; failed write does not silently clear future writes; verify catches unmarked changes. BE Data access; `db` | Bounded mutation graph and deterministic flush interleavings, verify enabled | planned |
+| I49–I52 | Insertion order survives restart/update; transactions retry idempotently; terminal failure stays failed; actual HTTP never delivers 2xx for a failed commit. BE Data access; db/store/server | Close/init, retry gate, dropped table and actual HTTP + exit status | planned |
+| I53–I58 | Access typ/expiry/signature checked; public user field allowlist; safe redirects/cookie attributes; exact code/transaction TTL; issuer/claim/signature verification; deployment single-writer lock | Existing `auth-platform`, `jwt`, `oidc*`, `secretbox`, `store-init` tests; D does not claim new exhaustive proofs of these protocols | existing (not independently rerun yet) |
+
+This register groups related clauses; it does **not** assert that an arbitrary
+count of prose “must/never” statements equals complete project coverage. Static
+hosting, deployment, frontend and cryptographic primitive correctness remain
+outside D's new state-space model.
+
+## Candidate counterexamples (source inspection; execution pending)
+
+1. **CE-ISSUER — password-off issuer change loses the usable admin path.**
+   Start with a password admin and an SSO admin bound to issuer A; enable SSO A;
+   turn password off; save enabled SSO with issuer B. `ssoConfig.save()` checks
+   lockout only when enabled transitions to false. `assertNotLockout()` and
+   `admin.protectUser()` test nonblank subject, not issuer equality. A bound A
+   administrator does not establish an administrator identity at B.
+2. **CE-HUAWEI — method disabled during upstream exchange.**
+   `routes/auth.huaweiLogin()` reads the method before its await but not after;
+   pending exchange can issue local tokens after Huawei is disabled. B owns this
+   product fix.
+3. **CE-OIDC-CONFIG — callback uses stale configuration.**
+   After a callback's upstream await, only enabled/configured booleans are
+   re-read; user mapping still uses the old issuer/admin policy snapshot. Gate
+   each await and change issuer or admin policy before resuming.
+4. **CE-DELETE-OWNER — rejected owner-scoped deletion still marks SQL deletion.**
+   `db.deleteTrip(otherOwner, tripId)` filters no in-memory trip but unconditionally
+   calls `markDelete('trips', tripId)`. Verify mode should detect the SQL/memory
+   mismatch. This is a repository-function boundary, not a claim that current
+   public HTTP routes expose the operation.
+
+No product fixes are made by D. Coordinator wA8:p7 assigns them. Candidate status
+will be upgraded only with CI execution evidence.
+
+## TLA+ / TLC
+
+Skipped: D owns neither a workflow job nor an approved downloaded TLC toolchain;
+there is no existing TLC CI job. The revised plan permits deterministic
+interleavings instead. No jar is downloaded or committed, and no local test is
+run. These interleavings are not labeled a TLA+ proof.
