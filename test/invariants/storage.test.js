@@ -16,9 +16,10 @@ function canonical(data) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
     return value;
   };
-  return stable(Object.fromEntries(Object.entries(records(data)).map(([collection, rows]) => [
+  // 文档持久层是 JSON；undefined 对象字段不会存入 SQL。
+  return JSON.parse(JSON.stringify(stable(Object.fromEntries(Object.entries(records(data)).map(([collection, rows]) => [
     collection, [...rows].sort((a, b) => String(recordKey(collection, a)).localeCompare(String(recordKey(collection, b)))),
-  ])));
+  ])))));
 }
 
 const trip = (id, userId) => ({ id, userId, title: id, destination: 'test', startDate: '2030-01-01', endDate: '2030-01-02', updatedAt: '2030-01-01T00:00:00.000Z' });
@@ -185,5 +186,3 @@ test('actual HTTP: terminal multi-collection commit failure returns 503 and no p
   } finally { await stored.close(); }
   evidence(t, 'HTTP fail-stop', { status: failed.status, exit: 1, partialUser: false });
 });
-
-module.exports = { canonical };

@@ -4,8 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const databases = require('../helpers/db'); // DATA_DIR 必须先于 src/config 初始化。
 const { Router } = require('../../src/router');
-const { openStore } = require('../../src/store');
+const stores = require('../../src/store');
+const { openStore } = stores;
+// db 只在加载时捕获 openStore：保留真实适配器，测试可以 gate verify 的 readAll。
+let activeAdapter;
+stores.openStore = (...args) => { activeAdapter = openStore(...args); return activeAdapter; };
 const db = require('../../src/db');
+stores.openStore = openStore;
 const auth = require('../../src/auth');
 const { explore } = require('./explore');
 
@@ -169,4 +174,7 @@ async function reached(pause, pending) {
   } finally { clearTimeout(timer); }
 }
 
-module.exports = { db, auth, call, workspace, search, evidence, records, recordKey, deferred, gate, reached };
+module.exports = {
+  db, auth, call, workspace, search, evidence, records, recordKey, deferred, gate, reached,
+  adapter: () => activeAdapter,
+};

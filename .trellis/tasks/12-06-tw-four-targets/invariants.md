@@ -10,14 +10,16 @@ Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
 - [x] Write this source / method / bound register.
 - [x] Commit real-module bounded exploration, with an independent database per exploration.
 - [x] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
-- [ ] Commit deterministic await interleavings and executable counterexamples.
+- [x] Commit deterministic await interleavings and executable counterexamples.
 - [ ] Inspect both PostgreSQL and MySQL CI results; record exact run / job IDs and counts.
 
-**Validation is pending, not passed.** GitHub Actions is in a major outage per the
-coordinator handoff. Run `47901006582` ended `startup_failure` in 0 s. No tests or
-builds are run locally. After recovery, dispatch `gh workflow run CI --ref
-feat/tw-invariants`, then inspect `gh run list --branch feat/tw-invariants` and
-`gh run view <id> --log-failed`. A missing run is not test evidence.
+**New checks are pending, not passed.** Actions run `47901006582` ended
+`startup_failure` in 0 s during the coordinator-reported outage. Dependency-only
+run `47902477716` later passed, so Actions is intermittently recovering; that
+run predates D's new tests and cannot validate them. No tests or builds are run
+locally. Push or dispatch `gh workflow run CI --ref feat/tw-invariants`, then
+inspect `gh run list --branch feat/tw-invariants` and `gh run view <id>
+--log-failed`. A missing run is not test evidence.
 
 ## Interpretation of results
 
@@ -51,17 +53,38 @@ from an old CI run.
 | I19–I23 | AI/Huawei/SSO secrets encrypted at rest; sanitized output excludes plaintext/ciphertext; omitted/empty retain; null clears; save/read survives reload. PA §3; `appSettings`, `ssoConfig` | `domain.test.js`: 3 separate databases, 5 secret edits, depth 3, ≤40 states each | CI pending |
 | I24–I27 | Session TTL bounds and refresh≥access; access origins normalized/deduped; invalid settings atomic; SSO validation requires complete enabled config/openid/valid issuer. PA §3; settings validators | `domain.test.js`: 9 rejected app settings + 4 rejected SSO settings; accepted TTL edges and origin deduplication | CI pending |
 | I28–I32 | SSO matches issuer+subject only, never email; domain/admin-email requires strict boolean verification; disabled SSO owner denied; account allocation unique. PA §3; `ssoUsers` | `identity.test.js`: two issuers / subjects, shared email, 20 policy combinations; disabled/auto-create/domain checks | CI pending |
-| I33–I37 | Callback rechecks live SSO after discovery/exchange/verification/userinfo awaits; changed issuer/policy cannot issue obsolete credentials. PA §3/§7; OIDC callback | Gate each of four awaited provider primitives, then conflict | planned |
-| I38–I40 | OIDC login discovery conflict cannot create local credentials; exchange consumes code and rechecks disabled/deleted owners; transactions/codes single use. PA §3; OIDC login/callback/exchange | Gated discovery plus callback/exchange/replay sequences | planned |
-| I41–I43 | Huawei awaited exchange rechecks method and disabled owner; future async password awaits require equivalent rechecks. PA §3; auth routes; rebase B §3 | Gate real route dependency promises; async password coverage follows B merge | planned |
+| I33–I37 | Callback rechecks live SSO after discovery/exchange/verification/userinfo awaits; changed issuer/policy cannot issue obsolete credentials. PA §3/§7; OIDC callback | `interleavings.test.js`: 4 true provider primitives × 4 conflicts (switch, issuer, admin policy, domain policy); real mock IdP PKCE/signature flow | CI pending; 12 CE-OIDC-CONFIG TODO assertions |
+| I38–I40 | OIDC login discovery conflict cannot create local credentials; exchange consumes code and rechecks disabled/deleted owners; transactions/codes single use. PA §3; OIDC login/callback/exchange | `interleavings.test.js`: discovery gate, three exchange conflicts, replay after all callback gates | CI pending |
+| I41–I43 | Huawei awaited exchange rechecks method and disabled owner; future async password awaits require equivalent rechecks. PA §3; auth routes; rebase B §3 | `interleavings.test.js`: 2 Huawei conflicts; baseline auth has no password awaits; B-specific awaits await integration | CI pending; CE-HUAWEI TODO |
 | I44–I48 | Marked operations + flush equal SQL readAll; deletion cascades; destination deletion cleans favorites; failed write does not silently clear future writes; verify catches unmarked changes. BE Data access; `db` | `storage.test.js`: 8 operations, BFS depth 3, ≤600 states, verify + independent SQL canonical comparison; owner-delete TODO | CI pending; CE-DELETE-OWNER TODO |
-| I49–I52 | Insertion order survives restart/update; transactions retry idempotently; terminal failure stays failed; actual HTTP never delivers 2xx for a failed commit. BE Data access; db/store/server | `storage.test.js`: close/init order + real HTTP admin-write rollback (missing events table), exact 503 and exit 1; retry gates follow in interleavings | CI pending |
+| I49–I52 | Insertion order survives restart/update; transactions retry idempotently; terminal failure stays failed; actual HTTP never delivers 2xx for a failed commit. BE Data access; db/store/server | `storage.test.js`: close/init order + real HTTP rollback, 503/exit 1; `interleavings.test.js`: before/after SQL, retry delay window, verify readAll, permanently failed queue | CI pending |
 | I53–I58 | Access typ/expiry/signature checked; public user field allowlist; safe redirects/cookie attributes; exact code/transaction TTL; issuer/claim/signature verification; deployment single-writer lock | Existing `auth-platform`, `jwt`, `oidc*`, `secretbox`, `store-init` tests; D does not claim new exhaustive proofs of these protocols | existing (not independently rerun yet) |
 
 This register groups related clauses; it does **not** assert that an arbitrary
 count of prose “must/never” statements equals complete project coverage. Static
 hosting, deployment, frontend and cryptographic primitive correctness remain
 outside D's new state-space model.
+
+## Implemented checks and exact limits
+
+- Seven database-backed BFS runs: lockout (without/with issuer change), session,
+  bootstrap, and three secret groups; plus the store mutation run (eight total).
+  Bounds are depth 3 with caps stated above. State/edge/time counts are **not yet
+  measured**. Successful runs append JSON evidence to `$GITHUB_STEP_SUMMARY`
+  because F's runner only prints detailed stdout for failing files.
+- Every restore awaits SQL reconciliation, `db.reload()` and `db.flush()`;
+  sessions compare the actual ISO cutoff, and lockout keys include issuer.
+- Await schedule: 16 OIDC callback cases, 1 OIDC login discovery case, 3 OIDC
+  exchange owner/switch cases, 2 Huawei cases, 2 in-flight SQL write cases, 3
+  retry backoff gates (200/500/1000 ms), 1 verification read race and 1 permanent-failure queue.
+- **15 executable expected-failure assertions**: CE-ISSUER (1),
+  CE-OIDC-CONFIG (12), CE-HUAWEI (1), CE-DELETE-OWNER (1). These use nested
+  `node:test` TODO assertions so CI can still test all unaffected invariants.
+  They are not skips and contain the desired behavior assertion, not an
+  assertion that the bug exists. After a fix, remove TODO; unexpected TODO
+  passes must be reviewed, not mistaken for a still-failing counterexample.
+- TLA+ is skipped as explained below. No claim of complete product-wide formal
+  verification or passing tests is made.
 
 ## Candidate counterexamples (source inspection; execution pending)
 
