@@ -60,11 +60,11 @@
 
 统一 AI 页：桌面左对话右方案，不再生成/问答两个互斥产品页；原入口都进入这个视图。首次可用推荐 prompt、输出语言，之后显示修改建议。保留手动编辑和保存；重新开始必须显式点击“新方案”，忙碌时禁止；不会因为离开再进入 AI 就无提示丢方案。
 
-AI 状态保留当前 result/model、messages（稳定递增 id、role/text/model/error）、draft prompt/locale、sending/editing、mobile pane、request 序号/滚动状态。发送捕获当前方案与合法历史，添加用户消息；输入框及修改/新建/保存按钮在发送时禁用，方案仍可查看。成功一次性更新 result/model，追加 assistant，结束忙碌；失败追加对话错误和重试按钮，保持 result/model 不变（包括非法模型结果）。重试使用原失败消息和当前方案，不把错误气泡送入模型，不重复成功历史。`session_changed`/`session_expired` 不往新登录会话追加旧消息。离开 AI 期间请求可完成，但不会刷新其它页面；重新进入展示当前状态。
+AI 状态保留当前 result/model、messages（稳定递增 id、role/text/error）、draft prompt/locale、sending/editing、mobile pane、request 序号/滚动状态。发送捕获当前方案与合法历史，添加用户消息；输入框在等待期间 readonly（不丢 Enter 提交焦点），修改/新建/保存按钮禁用，方案仍可查看。成功一次性更新 result/model，追加 assistant，结束忙碌；失败追加对话错误和重试按钮，保持 result/model 不变（包括非法模型结果）。重试使用原失败消息和当前方案，不把错误气泡送入模型，不重复成功历史。登出、认证丢失、重置演示、切换服务均替换完整 AI 状态对象使旧请求立即失效；同账号重登也不复用 editing/sending。`session_changed`/`session_expired` 不往新登录会话追加旧消息。离开 AI 期间请求可完成，但不会刷新其它页面；重新进入展示当前状态。
 
 手动编辑数据必须仍满足服务校验（overview 最大 1000，与旧模型 schema 一致），完成编辑前验证完整内容，不允许编辑过程中并发聊天。保存沿用现有活动扁平化函数与日期表单；没有结果/发送中/编辑未合法时不能保存。
 
-消息使用转义后的纯文本、不渲染模型 HTML/Markdown。相同角色相邻消息分组（错误独立），仅新追加节点播放 180ms opacity + translateY(3px)，旧消息/切换面板不重放动画。输入 Enter 发送、Shift+Enter 换行，IME composing 不提交，textarea 48–160px。追加自己消息滚到底；上游完成仅在距底 <80px 时跟随，否则保留 scrollTop 并显示“回到最新”。`prefers-reduced-motion` 用 auto 滚动/停动画。log `role=log`、polite、相关区域 `aria-busy`、输入标签、焦点不被响应抢走，按钮至少 44px。
+消息使用转义后的纯文本、不渲染模型 HTML/Markdown。相同角色相邻消息分组（错误独立），仅新追加节点播放 180ms opacity + translateY(3px)，animationend 与切面板前移除标记，旧消息/切换面板不重放动画。输入 Enter 发送、Shift+Enter 换行，IME composing 不提交，textarea 48–160px。追加自己消息滚到底；上游完成仅在距底 <80px 时跟随，否则保留 scrollTop 并显示“回到最新”。`prefers-reduced-motion` 用 auto 滚动/停动画。log `role=log`、polite、相关区域 `aria-busy`、输入标签、焦点不被响应抢走，按钮至少 44px。
 
 ## 5. 布局与主题
 
@@ -76,7 +76,7 @@ AI 状态保留当前 result/model、messages（稳定递增 id、role/text/mode
 
 演示 `/api/ai/plan-chat` 用传入的当前方案 clone 修改，不每轮重建随机目的地。首次沿用 demoItinerary；“第二天改成去博物馆”、再次修改/加一天等有限明确演示规则保留未改天数/活动，回复说明是本地示例；不识别时返回简短演示限制说明且原方案不变，不假装调用模型。始终不发网络请求。
 
-Playwright 精确版本 1.65.2（registry 查询确认 Node ≥20，兼容项目 Node ≥22），顶层 `e2e/*.spec.js`，与 node:test 分离；配置跑 Chromium、1280/390、light/dark 四项目，产物写系统临时目录。独立 PR #16 / 分支 feat/tw-e2e，新增 e2e job PostgreSQL，真实应用通过 existing helper 独立建库与 seed 假管理员，AI 测试桩就绪后开放 readiness；不依赖真实 API Key 或外网模型。只增 e2e job，不调整已有 job 排障。
+Playwright 精确版本 1.65.2（registry 查询确认 Node ≥20，兼容项目 Node ≥22），顶层 `e2e/*.spec.js`，与 node:test 分离；配置跑 Chromium、1280/390、light/dark 四项目，产物写系统临时目录。独立 PR #16 / 分支 feat/tw-e2e，新增 e2e job PostgreSQL，真实应用通过 existing helper 独立建库与 seed 假管理员，AI 测试桩就绪后开放 readiness；不依赖真实 API Key 或外网模型。webServer 配置 SIGTERM gracefulShutdown（10秒），e2e job 结束后实际验证独立数据库、临时 data 目录与两个监听端口全部回收。只增改 e2e job，不调整已有 job 排障。独立审查指出现有 image.needs 未依赖 e2e，此为**范围外待主调度处理的发布门禁阻塞**，合 main 前必须补上；G 不修改非拥有的 image job。
 
 node:test 先提交新接口/边界/鉴权/旧接口回归/提供方映射/并发测试；Playwright 先提交生成→博物馆→再次修改→保存、失败保留、移动切换、离线多轮与手动编辑回归。在 CI 红 run 证实缺失接口/界面后推实现，再取得 PostgreSQL/MySQL 与 e2e 绿 run。GitHub 无 run/startup_failure 只重试 workflow_dispatch，不当作红测试证据。PR 后由全新 Pi 会话读全仓与 diff 做仅 bug 审查，修完且全绿才由主 agent 合入。
 

@@ -20,10 +20,11 @@
 - [x] 测试先行提交：8819c3c，test/ai-plan-chat.test.js、test/ai-web.test.js、e2e/ai-plan-chat.spec.js 和扩展 stub。
 - [x] 实际红 run 47911560564，postgres/mysql 新接口 404（期望401/200/400/413），AI VM 缺少 history/演示接口；Chromium 20新用例失败（统一 chat-msg 尚不存在），4基线冒烟通过。
 - [x] 后端小步：e8c70c3 已推，run 47914134233 跑中；新增 plan-chat/上限/用户在途保护，旧契约保留。
-- [ ] 前端小步：统一聊天/当前方案，历史窗口、错误保留与重试、IME/焦点/滚动、新消息动画、手动编辑及保存；不触碰 E 线其它页面。提交/推送。
-- [ ] 演示多轮：只修改 AI 演示处理，clone 当前方案，保留其它活动；提交/推送。
-- [ ] CI PostgreSQL/MySQL 全部 node:test + smoke、Chromium 四项目全部绿；不本地测试/构建。
-- [ ] 开 tw-plan-chat PR（base main），新 Pi 会话全仓+PR diff 仅 bug 审查，按 file:line 汇总；修每个真实 bug，先测试红再实现绿。
+- [x] 前端：52606ab 统一聊天/当前方案/保存与错误保留，f5fe448 修测试文本比较；d900559 修独立审查的会话/键盘/动画边界。
+- [x] 演示多轮：52606ab + d900559，clone 当前方案、保留其它活动，支持中文十一至十四与拒绝越界。
+- [x] 初始功能全绿 f5fe448 /47916007355；审查修复后6dc8e8b /47938492916（push）与47938505746（PR）全绿，均为两数据库/Chromium/docker-smoke。
+- [x] 功能 PR #18 已开；独立新 Pi 全仓+两个 PR diff 审查发现6项，完整记录 review.md；G拥有5项均修复并有回归，image发布门禁1项已报主调度（范围外）。
+- [ ] 主调度修复 image.needs 未依赖 e2e 的发布门禁（现有image job不属G），再合#16/#18；G不能越界或合main。
 - [ ] 最后全范围 diff/spec 合规检查，无非拥有文件/死代码/调试输出/产物/凭据；记录最终提交、PR、run。
 - [ ] 结论/新契约保存本任务；共享 .trellis/spec 超出拥有范围时向主 agent 提供建议，不越权编辑。
 - [ ] 回报 `DONE tw-plan-chat: PR #... / commits / CI run / notes`；若基础设施确实无法恢复，保存进度后 `BLOCKED`，不伪称完成。
@@ -37,9 +38,12 @@
 | 基线 main | 2416396 | 47904904452 | completed success，postgres/mysql/docker/image 绿（gh 已查） |
 | Playwright 基建 | 4c3cfb4 | 47909086655 / 47909109234 | completed success；两数据库/e2e/docker-smoke 绿 |
 | 新接口/前端红测试 | 8819c3c | 47911560564 | completed failure；两数据库新接口404，AI VM/演示缺失，Chromium新界面缺失 |
-| 后端实现 | e8c70c3 | 47914134233 | 跑中（前端仍未提交） |
-| 功能实现绿 | 待填 | 待填 | postgres/mysql/e2e 全绿 |
-| 独立审查后 | 待填 | 待填 | 修 bug 后所有检查绿 |
+| 后端实现 | e8c70c3 | 47914134233 | 新接口test文件通过，UI未提交时总run失败/随后取消 |
+| 功能实现绿 | f5fe448（实现52606ab） | 47916007355 /47917162178 | completed success，24 browser cases |
+| 审查回归红 | 71cd1db | 47936796448 | 两数据库演示11天误改、四项目Enter焦点/同账号重登失败 |
+| fixture回归红 | e2b1a36 | 47936787576 | gracefulShutdown undefined，4 baseline smoke通过 |
+| fixture修复绿 | 7271dce +7c53cac | 47938476659 /47938487917 | completed success，真实清理检查通过 |
+| 独立审查修复后绿 | d900559 +merge6dc8e8b | 47938492916 /47938505746 | completed success，两数据库、32 AI/smoke +4 config browser cases、docker-smoke；发布门禁范围外待主调度 |
 
 命令（在相应工作树执行）：
 
@@ -59,13 +63,13 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 
 ## 4. 验收清单
 
-- [ ] 接口鉴权/非法形状与角色/长度/字节/历史条数上限、上游非2xx/坏JSON/非法方案/超时、并发释放、locale、旧接口兼容。
-- [ ] 生成→第二天博物馆→再改第一天咖啡馆，未改天数保留；保存后行程页第二天仍为博物馆且第一天为咖啡馆。
-- [ ] 上游错误与不合法结果都只追加错误，旧方案留存，可重试；发送中禁止重复/编辑/保存。
-- [ ] 390px 对话/方案切换走完同一保存流程；1280px 左右两栏；两主题无横向溢出/页面异常。
-- [ ] 离线 ?demo=1 多轮与保存不访问模型，原生成/手动编辑/保存功能仍可用。
-- [ ] 新消息动画只作用新消息、reduced-motion、滚动不抢阅读、键盘/IME。
-- [ ] #16 与功能 PR 都已开，新会话审查无未修真实 bug。
+- [x] 接口鉴权/非法形状与角色/长度/字节/历史条数上限、上游非2xx/坏JSON/非法方案/超时、并发释放、locale、旧接口兼容。
+- [x] 生成→第二天博物馆→再改第一天咖啡馆，未改天数保留；保存后行程页第二天仍为博物馆且第一天为咖啡馆。
+- [x] 上游错误与不合法结果都只追加错误，旧方案留存；发送中禁止重复/编辑/保存；重试动作已实现。
+- [x] 390px 对话/方案切换走完同一保存流程；1280px 左右两栏；两主题无横向溢出/页面异常。
+- [x] 离线 ?demo=1 多轮与保存不访问模型，原生成/手动编辑/保存功能仍可用。
+- [x] 新消息动画标记一次性清理、reduced-motion沿用全局规则、滚动不抢阅读、Enter连续两轮回归通过、既有IME判据保留。
+- [x] #16/#18均已开并经独立新会话审查；G内真实bug修完，image门禁范围外单列阻塞。
 
 ## 5. 关键约定与恢复点
 
@@ -77,4 +81,8 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - api.js 的 send 已处理 session_changed；不要改认证存储/刷新逻辑。AI 页需抛弃跨登录的旧 completion，防迟到响应污染。
 - 首次 git fetch 看到 origin/main 前进到 a9cc593（新增其它任务文档），没有本线产品变化；主线由调度合并。
 - 依赖 npm install --package-lock-only --ignore-scripts，只生成锁文件，不安装/跑测试，不读锁内容。
-- 当前 G 会话工具轮次未达100；到达上下文/会话限制或429/断连，先更新本文件/journal 再按主调度开新会话重派；不主动丢弃已读契约。
+- 原会话轮次自检79（2026-12-08 06:43）；接近100需换新会话，下一任先读本文件/design/review。不要把文件读取截断当全文：read限制50KB，需从实际截断行继续（每call limit≥2000）。
+- 当前功能head6dc8e8b、e2ehead7c53cac；均推送且最后CI全绿。PR#16/#18仍OPEN，不清理实现worktree/分支，留主调度合并。
+- 必须让主调度处理现有image.needs添加e2e（超出本线只拥有新增e2e job的边界）。PR#16 comment7498447857已明确要求。**不要宣称两个PR已可合并。**
+- 新发现的防重复约定：登出/认证丢失前替换完整AI对象，不能仅清result/messages；发送采用readonly保焦点，动画标记必须清掉；中文日序解析失败不得默认第1天；Playwright需gracefulShutdown并实际验证清库。
+- 共享spec未编辑（非G拥有），上条契约交主调度落spec；task review.md完整保存新会话bug审查证据。
