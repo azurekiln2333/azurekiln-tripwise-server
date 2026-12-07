@@ -209,7 +209,11 @@ for (const kind of ['create', 'update']) {
       const pending = (kind === 'create' ? createUser : updateUser)(response);
       await gate.reached;
       if (change === 'revoked') db.revokeToken(claims.jti, claims.exp);
-      else clock = Math.ceil(claims.exp * 1000);
+      else {
+        // JWT 校验按整秒读时钟；签发的 exp 带毫秒小数，推进到首个完整过期秒。
+        clock = Math.ceil(claims.exp) * 1000;
+        assert.equal(jwt.verify(response.req.headers.authorization.slice(7), config.jwtSecret, config.jwtIssuer), null);
+      }
       assert.equal(actor.tokensValidAfter, null, 'logout/expiry does not change the user session version');
       gate.release();
       await pending;
