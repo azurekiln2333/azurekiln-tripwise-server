@@ -8,7 +8,7 @@ Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
 - [x] Merge SQL main (`50ecaa1`) and commit the explorer (`468d62b`).
 - [x] Merge F's recursive CI runner (`5a8d58f`), without editing F's file.
 - [x] Write this source / method / bound register.
-- [ ] Commit real-module bounded exploration, with an independent database per exploration.
+- [x] Commit real-module bounded exploration, with an independent database per exploration.
 - [ ] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
 - [ ] Commit deterministic await interleavings and executable counterexamples.
 - [ ] Inspect both PostgreSQL and MySQL CI results; record exact run / job IDs and counts.
@@ -44,12 +44,12 @@ from an old CI run.
 
 | IDs | Invariant / source | Method and intended bound | Status |
 |---|---|---|---|
-| I01–I04 | Active admin remains; no self disable/delete/demotion; persisted password-off retains an SSO admin; usable login path matches the **current issuer**, not just a nonblank subject. PA §3; `admin.protectUser`, `settings.assertNotLockout`, `ssoConfig.save` | Real admin/settings handlers; two admins, two issuers, password/SSO switches, bounded BFS | planned |
-| I05–I09 | Access/refresh/introspection reject reset, disabled or deleted owners; re-enable never revives old tokens; cutoffs advance even within one ms. PA §3; `auth.invalidateSessions`, auth routes | One old token pair, reset/disable/enable/delete/account-change sequences; frozen token clock | planned |
-| I10–I13 | Refresh rotates once; revoked tokens stay revoked until expiry; method disable alone does not revoke sessions; role read is live. PA §3; auth routes | Real token issue/auth/refresh plus dedicated boundary sequences | planned |
-| I14–I18 | Initial admin only when no active admin; no duplicate bootstrap account; existing account is re-enabled/promoted; old sessions invalidated on recovery; plaintext absent from persisted rows/audit. `bootstrap.ensureAdmin` | Bootstrap / disable / demote / alternate-admin states; actual password hashes | planned |
-| I19–I23 | AI/Huawei/SSO secrets encrypted at rest; sanitized output excludes plaintext/ciphertext; omitted/empty retain; null clears; save/read survives reload. PA §3; `appSettings`, `ssoConfig` | Finite secret edit alphabet, real encrypt/decrypt/save/sanitize and SQL reload | planned |
-| I24–I27 | Session TTL bounds and refresh≥access; access origins normalized/deduped; invalid settings atomic; SSO validation requires complete enabled config/openid/valid issuer. PA §3; settings validators | Boundary input tables / rejected-save snapshot equality | planned |
+| I01–I04 | Active admin remains; no self disable/delete/demotion; persisted password-off retains an SSO admin; usable login path matches the **current issuer**, not just a nonblank subject. PA §3; `admin.protectUser`, `settings.assertNotLockout`, `ssoConfig.save` | `domain.test.js`: two admins, two issuers, 10/11 operations, BFS depth 3, ≤400 states per run | CI pending; CE-ISSUER TODO |
+| I05–I09 | Access/refresh/introspection reject reset, disabled or deleted owners; re-enable never revives old tokens; cutoffs advance even within one ms. PA §3; `auth.invalidateSessions`, auth routes | `domain.test.js`: one old pair, reset/disable/enable/delete/rename; depth 3, ≤160 states, frozen clock | CI pending |
+| I10–I13 | Refresh rotates once; revoked tokens stay revoked until expiry; method disable alone does not revoke sessions; role read is live. PA §3; auth routes | `domain.test.js`: real issue/auth/refresh/reload boundary sequence | CI pending |
+| I14–I18 | Initial admin only when no active admin; no duplicate bootstrap account; existing account is re-enabled/promoted; old sessions invalidated on recovery; plaintext absent from persisted rows/audit. `bootstrap.ensureAdmin` | `domain.test.js`: bootstrap / disable / demote / alternate-admin; 4 operations, depth 3, ≤160 states, real hashes | CI pending |
+| I19–I23 | AI/Huawei/SSO secrets encrypted at rest; sanitized output excludes plaintext/ciphertext; omitted/empty retain; null clears; save/read survives reload. PA §3; `appSettings`, `ssoConfig` | `domain.test.js`: 3 separate databases, 5 secret edits, depth 3, ≤40 states each | CI pending |
+| I24–I27 | Session TTL bounds and refresh≥access; access origins normalized/deduped; invalid settings atomic; SSO validation requires complete enabled config/openid/valid issuer. PA §3; settings validators | `domain.test.js`: 9 rejected app settings + 4 rejected SSO settings; accepted TTL edges and origin deduplication | CI pending |
 | I28–I32 | SSO matches issuer+subject only, never email; domain/admin-email requires strict boolean verification; disabled SSO owner denied; account allocation unique. PA §3; `ssoUsers` | Finite identities / verification values and settings | planned |
 | I33–I37 | Callback rechecks live SSO after discovery/exchange/verification/userinfo awaits; changed issuer/policy cannot issue obsolete credentials. PA §3/§7; OIDC callback | Gate each of four awaited provider primitives, then conflict | planned |
 | I38–I40 | OIDC login discovery conflict cannot create local credentials; exchange consumes code and rechecks disabled/deleted owners; transactions/codes single use. PA §3; OIDC login/callback/exchange | Gated discovery plus callback/exchange/replay sequences | planned |
