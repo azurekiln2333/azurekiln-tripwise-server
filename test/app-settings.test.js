@@ -255,9 +255,9 @@ async function persisted(server) {
 async function persistedWhen(server, predicate) {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
+    // readAll() 已经返回 { settings: {name: value} } 形状，不需要再转换。
     const state = await persisted(server);
-    const shaped = { ...state, settings: Object.fromEntries(state.settings.map((row) => [row.name, row.value])) };
-    if (predicate(shaped)) return shaped;
+    if (predicate(state)) return state;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error('等待设置落库超时');

@@ -2,7 +2,8 @@
 
 const mysql = require('mysql2/promise');
 const { MIGRATIONS, META } = require('./schema');
-const { TABLES, rowOf } = require('./rows');
+const { TABLES, rowOf, json } = require('./rows');
+const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -16,7 +17,7 @@ const parse = (value) => {
 };
 
 /** MySQL 方言适配器：连接（带启动重试）、GET_LOCK 实例锁、迁移、全量读、事务写。 */
-function createMysqlAdapter(connectionString, { logger = console } = {}) {
+function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}) {
   const pool = mysql.createPool({
     uri: connectionString,
     waitForConnections: true,
@@ -27,6 +28,16 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
   });
   let lockConnection = null;
   let lockName = null;
+  let lockLost = false;
+
+  // GET_LOCK 跟着持有连接走；该连接一断，锁就没了，必须让进程退出。
+  function loseLock(err) {
+    if (lockLost) return;
+    lockLost = true;
+    const error = err instanceof Error ? err : new Error('MySQL 实例锁连接断开');
+    if (typeof onFatal === 'function') onFatal(error);
+    else logger.error('[store] 实例锁连接断开:', error.message);
+  }
 
   async function connect({ timeoutMs = 60000, retryMs = 2000 } = {}) {
     const deadline = Date.now() + Math.max(0, timeoutMs);
@@ -57,6 +68,11 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
       }
       lockConnection = connection;
       lockName = name;
+      // mysql2 的池连接是 EventEmitter；断线/被服务端杀掉时触发。
+      if (typeof connection.on === 'function') {
+        connection.on('error', loseLock);
+        connection.on('end', () => loseLock(new Error('MySQL 实例锁连接已关闭')));
+      }
     } catch (err) {
       connection.release();
       throw err;
@@ -69,6 +85,12 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
     const name = lockName;
     lockConnection = null;
     lockName = null;
+    // 主动释放不算丢锁。
+    lockLost = true;
+    if (typeof connection.removeAllListeners === 'function') {
+      connection.removeAllListeners('error');
+      connection.removeAllListeners('end');
+    }
     try { await connection.query('SELECT RELEASE_LOCK(?)', [name]); } catch (_) { /* 连接关闭时自动释放 */ }
     connection.release();
   }
@@ -89,12 +111,13 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
   }
 
   async function readAll() {
-    const [users] = await pool.query('SELECT doc FROM tw_users');
-    const [trips] = await pool.query('SELECT doc FROM tw_trips');
+    // 按插入序号 seq 读：内存列表顺序与插入顺序一致（见 schema.js）。事件新的在前，同一毫秒按插入倒序。
+    const [users] = await pool.query('SELECT doc FROM tw_users ORDER BY seq');
+    const [trips] = await pool.query('SELECT doc FROM tw_trips ORDER BY seq');
     const [favorites] = await pool.query('SELECT user_id, doc FROM tw_favorites');
-    const [destinations] = await pool.query('SELECT doc FROM tw_destinations');
+    const [destinations] = await pool.query('SELECT doc FROM tw_destinations ORDER BY seq');
     const [settings] = await pool.query('SELECT name, doc FROM tw_settings');
-    const [events] = await pool.query('SELECT doc FROM tw_events ORDER BY at DESC');
+    const [events] = await pool.query('SELECT doc FROM tw_events ORDER BY at DESC, seq DESC');
     const [revoked] = await pool.query('SELECT jti, expires_at FROM tw_revoked_tokens');
     return {
       users: users.map((row) => parse(row.doc)),
@@ -110,17 +133,21 @@ function createMysqlAdapter(connectionString, { logger = console } = {}) {
   async function upsert(connection, collection, records) {
     if (!records || !records.length) return;
     const { table, columns, key } = TABLES[collection];
-    const values = records.map((record) => rowOf(collection, record));
     const updates = columns.filter((column) => column !== key)
       .map((column) => `${column} = VALUES(${column})`).join(', ');
     const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES ? ON DUPLICATE KEY UPDATE ${updates}`;
-    await connection.query(sql, [values]);
+    // 分批：单条语句的包大小受 max_allowed_packet（默认 64 MB）限制。
+    for (const batch of batches(records, { sizeOf: (record) => Buffer.byteLength(json(rowOf(collection, record))) })) {
+      await connection.query(sql, [batch.map((record) => rowOf(collection, record))]);
+    }
   }
 
   async function remove(connection, collection, keys) {
     if (!keys || !keys.length) return;
     const { table, key } = TABLES[collection];
-    await connection.query(`DELETE FROM ${table} WHERE ${key} IN (?)`, [keys.map(String)]);
+    for (const batch of batches(keys)) {
+      await connection.query(`DELETE FROM ${table} WHERE ${key} IN (?)`, [batch.map(String)]);
+    }
   }
 
   async function write(changeSet) {

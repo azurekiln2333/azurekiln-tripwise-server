@@ -10,16 +10,6 @@ const repo = path.resolve(__dirname, '../..');
 // 没有超时会让整个测试文件挂死（CI 上表现为 test 步骤卡住几十分钟）。
 const SCRIPT_TIMEOUT_MS = 90000;
 
-/** 给子进程准备一份独立数据库环境（DATABASE_URL 指向新建的测试库）。 */
-async function databaseEnv(extraEnv = {}) {
-  const database = await databases.createDatabase();
-  return {
-    database,
-    env: { ...process.env, DATABASE_URL: database.url, ...extraEnv },
-    cleanup: () => database.drop().catch(() => {}),
-  };
-}
-
 /**
  * 把脚本包成统一的 async IIFE：无论成功/失败/断言，都一定调用 process.exit。
  *
@@ -33,21 +23,22 @@ function wrap(script) {
 }
 
 /**
- * 在独立数据库里跑一段脚本（脚本可用 require('./src/db') 等）。
- * 脚本需自行调用 `await db.init()` / `await db.flush()`。
+ * 跑一段脚本（脚本可用 require('./src/db') 等，需自行 `await db.init()` / `await db.flush()`）。
+ * extraEnv.DATABASE_URL 给出时用调用方的库；否则新建一个独立库，跑完删掉。
  * 返回值包含 spawnSync 的 error（超时/被杀时非空）。
  */
 async function runScript(script, extraEnv = {}) {
-  const prepared = await databaseEnv(extraEnv);
+  const own = extraEnv.DATABASE_URL ? null : await databases.createDatabase();
+  const env = { ...process.env, ...(own ? { DATABASE_URL: own.url } : {}), ...extraEnv };
   try {
     const result = spawnSync(process.execPath, ['-e', wrap(script)], {
-      cwd: repo, env: prepared.env, encoding: 'utf8',
+      cwd: repo, env, encoding: 'utf8',
       timeout: SCRIPT_TIMEOUT_MS, killSignal: 'SIGKILL',
     });
-    return { ...result, env: prepared.env, url: prepared.database.url };
+    return { ...result, env, url: env.DATABASE_URL };
   } finally {
-    await prepared.cleanup();
+    if (own) await own.drop().catch(() => {});
   }
 }
 
-module.exports = { repo, runScript, databaseEnv, wrap, SCRIPT_TIMEOUT_MS };
+module.exports = { repo, runScript, wrap, SCRIPT_TIMEOUT_MS };

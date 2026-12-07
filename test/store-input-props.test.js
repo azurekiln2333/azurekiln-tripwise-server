@@ -11,24 +11,34 @@ if (bailWithoutDatabase()) return;
 /**
  * 用户可控字符串不得让写入失败（失败会触发 fail-stop 停进程）。
  *
- * 覆盖：NUL、控制字符、lone surrogate、emoji、超长文本，写进注册账号/昵称、
+ * 覆盖：NUL、控制字符、lone surrogate、emoji、转小写变长的 'İ'、超长文本，写进注册账号/昵称、
  * 行程标题/备注、日记、目的地字段与 SSO 显示名。每个请求只允许 2xx 或 4xx，
  * 进程不得退出，verify 模式不得报错。
  */
 
-// 故意包含会让 jsonb / VARCHAR 出问题的字符：NUL、DEL、孤立代理对、四字节 emoji、超长。
-const NASTY = 'a\u0000b\u001fc\u007fd\uD800e\uDC00f😀g' + 'x'.repeat(200);
-const ALPHABET = 'aZ09-_.@ \u0000\u0001\u007f\uD800\uDC00😀中文\n\t';
+// 故意包含会让 jsonb / VARCHAR / utf8mb4 出问题的字符：
+// NUL、DEL、孤立代理对（编码时变 U+FFFD）、四字节 emoji、转小写会变长的 'İ'（U+0130）、超长。
+const NASTY = 'a\u0000b\u001fc\u007fd\uD800e\uDC00f\u{1F600}g\u0130\u0130h' + 'x'.repeat(200);
+const ALPHABET = 'aZ09-_.@ \u0000\u0001\u007f\uD800\uDC00\u{1F600}\u0130中文\n\tßé';
 
 const nastyString = () => gen.frequency(
   [2, NASTY],
   [8, (rng) => gen.string(ALPHABET, 160)(rng)],
 );
 
+// 账号字段先给能通过校验的组合，再混入乱字符串：
+// 否则每次随机生成的账号都被 400 拦下，写路径永远跑不到。
+const nastyAccount = (rng) => {
+  // structuredClone 不能克隆生成器函数：这里直接返回字符串。
+  const pick = rng();
+  if (pick < 0.75) return gen.string('abcxyz019-_.', 10)(rng);
+  if (pick < 0.85) return `${gen.string('abcxyz019', 6)(rng)}.${gen.string('abcxyz019', 6)(rng)}`;
+  return nastyString()(rng);
+};
+
 function nasty(rng) {
   return nastyString()(rng);
 }
-
 async function api(server, method, pathname, body, token) {
   const response = await fetch(server.base + pathname, {
     method,
@@ -50,17 +60,16 @@ test('user-controlled strings never break a write and never stop the process', a
   }
 
   await check('user strings stay writable', gen.record({
-    account: nasty,
-    nickname: nasty,
+    account: nastyAccount,
     title: nasty,
     note: nasty,
     journal: nasty,
-    destinationName: nasty,
   }), async (value) => {
-    // 注册：非法账号/昵称会 400，合法的一定要 201，绝不能出 5xx。
+    // 昵称固定为合法值：昵称含控制字符/超长会 400，那样永远跑不到后面的写路径。
+    // 昵称本身的校验由 validators-input.test.js 覆盖。
     const account = `${value.account}@example.test`;
     const registered = await api(server, 'POST', '/api/auth/register', {
-      account, nickname: value.nickname || 'x', password: '123456',
+      account, nickname: '昵称', password: '123456',
     });
     assert.ok([201, 400, 409].includes(registered.status), `register status ${registered.status}`);
     if (registered.status !== 201) return;
@@ -87,7 +96,8 @@ test('user-controlled strings never break a write and never stop the process', a
     loginToken = token;
   }, { runs: 12 });
 
-  assert.ok(loginToken);
+  // 至少有一次随机输入组成了合法账号，证明上面的断言确实跑过写入路径。
+  assert.ok(loginToken, 'no iteration produced a valid account; the generator is not exercising the write path');
 });
 
 test('destination fields accept arbitrary strings and reject only bad shapes', async (t) => {

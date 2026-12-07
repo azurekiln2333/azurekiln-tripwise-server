@@ -30,10 +30,8 @@ const SSO_DEFAULTS = {
 
 function emptyState() {
   return {
-    users: [], trips: [], favorites: {}, revoked: [],
+    users: [], trips: [], favorites: {}, revoked: new Map(),
     destinations: [], settings: {}, events: [],
-    // 旧网关模式遗留字段：只保留在内存、不再持久化，供旧读取路径兼容。
-    gatewaySessions: [], gatewayTombstones: [],
   };
 }
 
@@ -41,7 +39,12 @@ let state = null;
 let adapter = null;
 let verify = false;
 let dirty = new Map();
+let markCount = 0;
+let failed = null;
 let queue = Promise.resolve();
+
+// 提交失败重试：写事务幂等（整文档 upsert + delete），可以安全重放。
+const RETRY_DELAYS_MS = [200, 500, 1000];
 
 // ---------- 脏记录跟踪 ----------
 
@@ -66,12 +69,14 @@ function mark(collection, record) {
   const key = String(recordKey(collection, record));
   current.del.delete(key);
   current.set.set(key, record);
+  markCount += 1;
 }
 
 function markDelete(collection, key) {
   const current = bucket(collection);
   current.set.delete(String(key));
   current.del.add(String(key));
+  markCount += 1;
 }
 
 function markSettings(data) {
@@ -106,10 +111,12 @@ function normalize(raw) {
   next.settings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
     ? source.settings : {};
   next.events = Array.isArray(source.events) ? source.events : [];
-  next.revoked = (Array.isArray(source.revoked) ? source.revoked : []).map((entry) => (
-    typeof entry === 'string' ? { jti: entry, exp: 0 }
-      : { jti: entry && entry.jti, exp: Math.floor(Number(entry && entry.exp) || 0) }
-  )).filter((entry) => entry.jti);
+  next.revoked = new Map();
+  for (const entry of Array.isArray(source.revoked) ? source.revoked : []) {
+    const normalized = typeof entry === 'string' ? { jti: entry, exp: 0 }
+      : { jti: entry && entry.jti, exp: Math.floor(Number(entry && entry.exp) || 0) };
+    if (normalized.jti) next.revoked.set(String(normalized.jti), normalized.exp);
+  }
   if (next.events.length > MAX_EVENTS) {
     for (const dropped of next.events.slice(MAX_EVENTS)) markDelete('events', dropped.id);
     next.events = next.events.slice(0, MAX_EVENTS);
@@ -166,15 +173,41 @@ function load() {
 
 // ---------- 提交 / 载入 ----------
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 把当前脏记录取出提交。
+ *
+ * 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
+ * 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
+ */
 async function doFlush() {
+  if (failed) throw failed;
   if (!adapter) return;
-  // 先**整体替换** dirty（swap），只写换出来的那份：write 等待期间其他请求标记的记录
-  // 会落在新 Map 里，留给下一次 flush，不会因为“成功后就清空”而被丢掉。
   const pending = dirty;
   dirty = new Map();
   const changes = changeSetOf(pending);
   const hasChanges = Object.keys(changes).length > 0;
-  if (hasChanges) await adapter.write(changes);
+  if (hasChanges) {
+    let last;
+    let written = false;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        await adapter.write(changes);
+        written = true;
+        break;
+      } catch (err) {
+        last = err;
+        if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+    if (!written) {
+      // 失败即停机：内存已被并发请求共享，重载会丢掉别人尚未提交的修改。
+      failed = last instanceof Error ? last : new Error('数据库提交失败');
+      failed.code = failed.code || 'storage_unavailable';
+      throw failed;
+    }
+  }
   if (verify) await verifyState();
 }
 
@@ -184,16 +217,30 @@ function flush() {
   return next;
 }
 
+/** 测试/运维用：从数据库重新载入（不在请求路径上使用）。 */
 async function reload() {
   if (!adapter) throw new Error('db.reload() 在 db.init() 之前被调用');
-  const loaded = normalize(await adapter.readAll());
-  dirty.clear();
-  state = loaded;
+  dirty = new Map();
+  state = normalize(await adapter.readAll());
   migrate(state);
+  failed = null;
 }
 
-/** 测试专用：用包装过的适配器替换内部适配器（用于注入延迟或写失败）。 */
-function __setAdapterForTests(next) { adapter = next; }
+function isFailed() { return Boolean(failed); }
+function failure() { return failed; }
+
+/**
+ * 测试专用：包装**已在用**的适配器（不重新连接、不重复取实例锁）。
+ * 传入的 wrap(realWrite) 返回新的 write 实现；返回恢复函数。
+ */
+function __wrapAdapterForTests(wrap) {
+  if (!adapter) throw new Error('__wrapAdapterForTests 需要在 db.init() 之后调用');
+  // 恢复函数绑定这一个适配器对象：db.close() 之后再恢复也不会碰到 null。
+  const target = adapter;
+  const realWrite = target.write.bind(target);
+  target.write = wrap(realWrite);
+  return () => { target.write = realWrite; };
+}
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -219,33 +266,41 @@ function canonical(data) {
     destinations: byId(data.destinations),
     settings: byKey(data.settings),
     events: byId(data.events),
-    revoked: [...(data.revoked || [])]
-      .map((entry) => ({ jti: entry.jti, exp: Math.floor(Number(entry.exp) || 0) }))
+    revoked: [...(data.revoked instanceof Map ? data.revoked.entries() : (data.revoked || []).map((entry) => [entry.jti, entry.exp]))]
+      .map(([jti, exp]) => ({ jti, exp: Math.floor(Number(exp) || 0) }))
       .sort((a, b) => String(a.jti).localeCompare(String(b.jti))),
   };
 }
 
 async function verifyState() {
+  // 全量对比只在“这一刻没有任何未提交改动”时才有意义：
+  // 否则别的请求合法地改了内存但还没 flush，必然不一致。
+  if (isDirty()) return;
+  const before = markCount;
   const remote = canonical(await adapter.readAll());
+  // 读库期间若有新改动，这次结论不可靠，跳过而不是误报。
+  if (markCount !== before || isDirty()) return;
   const local = canonical(load());
   if (JSON.stringify(stable(local)) !== JSON.stringify(stable(remote))) {
     throw new StoreVerifyError('内存与数据库不一致：存在未标记为脏或未提交的记录');
   }
 }
 
-async function init() {
+async function init({ onFatal } = {}) {
   if (adapter) return;
   verify = config.storeVerify;
-  const created = openStore(config.databaseUrl, { logger: console });
+  const created = openStore(config.databaseUrl, { logger: console, onFatal });
   await created.connect({ timeoutMs: config.databaseConnectTimeoutMs, retryMs: 2000 });
   await created.lock();
   adapter = created;
   try {
     await created.migrate();
+    // 先清空脏记录，再 normalize：normalize 里对超出上限的事件的 markDelete 必须留下。
+    dirty = new Map();
     state = normalize(await created.readAll());
-    dirty.clear();
     migrate(state);
     pruneRevoked();
+    failed = null;
     await doFlush();
   } catch (err) {
     adapter = null;
@@ -258,6 +313,7 @@ async function close() {
   if (!adapter) return;
   const current = adapter;
   adapter = null;
+  stopPruneTimer();
   await current.close();
 }
 
@@ -463,27 +519,43 @@ function listEvents({ limit = 50, before } = {}) {
 function revokeToken(jti, exp) {
   if (!jti) return;
   const entry = { jti, exp: Math.floor(Number(exp) || 0) };
-  const data = load();
-  const index = data.revoked.findIndex((item) => item.jti === jti);
-  if (index < 0) data.revoked.push(entry);
-  else data.revoked[index] = entry;
+  load().revoked.set(jti, entry.exp);
   mark('revoked', entry);
 }
 
 function isRevoked(jti) {
   if (!jti) return false;
-  return load().revoked.some((entry) => entry.jti === jti);
+  return load().revoked.has(String(jti));
 }
 
 function pruneRevoked() {
   const data = load();
+  if (!(data.revoked instanceof Map)) return;
   const now = Math.floor(Date.now() / 1000);
-  const kept = [];
-  for (const entry of data.revoked) {
-    if (Number(entry.exp) > 0 && Number(entry.exp) <= now) markDelete('revoked', entry.jti);
-    else kept.push(entry);
+  for (const [jti, exp] of data.revoked) {
+    if (Number(exp) > 0 && Number(exp) <= now) {
+      data.revoked.delete(jti);
+      markDelete('revoked', jti);
+    }
   }
-  data.revoked = kept;
+}
+
+let pruneTimer = null;
+
+/** 每小时清理已过期吊销记录（定时器 unref，不阻塞退出；失败走 fail-stop 规则）。 */
+function startPruneTimer(intervalMs = 60 * 60 * 1000) {
+  if (pruneTimer) return;
+  pruneTimer = setInterval(() => {
+    if (failed || !adapter) return;
+    pruneRevoked();
+    flush().catch((err) => console.error('[db] revoked-token prune failed:', err.message));
+  }, intervalMs);
+  pruneTimer.unref();
+}
+
+function stopPruneTimer() {
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
 }
 
 module.exports = {
@@ -492,7 +564,11 @@ module.exports = {
   flush,
   close,
   isDirty,
-  __setAdapterForTests,
+  isFailed,
+  failure,
+  __wrapAdapterForTests,
+  startPruneTimer,
+  stopPruneTimer,
   load,
   scheduleSave,
   listUsers,

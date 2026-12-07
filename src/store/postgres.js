@@ -2,17 +2,28 @@
 
 const { Pool } = require('pg');
 const { MIGRATIONS, META } = require('./schema');
-const { TABLES, rowOf } = require('./rows');
+const { TABLES, rowOf, json } = require('./rows');
+const { batches } = require('./batches');
 const { StoreConnectError, StoreLockError } = require('./errors');
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
 /** PostgreSQL 方言适配器：连接（带启动重试）、实例锁、迁移、全量读、事务写。 */
-function createPostgresAdapter(connectionString, { logger = console } = {}) {
+function createPostgresAdapter(connectionString, { logger = console, onFatal } = {}) {
   const pool = new Pool({ connectionString, max: 8, connectionTimeoutMillis: 5000 });
   let lockClient = null;
+  let lockLost = false;
+  let lockKey = null;
   pool.on('error', (err) => logger.error('[store] postgres 空闲连接出错:', err.message));
+
+  // 实例锁连接断开 = 锁丢了：别的实例可能拿到锁写库，必须让进程退出。
+  function loseLock(err) {
+    if (lockLost) return;
+    lockLost = true;
+    const error = err instanceof Error ? err : new Error('PostgreSQL 实例锁连接断开');
+    if (typeof onFatal === 'function') onFatal(error);
+    else logger.error('[store] 实例锁连接断开:', error.message);
+  }
 
   async function connect({ timeoutMs = 60000, retryMs = 2000 } = {}) {
     const deadline = Date.now() + Math.max(0, timeoutMs);
@@ -35,11 +46,14 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
     const client = await pool.connect();
     try {
       const { rows } = await client.query('SELECT hashtext(current_database())::bigint AS key');
-      const result = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [rows[0].key]);
+      lockKey = rows[0].key;
+      const result = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [lockKey]);
       if (!result.rows[0].locked) {
         throw new StoreLockError('数据库已被另一个 Tripwise 实例占用（PostgreSQL advisory lock）');
       }
       lockClient = client;
+      client.on('error', loseLock);
+      client.on('end', () => loseLock(new Error('PostgreSQL 实例锁连接已关闭')));
     } catch (err) {
       client.release();
       throw err;
@@ -50,6 +64,10 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
     if (!lockClient) return;
     const client = lockClient;
     lockClient = null;
+    // 主动释放不算丢锁。
+    lockLost = true;
+    client.removeAllListeners('error');
+    client.removeAllListeners('end');
     try {
       await client.query('SELECT pg_advisory_unlock_all()');
     } catch (_) {
@@ -84,13 +102,14 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
   }
 
   async function readAll() {
+    // 按插入序号 seq 读：内存列表顺序与插入顺序一致（见 schema.js）。事件新的在前，同一毫秒按插入倒序。
     const [users, trips, favorites, destinations, settings, events, revoked] = await Promise.all([
-      pool.query('SELECT doc FROM tw_users'),
-      pool.query('SELECT doc FROM tw_trips'),
+      pool.query('SELECT doc FROM tw_users ORDER BY seq'),
+      pool.query('SELECT doc FROM tw_trips ORDER BY seq'),
       pool.query('SELECT user_id, doc FROM tw_favorites'),
-      pool.query('SELECT doc FROM tw_destinations'),
+      pool.query('SELECT doc FROM tw_destinations ORDER BY seq'),
       pool.query('SELECT name, doc FROM tw_settings'),
-      pool.query('SELECT doc FROM tw_events ORDER BY at DESC'),
+      pool.query('SELECT doc FROM tw_events ORDER BY at DESC, seq DESC'),
       pool.query('SELECT jti, expires_at FROM tw_revoked_tokens'),
     ]);
     return {
@@ -107,23 +126,29 @@ function createPostgresAdapter(connectionString, { logger = console } = {}) {
   async function upsert(client, collection, records) {
     if (!records || !records.length) return;
     const { table, columns, key } = TABLES[collection];
-    const values = [];
-    const tuples = records.map((record) => {
-      const row = rowOf(collection, record);
-      return `(${row.map((value) => `$${values.push(value)}`).join(', ')})`;
-    });
     const updates = columns.filter((column) => column !== key).map((column) => `${column} = EXCLUDED.${column}`);
-    await client.query(
-      `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples.join(', ')} `
-      + `ON CONFLICT (${key}) DO UPDATE SET ${updates.join(', ')}`,
-      values,
-    );
+    // 分批：PostgreSQL 每条语句最多 65535 个绑定参数（users 4 列，约 16000 行就超）。
+    for (const batch of batches(records, { sizeOf: (record) => Buffer.byteLength(json(rowOf(collection, record))) })) {
+      const values = [];
+      const tuples = batch.map((record) => {
+        const row = rowOf(collection, record);
+        return `(${row.map((value) => `$${values.push(value)}`).join(', ')})`;
+      });
+      await client.query(
+        `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${tuples.join(', ')} `
+        + `ON CONFLICT (${key}) DO UPDATE SET ${updates.join(', ')}`,
+        values,
+      );
+    }
   }
 
   async function remove(client, collection, keys) {
     if (!keys || !keys.length) return;
     const { table, key } = TABLES[collection];
-    await client.query(`DELETE FROM ${table} WHERE ${key} = ANY($1::text[])`, [keys.map(String)]);
+    // 同样分批：in-list 与绑定参数数量受单语句上限约束。
+    for (const batch of batches(keys)) {
+      await client.query(`DELETE FROM ${table} WHERE ${key} = ANY($1::text[])`, [batch.map(String)]);
+    }
   }
 
   async function write(changeSet) {

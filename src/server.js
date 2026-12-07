@@ -166,19 +166,37 @@ const server = http.createServer(async (req, res) => {
     await db.flush();
     response.deliver();
   } catch (err) {
+    // 提交已重试过（db.js）仍失败：fail-stop，进程退出后重启再从数据库载入。
     console.error('[server] commit failed:', err.message);
-    try { await db.reload(); } catch (reloadErr) { console.error('[server] reload failed:', reloadErr.message); }
     response.fail();
+    startFailStop(err);
   }
 });
 
 let shuttingDown = false;
+let failStopping = false;
+
+/**
+ * 存储不可恢复（提交重试耗尽 / 实例锁连接断开）时：告诉运维、停止监听、
+ * 最多等 2 秒让在途请求把 503 回完，然后以非零码退出，由 compose 重启策略重新拉起。
+ */
+function startFailStop(reason) {
+  if (failStopping) return;
+  failStopping = true;
+  const message = reason && reason.message ? reason.message : String(reason);
+  console.error(`[tripwise-server] 数据库提交失败，进程退出以从数据库重新载入：${message}`);
+  server.close();
+  server.closeIdleConnections?.();
+  setTimeout(() => process.exit(1), 2000).unref();
+}
+
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   const hardExit = setTimeout(() => process.exit(0), 5000);
   hardExit.unref();
   server.close();
+  db.stopPruneTimer();
   try { await db.flush(); } catch (err) { console.error('[tripwise-server] final flush failed:', err.message); }
   try { await db.close(); } catch (err) { console.error('[tripwise-server] close failed:', err.message); }
   process.exit(0);
@@ -187,7 +205,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);
 
 async function main() {
   // 连接、实例锁、迁移、全量载入都要在监听之前完成。
-  await db.init();
+  // 实例锁连接断开同样走 fail-stop：锁丢了就可能出现第二个实例写库。
+  await db.init({ onFatal: startFailStop });
+  db.startPruneTimer();
   // 没有可用管理员时创建初始管理员，初始密码只打印到启动日志，数据库只存哈希。
   const initialAdmin = require('./bootstrap').ensureAdmin();
   // 启动期的写入（初始管理员、审计）在监听前提交，失败即不启动。
