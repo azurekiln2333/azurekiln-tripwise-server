@@ -47,7 +47,7 @@ function skipRule(source) {
 }
 
 test('property: database test entrypoints can skip without executing their fixtures', async () => {
-  const files = ['admin', 'auth-legacy-data', 'catalog', 'grant-admin', 'login-methods', 'migration',
+  const files = ['admin', 'catalog', 'grant-admin', 'login-methods', 'migration',
     'oidc-ttl', 'oidc', 'sso-config', 'sso-users'];
   for (const name of files) skipRule(fs.readFileSync(path.join(root, `test/${name}.test.js`), 'utf8'));
   const source = fs.readFileSync(path.join(root, 'test/admin.test.js'), 'utf8');

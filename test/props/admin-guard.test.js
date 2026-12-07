@@ -9,20 +9,40 @@ const { rejectMutant } = require('./mutants');
 
 if (bailWithoutDatabase()) return;
 
-const admin = (id, extra = {}) => ({ id, account: `${id}@corp.test`, nickname: id,
-  source: 'local', role: 'admin', disabled: false, ...extra });
-const ssoAdmin = (id, extra = {}) => admin(id, { source: 'sso', ssoSubject: `sub-${id}`, ...extra });
+const PASSWORD = 'fixture-admin-password';
+let passwordHash;
+test.before(async () => { passwordHash = await require('../../src/passwords').hashPassword(PASSWORD); });
 const configured = { enabled: true, issuer: 'https://idp.example', clientId: 'client' };
+const admin = (id, extra = {}) => ({ id, account: `${id}@corp.test`, nickname: id,
+  source: 'local', role: 'admin', disabled: false, passwordHash, ...extra });
+const ssoAdmin = (id, extra = {}) => admin(id, { source: 'sso', passwordHash: null,
+  ssoIssuer: configured.issuer, ssoSubject: `sub-${id}`, ...extra });
 
-function reachable(w) {
+async function reachable(w) {
   const users = w.db.listUsers().filter(w.auth.isAdmin);
-  const password = w.db.load().settings.loginMethods.password;
+  if (w.db.load().settings.loginMethods.password) {
+    for (const user of users.filter((item) => item.passwordHash)) {
+      const login = await call(w, routes(w, 'auth'), 'POST /api/auth/login', { body: { account: user.account, password: PASSWORD } });
+      if (login.status === 200 && login.body.user.role === 'admin') return true;
+    }
+  }
   const sso = w.settings.getSsoStatus();
-  return users.length > 0 && (password || (sso.enabled && sso.configured && users.some((user) => user.ssoSubject)));
+  const stored = w.db.load().settings.sso;
+  if (!sso.enabled || !sso.configured) return false;
+  for (const user of users.filter((item) => item.ssoIssuer === stored.issuer && String(item.ssoSubject || '').trim())) {
+    // 给定 IdP 的有效身份必须确实映射回这个管理员，不能只凭 subject 非空宣称能登录。
+    const mapped = w.ssoUsers.upsertSsoUser({ issuer: stored.issuer, subject: user.ssoSubject, name: user.nickname }, stored).user;
+    if (mapped.id !== user.id || !w.auth.isAdmin(mapped)) continue;
+    const token = w.auth.issueLocalTokens(mapped).access_token;
+    const identity = await w.auth.authenticate({ headers: { authorization: `Bearer ${token}` } });
+    if (identity && identity.role === 'admin') return true;
+  }
+  return false;
 }
 
 async function guardRule(w, sequence) {
   const handlers = routes(w, 'admin', 'admin-sso');
+  assert.equal(await reachable(w), true, 'the initial world must have a login-capable administrator');
   for (const action of sequence) {
     const actor = w.db.findUserById('self');
     if (action === 'password-off' || action === 'password-on') {
@@ -37,7 +57,7 @@ async function guardRule(w, sequence) {
         actor, params: { id: 'sso' }, body: action === 'disable' ? { disabled: true } : { role: 'user' },
       });
     }
-    assert.equal(reachable(w), true, `lost all login paths after ${sequence.join('>')}`);
+    assert.equal(await reachable(w), true, `lost all login paths after ${sequence.join('>')}`);
   }
 }
 
