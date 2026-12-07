@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../auth');
 const passwords = require('../passwords');
+const jwt = require('../jwt');
 const config = require('../config');
 const settings = require('../settings');
 const appSettings = require('../app-settings');
@@ -39,6 +40,18 @@ function userShape(user) {
   return toAdminUser(user, db.listTrips(user.id).length);
 }
 
+/** 哈希后同步复核：不能再 await authenticate，否则复核与写入之间又会让出执行权。 */
+function hashActorIsCurrent(ctx, actor, session) {
+  const current = db.findUserById(actor.id);
+  if (current !== actor || !auth.isAdmin(current)
+    || (current.tokensValidAfter || null) !== session) return false;
+  // 登出只吊销 jti，不改 tokensValidAfter；令牌也可能在哈希排队期间到期。
+  const match = /^Bearer\s+(.+)$/i.exec(ctx.req.headers.authorization || '');
+  const token = match && jwt.verify(match[1].trim(), config.jwtSecret, config.jwtIssuer);
+  return Boolean(token && token.typ === 'access' && token.sub === current.id
+    && !db.isRevoked(token.jti) && auth.tokenIsCurrent(token, current));
+}
+
 function listUsers(ctx) {
   const { q, role, status } = ctx.query;
   if (role && !['admin', 'user'].includes(role)) return invalid(ctx, '角色无效');
@@ -59,9 +72,7 @@ async function createUser(ctx) {
   const actor = ctx.auth.user;
   const actorSession = actor.tokensValidAfter || null;
   const passwordHash = await passwords.hashPassword(body.password);
-  const currentActor = db.findUserById(actor.id);
-  if (currentActor !== actor || !auth.isAdmin(currentActor)
-    || (currentActor.tokensValidAfter || null) !== actorSession) {
+  if (!hashActorIsCurrent(ctx, actor, actorSession)) {
     return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
   }
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
@@ -118,9 +129,7 @@ async function updateUser(ctx) {
   const actorSession = actor.tokensValidAfter || null;
   let passwordHash = null;
   if (body.password !== undefined) passwordHash = await passwords.hashPassword(body.password);
-  const currentActor = db.findUserById(actor.id);
-  if (currentActor !== actor || !auth.isAdmin(currentActor)
-    || (currentActor.tokensValidAfter || null) !== actorSession) {
+  if (!hashActorIsCurrent(ctx, actor, actorSession)) {
     return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
   }
   // 等待期间用户可能被删除/重命名：按 id 重新读取，之后全程同步。
