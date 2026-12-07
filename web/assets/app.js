@@ -71,7 +71,7 @@
     '成都周末 3 天,主要为了吃',
     '冰岛 5 天自驾,冬天追极光',
   ];
-  const CHAT_SUGGEST = ['京都几月去最好?', '去日本要准备哪些签证材料?', '三天两晚的预算怎么分?', '出国旅行行李带什么?'];
+  const CHAT_SUGGEST = ['第二天改成去博物馆', '第一天改成去咖啡馆', '加一天'];
   const PHONE_RE = /^1[3-9]\d{9}$/;
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -156,9 +156,9 @@
     destTag: '全部',
     favOnly: false,
     ai: {
-      tab: 'gen', status: null, prompt: '', locale: 'zh-CN', result: null, model: null,
-      loading: false, error: null, start: 0, messages: [], sending: false,
-      editing: false, from: 'home',
+      status: null, prompt: '', locale: 'zh-CN', result: null, model: null,
+      messages: [], sending: false, editing: false, from: 'home', pane: 'chat',
+      request: 0, nextId: 0, owner: null, scrollTop: 0, atBottom: true,
     },
     authMode: 'login',
     lf: { nick: '', acc: '', pw: '' },
@@ -349,7 +349,7 @@
     'jn-text': required('日记内容不能为空'),
     'mb-name': (v) => (!v.trim() ? '请填写成员名字' : v.trim().length > 20 ? '名字不超过 20 个字'
       : S.trip && S.trip.members.indexOf(v.trim()) >= 0 ? '已经在同行名单里了' : ''),
-    'ai-prompt': (v) => (!v.trim() ? '先描述一下你的旅行想法' : v.length > 4000 ? '最多 4000 字' : ''),
+    'chat-msg': (v) => (!v.trim() ? '先描述一下旅行想法或修改要求' : v.length > 4000 ? '最多 4000 字' : ''),
   };
   const LABELS = {
     'lf-nick': '昵称', 'lf-acc': '账号', 'lf-pw': '密码', 'tf-title': '行程名称', 'tf-dest': '目的地',
@@ -885,13 +885,6 @@
       + '<span class="cap"><b>' + esc(d.name) + '</b><span>' + esc(d.region) + ' · 建议 ' + d.suggestedDays + ' 天</span></span></button>';
   }
 
-  function aiStatusText() {
-    const st = S.ai.status;
-    if (S.conn.mode === 'demo') return '演示模式:用内置目的地数据生成示例,不调用大模型';
-    if (!st) return '';
-    return st.configured ? '已接入模型 ' + st.model : '服务端还没有配置 AI 模型';
-  }
-
   // ============================ 行程列表 ============================
   async function fetchTrips() {
     const d = await TW.get('/api/trips' + (S.scope === 'all' ? '' : '?scope=' + S.scope));
@@ -1380,59 +1373,64 @@
   }
 
   // ============================ AI ============================
+  function resetAi() {
+    S.ai = { ...S.ai, result: null, model: null, messages: [], prompt: '', sending: false,
+      editing: false, pane: 'chat', request: S.ai.request + 1, scrollTop: 0, atBottom: true };
+  }
   async function loadAi() {
-    try { S.ai.status = await TW.get('/api/ai/status'); } catch (e) {
-      if (e.code === 'session_expired') throw e;
-      S.ai.status = null;
+    const session = TW.session();
+    const owner = session ? session.scope + '@' + session.uid : null;
+    if (S.ai.owner !== owner) { resetAi(); S.ai.owner = owner; }
+    const ai = S.ai;
+    try { ai.status = await TW.get('/api/ai/status'); } catch (e) {
+      if (e.code === 'session_expired' || e.code === 'session_changed') throw e;
+      ai.status = null;
     }
+    // 路由挂载 DOM 之后恢复滚动；旧消息不重放出现动画。
+    requestAnimationFrame(() => {
+      const log = $('#chat-log');
+      if (log && S.ai === ai) {
+        log.scrollTop = ai.atBottom ? log.scrollHeight : ai.scrollTop;
+        log.addEventListener('scroll', () => {
+          ai.scrollTop = log.scrollTop;
+          ai.atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+          const latest = $('#chat-latest');
+          if (latest) latest.hidden = ai.atBottom;
+        }, { passive: true });
+      }
+    });
     return aiHTML();
   }
-  const aiReady = () => S.ai.status && S.ai.status.configured;
   function aiHTML() {
-    const tabBtn = (k, label, icon) => '<button type="button" role="tab" id="ai-tab-' + k + '" aria-controls="ai-body" aria-selected="' + (S.ai.tab === k) + '" tabindex="' + (S.ai.tab === k ? 0 : -1) + '" data-act="ai-tab" data-tab="' + k + '">' + ic(icon) + '<span>' + label + '</span></button>';
-    return '<div class="wrap"><div class="creation-breadcrumb"><button type="button" class="link-btn" data-act="create-back">' + ic('left') + '返回' + (S.ai.from === 'trips' ? '我的行程' : '首页') + '</button></div><section class="page-head ai-page-head"><div class="od-stack"><span class="eyebrow">' + (S.ai.tab === 'chat' ? '旅行问答' : '创建行程 / 智能生成') + '</span><h1 class="h1">' + (S.ai.tab === 'chat' ? '旅行问答' : 'AI 智能生成') + '</h1>'
-      + '<p class="ai-status"><span class="dot ' + (aiReady() ? (S.conn.mode === 'demo' ? 'dot-demo' : 'dot-remote') : 'dot-pending') + '" aria-hidden="true"></span>' + esc(aiStatusText() || 'AI 状态未知') + '</p></div>'
-      + '<div class="seg" role="tablist" aria-label="AI 功能">' + tabBtn('gen', '生成行程', 'route') + tabBtn('chat', '自由问答', 'chat') + '</div></section>'
-      + (S.ai.status && !S.ai.status.configured ? '<div class="alert alert-warn" style="margin-top:20px">' + ic('info') + '<span>' + (S.conn.mode === 'demo' ? '暂无已发布的演示目的地，请先在管理后台发布目的地。' : '服务端尚未配置 AI 服务，暂时无法生成或问答；你仍可手动创建行程。') + '</span></div>' : '')
-      + (!S.ai.status ? '<div class="alert alert-warn" style="margin-top:20px">' + ic('info') + '<span>暂时拿不到 AI 状态,可以先试试,失败会给出原因。</span></div>' : '')
-      + '<div id="ai-body" role="tabpanel" aria-labelledby="ai-tab-' + S.ai.tab + '">' + (S.ai.tab === 'chat' ? aiChatHTML() : aiGenHTML()) + '</div></div>';
-  }
-  function aiGenHTML() {
     const off = S.ai.status && !S.ai.status.configured;
-    return '<div class="ai-layout"><div class="card card-pad ai-form">'
-      + '<div class="field"><label for="ai-prompt">你的想法</label>'
-      + '<textarea class="textarea" id="ai-prompt" aria-describedby="ai-prompt-err ai-count" maxlength="4000" rows="5" placeholder="例如:十一月去京都 4 天,两个人,喜欢寺庙和小吃,不想太赶">' + esc(S.ai.prompt) + '</textarea>'
-      + '<div class="od-row"><p class="err od-fill" id="ai-prompt-err" hidden></p><span class="counter od-fill" id="ai-count">' + S.ai.prompt.length + ' / 4000</span></div></div>'
-      + fieldHTML({ id: 'ai-locale', label: '输出语言', tag: 'select', value: S.ai.locale, options: [{ value: 'zh-CN', label: '中文' }, { value: 'en', label: 'English' }] })
-      + '<div class="od-stack"><span class="label">试试这些</span><div class="od-cluster">' + AI_SUGGEST.map((s) => '<button type="button" class="chip" data-act="ai-suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div></div>'
-      + '<button type="button" class="btn btn-primary btn-block" id="ai-go" data-act="ai-generate"' + (off || S.ai.loading ? ' disabled' : '') + '>' + ic('route') + '<span>' + (S.ai.loading ? '生成中…' : '生成行程') + '</span></button>'
-      + '</div><div id="ai-out">' + aiOutHTML() + '</div></div>';
+    const paneButton = (pane, label) => '<button type="button" data-act="ai-pane" data-pane="' + pane + '" aria-pressed="' + (S.ai.pane === pane) + '" aria-controls="ai-' + pane + '-pane">' + label + '</button>';
+    return '<div class="wrap ai-page"><div class="creation-breadcrumb"><button type="button" class="link-btn" data-act="create-back">' + ic('left') + '返回' + (S.ai.from === 'trips' ? '我的行程' : '首页') + '</button></div>'
+      + '<section class="page-head ai-page-head"><div class="od-stack"><h1 class="h1">一起调整旅行方案</h1><p class="lead">先说想去哪儿，再告诉我哪里要改。</p></div>'
+      + '<button type="button" class="btn btn-ghost" data-act="ai-new"' + (S.ai.sending ? ' disabled' : '') + '>新方案</button></section>'
+      + (off ? '<div class="alert alert-warn ai-notice" role="status">' + ic('info') + '<span>' + (S.conn.mode === 'demo' ? '暂无已发布的演示目的地，请先在管理后台发布目的地。' : 'AI 服务尚未配置，请联系管理员；你仍可手动创建行程。') + '</span></div>' : '')
+      + (!S.ai.status ? '<div class="alert alert-warn ai-notice" role="status">' + ic('info') + '<span>无法确认 AI 是否可用，可以尝试发送，或重新打开此页。</span></div>' : '')
+      + '<div class="seg ai-pane-switch" role="group" aria-label="对话与方案">' + paneButton('chat', '对话') + paneButton('plan', '当前方案') + '</div>'
+      + '<div class="ai-layout" data-pane="' + S.ai.pane + '"><section class="ai-chat-pane" id="ai-chat-pane" aria-label="方案对话">' + aiChatHTML() + '</section>'
+      + '<section class="ai-plan-pane" id="ai-plan-pane" aria-label="当前方案"><div id="ai-out">' + aiOutHTML() + '</div></section></div></div>';
   }
   function aiOutHTML() {
-    if (S.ai.loading) {
-      return '<div class="card card-pad od-stack" style="--od-gap:14px" role="status"><div class="od-row"><span class="spinner" aria-hidden="true"></span><b>正在按天排行程…</b><span class="muted small od-fill" style="text-align:right">已用 <span id="ai-elapsed">' + Math.floor((Date.now() - S.ai.start) / 1000) + '</span> 秒</span></div>'
-        + '<div class="skel" style="height:96px"></div><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line" style="width:55%"></div><div class="skel skel-line" style="width:62%"></div><div class="skel" style="height:120px"></div></div>';
-    }
-    if (S.ai.error) {
-      return '<div class="alert alert-bad" role="alert">' + ic('alert') + '<div><strong>没能生成</strong><p>' + esc(S.ai.error) + '</p>'
-        + '<button type="button" class="link-btn" data-act="ai-generate">重试</button></div></div>';
-    }
-    if (S.ai.result) return itinHTML(S.ai.result, S.ai.model);
-    return '<div class="ai-empty">' + ic('route') + '<p class="h3">生成的行程会出现在这里</p><p class="small">写清楚目的地、天数和偏好,结果会更贴合。满意的话可以一键保存成行程。</p></div>';
+    if (S.ai.result) return itinHTML(S.ai.result);
+    return '<div class="ai-empty od-stack">' + ic('route') + '<h2 class="h3">当前方案</h2><p class="small">发送旅行想法后，这里会出现按天安排。继续对话可以修改，满意后再保存为行程。</p>'
+      + (S.ai.sending ? '<p role="status">正在生成方案…</p>' : '') + '</div>';
   }
-  function itinHTML(it, model) {
+  function itinHTML(it) {
     if (S.ai.editing) return itineraryEditHTML(it);
+    const disabled = S.ai.sending ? ' disabled' : '';
     const total = it.days.reduce((s, d) => s + d.activities.length, 0);
     return '<article class="card itin"><header class="itin-head"><span class="eyebrow">' + esc(it.destination) + ' · ' + it.days.length + ' 天 · ' + total + ' 项安排</span>'
       + '<h2 class="h2">' + esc(it.title) + '</h2><p>' + esc(it.overview) + '</p></header>'
-      + '<div class="itin-days">' + it.days.map((d) => '<div class="itin-day"><div class="d">DAY<b>' + (d.dayIndex + 1) + '</b></div><div>'
+      + '<div class="itin-days">' + it.days.map((d) => '<div class="itin-day"><div class="d">第 <b>' + (d.dayIndex + 1) + '</b> 天</div><div>'
         + d.activities.map((a) => '<div class="itin-act"><span class="time">' + (a.time ? esc(a.time) : '—') + '</span><div><b>' + esc(a.title) + '</b>'
-          + '<span class="tag tag-dot" style="--dot:var(--t-' + esc(a.type) + ')">' + (TYPE[a.type] ? TYPE[a.type].label : esc(a.type)) + '</span>'
+          + '<span class="tag">' + (TYPE[a.type] ? TYPE[a.type].label : esc(a.type)) + '</span>'
           + (a.note ? '<p>' + esc(a.note) + '</p>' : '') + '</div></div>').join('') + '</div></div>').join('') + '</div>'
-      + '<footer class="itin-foot"><span class="muted small od-fill" style="align-self:center">由 ' + esc(model || 'AI') + ' 生成,仅供参考</span>'
-      + '<button type="button" class="btn btn-ghost" data-act="ai-edit">' + ic('edit') + '<span>编辑安排</span></button>'
-      + '<button type="button" class="btn btn-ghost" data-act="ai-generate">' + ic('refresh') + '<span>重新生成</span></button>'
-      + '<button type="button" class="btn btn-primary" data-act="ai-save">' + ic('plus') + '<span>保存为行程</span></button></footer></article>';
+      + '<footer class="itin-foot"><p class="hint">出发前请确认开放时间与交通。</p><div class="od-cluster">'
+      + '<button type="button" class="btn btn-ghost" data-act="ai-edit"' + disabled + '>' + ic('edit') + '<span>编辑安排</span></button>'
+      + '<button type="button" class="btn btn-primary" data-act="ai-save"' + disabled + '>' + ic('plus') + '<span>保存为行程</span></button></div></footer></article>';
   }
   function itineraryEditHTML(it) {
     const rootAttrs = (key) => 'data-ai-root="' + key + '"';
@@ -1440,7 +1438,7 @@
       + '<div class="itin-days od-stack" style="--od-gap:24px">'
       + fieldHTML({ id: 'ar-title', label: '行程名称', value: it.title, attrs: 'maxlength="40" ' + rootAttrs('title') })
       + fieldHTML({ id: 'ar-destination', label: '目的地', value: it.destination, attrs: 'maxlength="40" ' + rootAttrs('destination') })
-      + fieldHTML({ id: 'ar-overview', label: '行程介绍', tag: 'textarea', value: it.overview, attrs: 'rows="3" maxlength="2000" ' + rootAttrs('overview') })
+      + fieldHTML({ id: 'ar-overview', label: '行程介绍', tag: 'textarea', value: it.overview, attrs: 'rows="3" maxlength="1000" ' + rootAttrs('overview') })
       + it.days.map((day, di) => '<section class="ai-edit-day"><h3 class="h3">第 ' + (di + 1) + ' 天</h3>'
         + day.activities.map((a, ai) => {
           const prefix = 'ar-' + di + '-' + ai + '-';
@@ -1458,14 +1456,20 @@
   function validateAiResult() {
     const it = S.ai.result;
     if (!it) return false;
-    let field = !String(it.title || '').trim() ? 'ar-title' : !String(it.destination || '').trim() ? 'ar-destination' : null;
-    it.days.forEach((day, di) => day.activities.forEach((a, ai) => { if (!field && !String(a.title || '').trim()) field = 'ar-' + di + '-' + ai + '-title'; }));
+    let field = !String(it.title || '').trim() || it.title.length > 120 ? 'ar-title'
+      : !String(it.destination || '').trim() || it.destination.length > 120 ? 'ar-destination'
+        : !String(it.overview || '').trim() || it.overview.length > 1000 ? 'ar-overview' : null;
+    it.days.forEach((day, di) => day.activities.forEach((a, ai) => {
+      if (!field && (!String(a.title || '').trim() || a.title.length > 120)) field = 'ar-' + di + '-' + ai + '-title';
+      if (!field && a.time !== null && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(a.time)) field = 'ar-' + di + '-' + ai + '-time';
+      if (!field && a.note && a.note.length > 300) field = 'ar-' + di + '-' + ai + '-note';
+    }));
     if (!field) return true;
     S.ai.editing = true;
     renderAiOut();
     const el = document.getElementById(field);
     if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); }
-    toast('请补全行程名称、目的地和各项安排', 'bad');
+    toast('请检查方案必填内容、字数和时间格式', 'bad');
     return false;
   }
   function updateAiField(el) {
@@ -1478,42 +1482,120 @@
     }
     if ((el.dataset.aiRoot || el.dataset.aiProp) && el.value.trim()) el.removeAttribute('aria-invalid');
   }
+  function chatHistory() {
+    const history = S.ai.messages.filter((m) => !m.failed && (m.role === 'me' || m.role === 'bot'))
+      .slice(-20).map((m) => ({ role: m.role === 'me' ? 'user' : 'assistant', content: m.text }));
+    // encodeURIComponent 的 UTF-8 百分号长度可跨浏览器/Node VM 计算，不引入依赖。
+    const bytes = (value) => encodeURIComponent(JSON.stringify(value).toWellFormed()).replace(/%[0-9A-F]{2}|[^%]/g, 'x').length;
+    while (history.length && bytes(history) > 24 * 1024) history.shift();
+    return history;
+  }
   function chatLogHTML() {
-    const msgs = S.ai.messages;
-    let html = msgs.length ? '' : '<div class="msg bot">你好,我是行程有谱的 AI 助手。可以问我目的地、季节、签证、预算或者行李清单,也可以直接说「帮我排一个大理三天的行程」。</div>';
-    html += msgs.map((m) => '<div class="msg ' + (m.role === 'me' ? 'me' : m.role === 'err' ? 'bot err' : 'bot') + '">' + esc(m.text) + (m.model ? '<span class="by">' + esc(m.model) + '</span>' : '') + '</div>').join('');
-    if (S.ai.sending) html += '<div class="msg bot" aria-label="正在输入"><span class="typing"><i></i><i></i><i></i></span></div>';
+    if (!S.ai.messages.length && !S.ai.sending) return '<div class="chat-welcome od-stack"><h2 class="h3">这次想怎么旅行？</h2><p>告诉我目的地、天数和偏好，我先排一版。之后直接说哪里要改。</p></div>';
+    let html = S.ai.messages.map((m, index, messages) => {
+      const grouped = index > 0 && m.role !== 'err' && messages[index - 1].role === m.role;
+      return '<div class="chat-message ' + (m.role === 'me' ? 'chat-mine' : m.role === 'err' ? 'chat-error' : 'chat-assistant') + (grouped ? ' chat-grouped' : '') + '" data-message-id="' + m.id + '">'
+        + (!grouped ? '<span class="chat-author">' + (m.role === 'me' ? '我' : m.role === 'err' ? '未能更新' : '旅行助手') + '</span>' : '')
+        + '<div class="chat-bubble">' + esc(m.text)
+        + (m.role === 'err' ? '<button type="button" class="link-btn" data-act="chat-retry" data-id="' + m.id + '"' + (S.ai.sending ? ' disabled' : '') + '>重试这条要求</button>' : '') + '</div></div>';
+    }).join('');
+    if (S.ai.sending) html += '<div class="chat-pending" role="status"><span class="typing" aria-hidden="true"><i></i><i></i><i></i></span><span>正在调整方案…</span></div>';
     return html;
   }
   function aiChatHTML() {
-    const off = S.ai.status && !S.ai.status.configured;
-    return '<div class="card chat" style="margin-top:24px"><div class="chat-log" id="chat-log" role="log" aria-live="polite">' + chatLogHTML() + '</div>'
-      + '<div class="chat-input"><div class="od-rail" aria-label="推荐问题">' + CHAT_SUGGEST.map((s) => '<button type="button" class="chip" data-act="chat-suggest" data-text="' + esc(s) + '"' + (off ? ' disabled' : '') + '>' + esc(s) + '</button>').join('') + '</div>'
-      + '<div class="chat-row"><label class="sr-only" for="chat-msg">输入问题</label><textarea class="textarea od-fill" id="chat-msg" rows="1" maxlength="4000" data-enter="chat-send" placeholder="问点什么,Enter 发送,Shift+Enter 换行"' + (off ? ' disabled' : '') + '></textarea>'
-      + '<button type="button" class="btn btn-primary btn-icon" data-act="chat-send" aria-label="发送"' + (off ? ' disabled' : '') + '>' + ic('send') + '</button></div></div></div>';
+    const off = S.ai.sending || S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
+    return '<div class="card chat od-screen"><div class="chat-heading od-row"><h2 class="h3 od-fill">对话</h2><button type="button" class="link-btn" data-act="ai-show-plan">查看当前方案</button></div>'
+      + '<div class="chat-scroll"><div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">' + chatLogHTML() + '</div>'
+      + '<button type="button" class="btn btn-ghost chat-latest" id="chat-latest" data-act="chat-latest"' + (S.ai.atBottom ? ' hidden' : '') + '>回到最新' + ic('down') + '</button></div>'
+      + '<div class="chat-input"><div class="od-rail" id="chat-suggestions" aria-label="推荐要求">' + chatSuggestionsHTML(off) + '</div>'
+      + '<div class="chat-row"><label class="sr-only" for="chat-msg">旅行想法或修改要求</label><textarea class="textarea od-fill" id="chat-msg" rows="1" maxlength="4000" data-enter="chat-send" aria-describedby="chat-msg-err chat-help" placeholder="说说旅行想法，或哪里要改"' + (off ? ' disabled' : '') + '>' + esc(S.ai.prompt) + '</textarea>'
+      + '<button type="button" class="btn btn-primary btn-icon" data-act="chat-send" aria-label="发送"' + (off ? ' disabled' : '') + '>' + ic('send') + '</button></div>'
+      + '<p class="err" id="chat-msg-err" hidden></p><div class="chat-options od-row"><p class="hint od-fill" id="chat-help">' + (S.ai.editing ? '完成右侧编辑后可继续对话。' : 'Enter 发送，Shift+Enter 换行。') + '</p>'
+      + '<label class="sr-only" for="ai-locale">输出语言</label><select class="select" id="ai-locale"' + (off ? ' disabled' : '') + '><option value="zh-CN"' + (S.ai.locale === 'zh-CN' ? ' selected' : '') + '>中文</option><option value="en"' + (S.ai.locale === 'en' ? ' selected' : '') + '>English</option></select></div></div></div>';
+  }
+  function chatSuggestionsHTML(disabled) {
+    return (S.ai.result ? CHAT_SUGGEST : AI_SUGGEST).map((s) => '<button type="button" class="chip" data-act="chat-suggest" data-text="' + esc(s) + '"' + (disabled ? ' disabled' : '') + '>' + esc(s) + '</button>').join('');
   }
   function renderAiOut() {
+    if (S.view !== 'ai' || !S.user) return;
     const out = $('#ai-out');
     if (out) out.innerHTML = aiOutHTML();
-    const b = $('#ai-go');
-    if (b) {
-      b.disabled = S.ai.loading || Boolean(S.ai.status && !S.ai.status.configured);
-      b.innerHTML = ic('route') + '<span>' + (S.ai.loading ? '生成中…' : '生成行程') + '</span>';
-    }
   }
-  function renderChat() {
+  function scrollChat(smooth) {
     const log = $('#chat-log');
     if (!log) return;
+    log.scrollTo({ top: log.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+    S.ai.atBottom = true;
+    const latest = $('#chat-latest');
+    if (latest) latest.hidden = true;
+  }
+  function renderChat(forceBottom) {
+    if (S.view !== 'ai' || !S.user) return;
+    const log = $('#chat-log');
+    if (!log) return;
+    const seen = new Set($$('[data-message-id]', log).map((el) => el.dataset.messageId));
+    const previousTop = log.scrollTop;
+    const follow = forceBottom || S.ai.atBottom;
     log.innerHTML = chatLogHTML();
-    log.scrollTop = log.scrollHeight;
+    $$('[data-message-id]', log).forEach((el) => { if (!seen.has(el.dataset.messageId)) el.classList.add('chat-fresh'); });
+    if (follow) scrollChat(true); else log.scrollTop = previousTop;
+    const off = S.ai.sending || S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
+    $$('#chat-msg, #ai-locale, [data-act="chat-send"], [data-act="ai-new"]').forEach((el) => { el.disabled = el.dataset.act === 'ai-new' ? S.ai.sending : off; });
+    const suggestions = $('#chat-suggestions');
+    if (suggestions) suggestions.innerHTML = chatSuggestionsHTML(off);
+    const help = $('#chat-help');
+    if (help) help.textContent = S.ai.editing ? '完成方案编辑后可继续对话。' : 'Enter 发送，Shift+Enter 换行。';
+    const pane = $('#ai-plan-pane');
+    if (pane) pane.setAttribute('aria-busy', String(S.ai.sending));
+  }
+  async function sendPlanMessage(text) {
+    if (S.ai.sending || S.ai.editing || (S.ai.status && !S.ai.status.configured)) return;
+    const ai = S.ai;
+    const history = chatHistory();
+    const userMessage = { id: ++ai.nextId, role: 'me', text };
+    ai.messages.push(userMessage);
+    ai.messages = ai.messages.slice(-98);
+    const request = ++ai.request;
+    ai.sending = true;
+    ai.prompt = '';
+    const input = $('#chat-msg');
+    if (input) { input.value = ''; input.style.height = ''; }
+    renderChat(true);
+    renderAiOut();
+    try {
+      const response = await TW.post('/api/ai/plan-chat', { message: text, locale: ai.locale, history, itinerary: ai.result });
+      if (S.ai !== ai || ai.request !== request || !S.user) return;
+      ai.result = response.itinerary;
+      ai.model = response.model;
+      ai.messages.push({ id: ++ai.nextId, role: 'bot', text: response.reply });
+    } catch (e) {
+      if (S.ai !== ai || ai.request !== request || !S.user) return;
+      if (['session_expired', 'session_changed', 'account_disabled'].includes(e.code)) return;
+      userMessage.failed = true;
+      ai.messages.push({ id: ++ai.nextId, role: 'err', text: aiErrorMessage(e), retry: text });
+    } finally {
+      if (S.ai === ai && ai.request === request) {
+        ai.sending = false;
+        renderAiOut();
+        renderChat(false);
+        // 只有焦点仍在刚提交的控件上才归还；响应不抢走正在查看方案的焦点。
+        const active = document.activeElement;
+        if (S.view === 'ai' && active && (active.id === 'chat-msg' || active.dataset.act === 'chat-send')) {
+          const again = $('#chat-msg');
+          if (again) again.focus({ preventScroll: true });
+        }
+      }
+    }
   }
   function aiErrorMessage(e) {
     switch (e.code) {
-      case 'ai_unavailable': return '服务端还没有配置 AI 模型。';
-      case 'ai_upstream_error': return 'AI 服务返回了异常结果,请稍后重试。';
-      case 'ai_timeout': return 'AI 响应超时了,可以把描述写短一点再试。';
-      case 'invalid_request': return '请输入 1 到 4000 字的描述。';
-      default: return e.message || '请求没有成功,请重试。';
+      case 'ai_unavailable': return 'AI 服务尚未配置，请联系管理员。';
+      case 'ai_upstream_error': return 'AI 服务返回了异常结果，旧方案已保留，请重试。';
+      case 'ai_timeout': return 'AI 响应超时，旧方案已保留，可以重试。';
+      case 'ai_context_too_large': return '对话或方案过大，请精简后重试。';
+      case 'ai_busy': return '上一条方案请求仍在处理中，请稍后重试。';
+      case 'invalid_request': return '请检查描述和方案内容，每条要求最多 4000 字。';
+      default: return e.message || '请求没有成功，旧方案已保留，请重试。';
     }
   }
 
@@ -1830,7 +1912,7 @@
     },
     async reconnect(btn) { await doReconnect(btn, null, false); },
     account() { return openAccount(); },
-    'open-chat'() { closeMenu(); S.ai.tab = 'chat'; return go('ai'); },
+    'open-chat'() { closeMenu(); S.ai.pane = 'chat'; return go('ai'); },
     'reset-demo'() {
       closeMenu();
       openConfirm({
@@ -1867,11 +1949,10 @@
     'manual-trip'() { closeCreateMenu(true); return catalog().catch(() => null).then(() => openTripForm({ mode: 'new' })); },
     async 'smart-trip'() {
       closeCreateMenu(true);
-      S.ai.tab = 'gen';
-      if (!S.ai.loading) { S.ai.result = null; S.ai.error = null; S.ai.editing = false; }
+      S.ai.pane = 'chat';
       await go('ai');
-      const prompt = $('#ai-prompt');
-      if (prompt) prompt.focus();
+      const prompt = $('#chat-msg');
+      if (prompt && !prompt.disabled) prompt.focus();
     },
     'create-back'() { return go(S.ai.from === 'trips' ? 'trips' : 'home'); },
     async scope(el) {
@@ -2222,91 +2303,43 @@
     },
     async 'ai-from-dest'() {
       const d = S.dest;
-      S.ai.tab = 'gen';
-      S.ai.prompt = d.name + ' ' + d.suggestedDays + ' 天,';
-      S.ai.result = null;
-      S.ai.error = null;
+      S.ai.pane = 'chat';
       await go('ai');
-      const p = $('#ai-prompt');
-      if (p) { p.focus(); p.setSelectionRange(p.value.length, p.value.length); }
+      S.ai.prompt = (S.ai.result ? '把当前方案改为' : '') + d.name + ' ' + d.suggestedDays + ' 天，';
+      const p = $('#chat-msg');
+      if (p && !p.disabled) { p.value = S.ai.prompt; p.focus(); p.setSelectionRange(p.value.length, p.value.length); }
     },
 
     // ---- AI ----
     'ai-edit'() {
+      if (S.ai.sending) return;
       if (S.ai.editing && !validateAiResult()) return;
       S.ai.editing = !S.ai.editing;
       renderAiOut();
+      renderChat(false);
       const target = $('#ar-title') || $('#ai-out [data-act="ai-edit"]');
       if (target) target.focus();
     },
-    'ai-tab'(el) {
-      if (S.ai.tab === el.dataset.tab) return;
-      const p = $('#ai-prompt');
-      if (p) S.ai.prompt = p.value;
-      S.ai.tab = el.dataset.tab;
-      $$('[data-act="ai-tab"]').forEach((b) => {
-        const on = b.dataset.tab === S.ai.tab;
-        b.setAttribute('aria-selected', String(on));
-        b.tabIndex = on ? 0 : -1;
-      });
-      const body = $('#ai-body');
-      body.setAttribute('aria-labelledby', 'ai-tab-' + S.ai.tab);
-      body.innerHTML = S.ai.tab === 'chat' ? aiChatHTML() : aiGenHTML();
-      if (S.ai.tab === 'chat') renderChat();
-    },
-    'ai-suggest'(el) {
-      S.ai.prompt = el.dataset.text;
-      const p = $('#ai-prompt');
-      if (p) {
-        p.value = S.ai.prompt;
-        $('#ai-count').textContent = p.value.length + ' / 4000';
-        setErr('ai-prompt', '');
-        p.focus();
-        return;
-      }
-      S.ai.tab = 'gen';
-      go('ai');
-    },
-    async 'ai-generate'() {
-      if (S.ai.loading) return;
-      const p = $('#ai-prompt');
-      if (p) {
-        S.ai.prompt = p.value;
-        if (!checkAll(['ai-prompt'])) return;
-      }
-      if (!S.ai.prompt.trim()) return;
-      S.ai.locale = val('ai-locale') || S.ai.locale;
-      S.ai.loading = true;
-      S.ai.error = null;
-      S.ai.start = Date.now();
-      renderAiOut();
-      if (window.innerWidth < 1024) { const out = $('#ai-out'); if (out) out.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-      const timer = setInterval(() => {
-        const el = $('#ai-elapsed');
-        if (el) el.textContent = Math.floor((Date.now() - S.ai.start) / 1000);
-      }, 1000);
-      try {
-        const r = await TW.post('/api/ai/itinerary', { prompt: S.ai.prompt.trim(), locale: S.ai.locale });
-        S.ai.result = r.itinerary;
-        S.ai.model = r.model;
-        S.ai.editing = false;
-      } catch (e) {
-        if (e.code === 'session_expired') { clearInterval(timer); S.ai.loading = false; return; }
-        S.ai.error = aiErrorMessage(e);
-      }
-      clearInterval(timer);
-      S.ai.loading = false;
-      if (S.view === 'ai' && S.ai.tab === 'gen') {
-        renderAiOut();
-        const out = $('#ai-out .itin-head h2, #ai-out .alert');
-        if (out) { out.setAttribute('tabindex', '-1'); out.focus({ preventScroll: window.innerWidth >= 1024 }); }
-      } else if (S.ai.result && !S.ai.error) {
-        toast('AI 行程已生成,回到 AI 助手查看');
+    'ai-pane'(el) {
+      S.ai.pane = el.dataset.pane === 'plan' ? 'plan' : 'chat';
+      const layout = $('.ai-layout');
+      if (layout) layout.dataset.pane = S.ai.pane;
+      $$('.ai-pane-switch [data-act="ai-pane"]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.pane === S.ai.pane)));
+      if (S.ai.pane === 'chat') {
+        const log = $('#chat-log');
+        if (log) log.scrollTop = S.ai.atBottom ? log.scrollHeight : S.ai.scrollTop;
       }
     },
-    'ai-save'() {
+    'ai-show-plan'() { ACT['ai-pane']({ dataset: { pane: 'plan' } }); },
+    'ai-new'() {
+      if (S.ai.sending) return;
+      const start = () => { resetAi(); closeDialog(); route(); };
+      if (!S.ai.result && !S.ai.messages.length) { start(); return; }
+      openConfirm({ title: '开始新方案？', text: '当前对话和未保存的方案将被清空，已保存的行程不受影响。', ok: '开始新方案', onOk: start });
+    },
+    async 'ai-save'() {
       const it = S.ai.result;
-      if (!it) return;
+      if (!it || S.ai.sending) return;
       if (!validateAiResult()) return;
       const acts = [];
       it.days.forEach((d) => d.activities.forEach((a) => {
@@ -2316,38 +2349,30 @@
         acts.push(x);
       }));
       const start = addDays(localToday(), 14);
-      catalog().catch(() => null).then(() => openTripForm({
-        mode: 'plan',
-        acts,
+      const seq = S.seq;
+      await catalog().catch(() => null);
+      if (seq !== S.seq || !S.user || S.ai.result !== it || S.ai.sending) return;
+      openTripForm({ mode: 'plan', acts,
         preset: { title: it.title.slice(0, 40), destination: it.destination.slice(0, 40), startDate: start, endDate: addDays(start, it.days.length - 1), note: '' },
-      }));
+      });
     },
     'chat-suggest'(el) {
       const m = $('#chat-msg');
+      if (!m || m.disabled) return;
       m.value = el.dataset.text;
+      S.ai.prompt = m.value;
       return ACT['chat-send']();
     },
+    'chat-retry'(el) {
+      const message = S.ai.messages.find((m) => m.id === Number(el.dataset.id));
+      if (message && message.retry) return sendPlanMessage(message.retry);
+    },
+    'chat-latest'() { scrollChat(true); },
     async 'chat-send'() {
       const m = $('#chat-msg');
-      if (!m || S.ai.sending) return;
-      const text = m.value.trim();
-      if (!text) { m.focus(); return; }
-      S.ai.messages.push({ role: 'me', text });
-      S.ai.sending = true;
-      m.value = '';
-      m.style.height = '';
-      renderChat();
-      try {
-        const r = await TW.post('/api/ai/chat', { message: text, locale: 'zh-CN' });
-        S.ai.messages.push({ role: 'bot', text: r.reply, model: r.model });
-      } catch (e) {
-        if (e.code === 'session_expired') { S.ai.sending = false; return; }
-        S.ai.messages.push({ role: 'err', text: aiErrorMessage(e) });
-      }
-      S.ai.sending = false;
-      renderChat();
-      const again = $('#chat-msg');
-      if (again) again.focus();
+      if (!m || S.ai.sending || S.ai.editing || !checkAll(['chat-msg'])) return;
+      S.ai.locale = val('ai-locale') || S.ai.locale;
+      return sendPlanMessage(m.value.trim());
     },
   };
 
@@ -2390,12 +2415,8 @@
       else if (t.id === 'lf-pw') S.lf.pw = t.value;
       else if (t.id === 'lf-nick') S.lf.nick = t.value;
       else if (t.id === 'dest-q') { S.destQ = t.value; $('#dest-results').innerHTML = destResults(); }
-      else if (t.id === 'ai-prompt') {
+      else if (t.id === 'chat-msg') {
         S.ai.prompt = t.value;
-        const c = $('#ai-count');
-        c.textContent = t.value.length + ' / 4000';
-        c.classList.toggle('is-over', t.value.length > 4000);
-      } else if (t.id === 'chat-msg') {
         t.style.height = '';
         t.style.height = Math.min(160, t.scrollHeight + 2) + 'px';
       }

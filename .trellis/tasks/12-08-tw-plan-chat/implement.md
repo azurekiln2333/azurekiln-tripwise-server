@@ -13,13 +13,13 @@
 - [x] 查 git log --grep=fix 与 AI 相关历史/现有测试；保留会话刷新代数、SQL 写入/排序、转义、单次提交保护。
 - [x] feat/tw-e2e：精确 pin @playwright/test 1.65.2、生成匹配 lock、顶层 *.spec.js、PostgreSQL e2e job、应用+AI stub 与 readiness、首页/密码登录/admin 冒烟，390/1280 light/dark。
 - [x] 提交推送 Playwright：4c3cfb4；开独立 PR #16。
-- [ ] 跟踪 e2e CI（首个 47909086655），修本线问题；GitHub 无 run/startup_failure 不改已有 CI，隔一段时间 dispatch 重试。
+- [x] 跟踪 e2e CI：47909086655 / 47909109234 全绿（两数据库、Chromium、docker-smoke）；PR #16 待主调度新会话审查/合 main。
 - [x] 写 design.md 与本 implement.md，明确接口/字节限制/错误/状态/手机/动画/回退。
-- [ ] 配置 implement/check jsonl，校验/激活既有任务；提交计划到 feat/tw-plan-chat。
-- [ ] 前置合并：若 #16 未合 main，merge feat/tw-e2e；若已合，则 merge origin/main。不由 G 线合 main。
-- [ ] 测试先行提交：test/ai-plan-chat.test.js（真实服务/两个 SQL 方言 + 本地提供方）、test/ai-web.test.js（演示/纯渲染/竞态）、e2e/ai-plan-chat.spec.js 和扩展提供方 stub。
-- [ ] 推只含测试的提交，记录实际红 run 和失败断言；startup_failure/缺 run 不能算红测试。
-- [ ] 后端小步：新增 plan-chat，复用旧校验/错误/设置；总量、response reader 上限、用户在途并发保护。提交/推送/跟 CI。
+- [x] 配置 implement/check jsonl，校验/激活既有任务（TRELLIS_CONTEXT_ID=PI_SESSION_ID）；计划提交 de9d32d。
+- [x] 前置合并 feat/tw-e2e 到功能分支：77238ef；#16 尚未合 main。
+- [x] 测试先行提交：8819c3c，test/ai-plan-chat.test.js、test/ai-web.test.js、e2e/ai-plan-chat.spec.js 和扩展 stub。
+- [x] 实际红 run 47911560564，postgres/mysql 新接口 404（期望401/200/400/413），AI VM 缺少 history/演示接口；Chromium 20新用例失败（统一 chat-msg 尚不存在），4基线冒烟通过。
+- [x] 后端小步：e8c70c3 已推，run 47914134233 跑中；新增 plan-chat/上限/用户在途保护，旧契约保留。
 - [ ] 前端小步：统一聊天/当前方案，历史窗口、错误保留与重试、IME/焦点/滚动、新消息动画、手动编辑及保存；不触碰 E 线其它页面。提交/推送。
 - [ ] 演示多轮：只修改 AI 演示处理，clone 当前方案，保留其它活动；提交/推送。
 - [ ] CI PostgreSQL/MySQL 全部 node:test + smoke、Chromium 四项目全部绿；不本地测试/构建。
@@ -35,8 +35,9 @@
 | 阶段 | 提交 | run | 状态/证据 |
 |---|---|---|---|
 | 基线 main | 2416396 | 47904904452 | completed success，postgres/mysql/docker/image 绿（gh 已查） |
-| Playwright 基建 | 4c3cfb4 | 47909086655 | 已入队；待查 |
-| 新接口/前端红测试 | 待填 | 待填 | 必须是产品缺失失败，不把启动故障当红 |
+| Playwright 基建 | 4c3cfb4 | 47909086655 / 47909109234 | completed success；两数据库/e2e/docker-smoke 绿 |
+| 新接口/前端红测试 | 8819c3c | 47911560564 | completed failure；两数据库新接口404，AI VM/演示缺失，Chromium新界面缺失 |
+| 后端实现 | e8c70c3 | 47914134233 | 跑中（前端仍未提交） |
 | 功能实现绿 | 待填 | 待填 | postgres/mysql/e2e 全绿 |
 | 独立审查后 | 待填 | 待填 | 修 bug 后所有检查绿 |
 
@@ -68,7 +69,8 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 
 ## 5. 关键约定与恢复点
 
-- 当前任务还处于 planning；先保存/提交设计与 manifests 再 start，用户已明确授权持续做下去。
+- 当前任务 in_progress，计划与 manifests 已提交并通过 task.py validate/start。当前会话指针使用 TRELLIS_CONTEXT_ID=$env:PI_SESSION_ID。
+- E 线补充：G 删除 AI 的成功模型文字/状态圆点，仅保留错误/不可用操作提示；E 不碰 AI 函数。G 不切换到 tw-four-targets。
 - 旧方案是客户端唯一当前真相；后端不保存对话，不改 trip schema；方案只有 destination/title/overview/days；最多14天、60活动、每天8，note300、overview1000，时间严格HH:mm。
 - 新端点 /api/ai/plan-chat；body message/locale/history/itinerary，返回 reply/itinerary/model。history20条/24KiB，当前方案128KiB，总请求256KiB，上游512KiB；错误 ai_context_too_large/ai_busy + 旧 AI 错误码。
 - 手动编辑现有 overview textarea=2000 与后端1000冲突，G 线修在 AI 编辑区并加回归，不放宽后端 schema。
