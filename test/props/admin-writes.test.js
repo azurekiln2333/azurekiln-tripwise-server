@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { check, gen } = require('../helpers/prop');
+const { bailWithoutDatabase } = require('../helpers/db');
 const { startServer } = require('../helpers/server');
 const { loadApi, response } = require('../helpers/web-sandbox');
 
@@ -35,6 +36,7 @@ async function demoAdmin(href = 'https://trip.example.com/admin?demo=1') {
 }
 
 test('property: a destination id is accepted only when it is a short lowercase slug', async (t) => {
+  if (bailWithoutDatabase()) return;
   const server = await startServer({ seed: { admins: [{ account: 'root@prop.test', password: 'root-pass-1' }] } });
   t.after(() => server.stop());
   const login = await (await fetch(server.base + '/api/auth/login', {
@@ -73,9 +75,9 @@ test('property: a destination id is accepted only when it is a short lowercase s
 
 test('property: demo user writes match the server contract for roles and sessions', async () => {
   const roles = gen.frequency([3, undefined], [1, 'admin'], [1, 'user']);
-  await check('demo user roles', roles, async (role) => {
+  await check('demo user roles', roles, async (role, rng) => {
     const api = await demoAdmin();
-    const body = { account: `prop${Math.floor(Math.random() * 1e6)}@example.com`, nickname: '属性用户', password: 'secret1' };
+    const body = { account: `prop${Math.floor(rng() * 1e6)}@example.com`, nickname: '属性用户', password: 'secret1' };
     if (role !== undefined) body.role = role;
     const created = await api.TW.admin.users.create(body);
     // 与服务端 createUser 一致：role 缺省是 user，不是创建者的 admin。
@@ -92,15 +94,16 @@ test('property: demo user changes invalidate sessions exactly like the server do
     const created = await api.TW.admin.users.create({ account: 'session@example.com', nickname: '会话', password: 'secret1' });
     await api.TW.login('session@example.com', 'secret1');
     assert.ok(api.TW.session(), 'the demo login must establish a session');
+    const count = () => Object.values(JSON.parse(api.localStorage.getItem('tw.demo.db.v1')).tokens || {})
+      .filter((value) => value.sub === created.user.id).length;
+    const before = count();
+    assert.ok(before > 0, 'the subject has a live session before the admin change');
     await api.TW.login('13800138000', 'tripwise');
     const body = change === 'disable' ? { disabled: true }
       : change === 'password' ? { password: 'secret2' } : { nickname: '改名' };
     await api.TW.admin.users.update(created.user.id, body);
-    // 演示端会话是浏览器内的令牌表：停用/改密码必须把它删掉，改昵称不能。
-    const demoDb = JSON.parse(api.localStorage.getItem('tw.demo.db.v1'));
-    const live = Object.entries(demoDb.tokens || {}).filter(([, value]) => value.sub === created.user.id);
-    if (change === 'nickname') assert.ok(live.length >= 0, 'nickname changes keep sessions');
-    else assert.equal(live.length, 0, `${change} must drop the user's demo sessions`);
+    if (change === 'nickname') assert.equal(count(), before, 'nickname changes keep every session');
+    else assert.equal(count(), 0, `${change} must drop the user's demo sessions`);
   }, { runs: 6 });
 });
 

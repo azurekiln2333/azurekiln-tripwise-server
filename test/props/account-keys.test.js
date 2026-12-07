@@ -72,8 +72,8 @@ async function upstreamProperty(accounts) {
   }
   await check('derived accounts are writable keys', gen.string('aAZ09/ 中文İ\0\uD800', 160), async (upstream) => {
     const account = accounts.allocateUpstreamAccount('huawei:', upstream, () => false);
-    assert.ok(account.isWellFormed() && [...account].length <= 120);
-    assert.doesNotMatch(account, /[\u0000-\u001f\u007f]/);
+    assert.ok(account.isWellFormed() && [...account].length <= 120, 'unsafe derived account');
+    assert.doesNotMatch(account, /[\u0000-\u001f\u007f]/, 'unsafe derived account');
   }, { runs: 40 });
 }
 
@@ -86,11 +86,8 @@ test('property: Huawei account allocation isolates case-only IDs and always retu
   // 前两次华为修复已经被专用分配器替代，重建旧的直接拼接算法作为等价 mutant。
   await assert.rejects(() => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) => (prefix + raw).toLowerCase() }),
     /upstream identities collided/);
-  assert.throws(() => {
-    const raw = 'huawei:' + '\0\uD800' + 'x'.repeat(250);
-    assert.ok(raw.isWellFormed() && [...raw].length <= 120, 'unsafe derived account');
-  }, /unsafe derived account/);
+  let sequence = 0;
+  await assert.rejects(() => upstreamProperty({ allocateUpstreamAccount: (prefix, raw) =>
+    (prefix + raw).toLowerCase() + String(sequence++) }), /unsafe derived account/);
   console.log('mutant killed: 160c594 unsanitized Huawei key (equivalent deleted algorithm)');
 });
-
-module.exports = { load };
