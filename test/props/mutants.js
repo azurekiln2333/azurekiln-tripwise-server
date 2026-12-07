@@ -1,18 +1,21 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { test } = require('node:test');
 
-// 只在测试提交里切为 true：让同一条属性在历史缺陷变异体上直接失败，留下双数据库 CI 证据。
-// 正常提交仍运行每个变异体，但必须匹配预期反例；锚点/连接等基础设施错误不能算杀死缺陷。
-const PROBE = true;
-
+// 每条属性先跑真实实现，再把历史缺陷只注入测试进程，验证同一断言确实能抓住它。
+// 直接失败的 CI 证据见 bug-map.md；最终版本没有探测开关，也不会修改产品文件。
 async function rejectMutant(id, run, expected = { code: 'ERR_ASSERTION' }) {
-  if (PROBE) {
-    await test(`historical mutant ${id}`, run);
-    return;
-  }
-  await assert.rejects(run, expected);
+  await assert.rejects(async () => {
+    try { await run(); }
+    catch (error) {
+      if (/unique .*mutant anchor|mutant anchor is not unique/.test(error.message)) {
+        const invalid = new Error(`invalid mutation setup: ${id}`, { cause: error });
+        invalid.code = 'invalid_mutant';
+        throw invalid;
+      }
+      throw error;
+    }
+  }, expected, `historical mutant ${id} must violate the property`);
 }
 
 async function throwMutant(id, run, expected = { code: 'ERR_ASSERTION' }) {
