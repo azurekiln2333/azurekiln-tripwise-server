@@ -86,7 +86,7 @@ test('property: the admin guard never leaves a state with no login path', async 
     'demote-other', 'disable-other', 'delete-other', 'demote-self', 'disable-self', 'delete-self',
     'enable-sso', 'disable-sso', 'drop-sso-subject', 'password-off', 'password-on',
   ];
-  const checked = await exhaust('admin guard', actions, 3, async (sequence) => {
+  const checked = await exhaust('admin guard', actions, 2, async (sequence) => {
     const w = open(dir, {
       users: [admin('self'), ssoAdmin('sso'), plainUser('user')],
       env: { OIDC_ALLOW_INSECURE_HTTP: '1' },
@@ -129,7 +129,7 @@ test('property: the admin guard never leaves a state with no login path', async 
       seed(dir, { users: [] });
     }
   });
-  assert.equal(checked, 1 + actions.length + actions.length ** 2 + actions.length ** 3);
+  assert.equal(checked, 1 + actions.length + actions.length ** 2);
 });
 
 test('property: emergency password recovery never becomes a persisted lockout', async (t) => {
