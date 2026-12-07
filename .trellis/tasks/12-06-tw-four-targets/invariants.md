@@ -9,7 +9,7 @@ Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
 - [x] Merge F's recursive CI runner (`5a8d58f`), without editing F's file.
 - [x] Write this source / method / bound register.
 - [x] Commit real-module bounded exploration, with an independent database per exploration.
-- [ ] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
+- [x] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
 - [ ] Commit deterministic await interleavings and executable counterexamples.
 - [ ] Inspect both PostgreSQL and MySQL CI results; record exact run / job IDs and counts.
 
@@ -50,12 +50,12 @@ from an old CI run.
 | I14–I18 | Initial admin only when no active admin; no duplicate bootstrap account; existing account is re-enabled/promoted; old sessions invalidated on recovery; plaintext absent from persisted rows/audit. `bootstrap.ensureAdmin` | `domain.test.js`: bootstrap / disable / demote / alternate-admin; 4 operations, depth 3, ≤160 states, real hashes | CI pending |
 | I19–I23 | AI/Huawei/SSO secrets encrypted at rest; sanitized output excludes plaintext/ciphertext; omitted/empty retain; null clears; save/read survives reload. PA §3; `appSettings`, `ssoConfig` | `domain.test.js`: 3 separate databases, 5 secret edits, depth 3, ≤40 states each | CI pending |
 | I24–I27 | Session TTL bounds and refresh≥access; access origins normalized/deduped; invalid settings atomic; SSO validation requires complete enabled config/openid/valid issuer. PA §3; settings validators | `domain.test.js`: 9 rejected app settings + 4 rejected SSO settings; accepted TTL edges and origin deduplication | CI pending |
-| I28–I32 | SSO matches issuer+subject only, never email; domain/admin-email requires strict boolean verification; disabled SSO owner denied; account allocation unique. PA §3; `ssoUsers` | Finite identities / verification values and settings | planned |
+| I28–I32 | SSO matches issuer+subject only, never email; domain/admin-email requires strict boolean verification; disabled SSO owner denied; account allocation unique. PA §3; `ssoUsers` | `identity.test.js`: two issuers / subjects, shared email, 20 policy combinations; disabled/auto-create/domain checks | CI pending |
 | I33–I37 | Callback rechecks live SSO after discovery/exchange/verification/userinfo awaits; changed issuer/policy cannot issue obsolete credentials. PA §3/§7; OIDC callback | Gate each of four awaited provider primitives, then conflict | planned |
 | I38–I40 | OIDC login discovery conflict cannot create local credentials; exchange consumes code and rechecks disabled/deleted owners; transactions/codes single use. PA §3; OIDC login/callback/exchange | Gated discovery plus callback/exchange/replay sequences | planned |
 | I41–I43 | Huawei awaited exchange rechecks method and disabled owner; future async password awaits require equivalent rechecks. PA §3; auth routes; rebase B §3 | Gate real route dependency promises; async password coverage follows B merge | planned |
-| I44–I48 | Marked operations + flush equal SQL readAll; deletion cascades; destination deletion cleans favorites; failed write does not silently clear future writes; verify catches unmarked changes. BE Data access; `db` | Bounded mutation graph and deterministic flush interleavings, verify enabled | planned |
-| I49–I52 | Insertion order survives restart/update; transactions retry idempotently; terminal failure stays failed; actual HTTP never delivers 2xx for a failed commit. BE Data access; db/store/server | Close/init, retry gate, dropped table and actual HTTP + exit status | planned |
+| I44–I48 | Marked operations + flush equal SQL readAll; deletion cascades; destination deletion cleans favorites; failed write does not silently clear future writes; verify catches unmarked changes. BE Data access; `db` | `storage.test.js`: 8 operations, BFS depth 3, ≤600 states, verify + independent SQL canonical comparison; owner-delete TODO | CI pending; CE-DELETE-OWNER TODO |
+| I49–I52 | Insertion order survives restart/update; transactions retry idempotently; terminal failure stays failed; actual HTTP never delivers 2xx for a failed commit. BE Data access; db/store/server | `storage.test.js`: close/init order + real HTTP admin-write rollback (missing events table), exact 503 and exit 1; retry gates follow in interleavings | CI pending |
 | I53–I58 | Access typ/expiry/signature checked; public user field allowlist; safe redirects/cookie attributes; exact code/transaction TTL; issuer/claim/signature verification; deployment single-writer lock | Existing `auth-platform`, `jwt`, `oidc*`, `secretbox`, `store-init` tests; D does not claim new exhaustive proofs of these protocols | existing (not independently rerun yet) |
 
 This register groups related clauses; it does **not** assert that an arbitrary
