@@ -35,6 +35,7 @@ module.exports = defineConfig({
     url: 'http://127.0.0.1:17653/ready',
     timeout: 60000,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10000 },
     stdout: 'pipe',
     stderr: 'pipe',
   },
