@@ -49,7 +49,7 @@ function registryRule(access) {
 test('property: a retired gateway registry is authoritative over missing or newer upstream timestamps', async () => {
   registryRule(retired.registeredAccess);
   await throwMutant('64b21b0-registry', () => registryRule((entry, user, now) =>
-    retired.registeredAccess(entry, user, now) && typeof entry.iat === 'number')));
+    retired.registeredAccess(entry, user, now) && typeof entry.iat === 'number'));
 });
 
 test('property: gateway ownership aliases preserve reads and deletion cascades', async () => {
