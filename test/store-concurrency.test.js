@@ -6,7 +6,7 @@ const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpe
 
 if (bailWithoutDatabase()) return;
 
-/** 旁路读回整库（服务仍在运行时用）。 */
+/** 旁路读回整库：必须在进程内的 db.close() 之后调用（实例锁是互斥的）。 */
 async function readAll(url) {
   const { openStore } = require('../src/store');
   const store = openStore(url);
@@ -16,20 +16,6 @@ async function readAll(url) {
   } finally {
     await store.close();
   }
-}
-
-/** 让 db.js 用测试适配器（包装真实适配器，可注入延迟或失败）。 */
-async function useTestAdapter(database, wrap) {
-  const { openStore } = require('../src/store');
-  const db = require('../src/db');
-  const adapter = openStore(database.url);
-  await adapter.connect({ timeoutMs: 10000, retryMs: 200 });
-  await adapter.lock();
-  await adapter.migrate();
-  const realWrite = adapter.write.bind(adapter);
-  adapter.write = wrap(realWrite);
-  db.__setAdapterForTests(adapter);
-  return adapter;
 }
 
 test('records marked dirty while a write is in flight stay dirty for the next flush', async (t) => {
@@ -45,11 +31,13 @@ test('records marked dirty while a write is in flight stay dirty for the next fl
   const gate = new Promise((resolve) => { gateResolve = resolve; });
   let writes = 0;
   let stallAt = 0;
-  await useTestAdapter(database, (realWrite) => async (changes) => {
+  // 包装**正在使用**的适配器：再 openStore + lock 会撞上自己的实例锁。
+  const restore = db.__wrapAdapterForTests((realWrite) => async (changes) => {
     writes += 1;
     if (writes === stallAt) await gate;
     return realWrite(changes);
   });
+  t.after(restore);
 
   // 第一次提交挂住：模拟“写事务进行中”。
   stallAt = 1;

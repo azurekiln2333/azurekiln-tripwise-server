@@ -32,8 +32,8 @@ for (const file of files) {
   failed.push({ file, timedOut, output: `${result.stdout || ''}${result.stderr || ''}` });
   // 打印失败文件的关键行，方便在 CI 日志里直接定位。
   const lines = `${result.stdout || ''}${result.stderr || ''}`.split('\n')
-    .filter((line) => /✖|Error|error:|expected|actual|assert/.test(line));
-  for (const line of lines.slice(0, 30)) console.log(`  | ${line.trim()}`);
+    .filter((line) => /✖|Error|error:|expected|actual|assert|at /.test(line));
+  for (const line of lines.slice(0, 40)) console.log(`  | ${line.trim()}`);
 }
 
 if (failed.length) {

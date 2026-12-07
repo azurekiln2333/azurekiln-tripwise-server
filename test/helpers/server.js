@@ -31,17 +31,24 @@ function recycleTempDir(directory) {
  * @param {object} extraEnv 额外环境变量；`seed` 不进环境，而是启动前把种子数据写进测试库。
  * @param {object|null} initialData 启动前直接写入测试库的初始数据（不再经过 db.json）。
  *   形状同旧 db.json：{ users, trips, favorites, destinations, settings, events }。
- * @param {object} [options] { verify } 默认开启 TRIPWISE_STORE_VERIFY，测试全程校验内存与数据库一致。
+ * @param {object} [options]
+ *   - verify 默认 true：TRIPWISE_STORE_VERIFY=1，逐次提交后校验内存与数据库一致。
+ *   - databaseUrl / extraEnv.DATABASE_URL：复用已有测试库（重启场景），此时库归调用方、不会删。
  */
 async function startServer(extraEnv = {}, initialData = null, options = {}) {
   const { seed, ...env } = extraEnv;
   extraEnv = env;
   const verify = options.verify === undefined ? true : options.verify;
+  // 显式传入 DATABASE_URL（重启场景）时，库归调用方：既不新建也不删。
+  const external = extraEnv.DATABASE_URL || options.databaseUrl;
+  const ownsDatabase = !external;
   // dataDir 只放密钥等本机文件；业务数据全部在测试库里。
   const dataDir = makeTempDir();
-  const database = await databases.createDatabase();
+  const database = external
+    ? { url: external, drop: async () => {} }
+    : await databases.createDatabase();
   const cleanupDir = () => { try { recycleTempDir(extraEnv.DATA_DIR || dataDir); } catch (_) { /* 已回收 */ } };
-  const cleanupDatabase = () => database.drop().catch(() => {});
+  const cleanupDatabase = () => (ownsDatabase ? database.drop().catch(() => {}) : Promise.resolve());
   try {
     const initial = initialData ? structuredClone(initialData) : {};
     if (seed) {
@@ -65,7 +72,6 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
     await cleanupDatabase();
     throw err;
   }
-
   let child;
   let output = '';
   let errors = '';
@@ -122,5 +128,4 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
     stderr: () => errors,
   };
 }
-
 module.exports = { startServer, makeTempDir, recycleTempDir };

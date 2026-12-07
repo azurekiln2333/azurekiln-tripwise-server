@@ -18,10 +18,12 @@ test('legacy rows migrate additively and destination seeding is idempotent', asy
     destinations: [],
     settings: {},
   };
-  let server = await startServer({}, old);
+    let server = await startServer({}, old);
   try {
     // 迁移后用户被补齐字段；目的地在 destinationsSeeded 未设时自动播种 6 条。
     const read = async (url) => {
+      // 实例锁是互斥的：先停掉持有锁的服务进程再读。
+      await server.stop();
       const result = await runScript(`
         const db = require('./src/db');
         await db.init();
@@ -50,8 +52,7 @@ test('legacy rows migrate additively and destination seeding is idempotent', asy
     assert.ok(migrated.destinations.every((item) => item.published && item.image === null && item.updatedAt));
     const databaseUrl = server.database;
     await server.stop();
-    server = await startServer({ DATABASE_URL: databaseUrl });
-    const response = await fetch(server.base + '/api/destinations');
+    server = await startServer({ DATABASE_URL: databaseUrl });    const response = await fetch(server.base + '/api/destinations');
     assert.equal((await response.json()).destinations.length, 6);
     await server.stop();
     // 已经播种后，管理员删空目录也不能在重启时复活。

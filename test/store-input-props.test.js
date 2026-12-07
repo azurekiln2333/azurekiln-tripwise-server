@@ -26,6 +26,14 @@ const nastyString = () => gen.frequency(
   [8, (rng) => gen.string(ALPHABET, 160)(rng)],
 );
 
+// 账号字段先给能通过校验的组合，再混入乱字符串：
+// 否则每次随机生成的账号都被 400 拦下，写路径永远跑不到。
+const nastyAccount = () => gen.frequency(
+  [6, (rng) => gen.string('abcxyz019-_.', 10)(rng)],
+  [1, (rng) => `${gen.string('abcxyz019', 6)(rng)}.${gen.string('abcxyz019', 6)(rng)}`],
+  [1, nastyString()],
+);
+
 function nasty(rng) {
   return nastyString()(rng);
 }
@@ -51,7 +59,7 @@ test('user-controlled strings never break a write and never stop the process', a
   }
 
   await check('user strings stay writable', gen.record({
-    account: nasty,
+    account: nastyAccount,
     nickname: nasty,
     title: nasty,
     note: nasty,
@@ -88,7 +96,8 @@ test('user-controlled strings never break a write and never stop the process', a
     loginToken = token;
   }, { runs: 12 });
 
-  assert.ok(loginToken);
+  // 至少有一次随机输入组成了合法账号，证明上面的断言确实跑过写入路径。
+  assert.ok(loginToken, 'no iteration produced a valid account; the generator is not exercising the write path');
 });
 
 test('destination fields accept arbitrary strings and reject only bad shapes', async (t) => {

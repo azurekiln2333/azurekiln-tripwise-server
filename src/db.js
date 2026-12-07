@@ -234,6 +234,17 @@ function failure() { return failed; }
 /** 测试专用：用包装过的适配器替换内部适配器（用于注入延迟或写失败）。 */
 function __setAdapterForTests(next) { adapter = next; }
 
+/**
+ * 测试专用：包装**已在用**的适配器（不重新连接、不重复取实例锁）。
+ * 传入的 wrap(realWrite) 返回新的 write 实现；返回恢复函数。
+ */
+function __wrapAdapterForTests(wrap) {
+  if (!adapter) throw new Error('__wrapAdapterForTests 需要在 db.init() 之后调用');
+  const realWrite = adapter.write.bind(adapter);
+  adapter.write = wrap(realWrite);
+  return () => { adapter.write = realWrite; };
+}
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === 'object') {
@@ -559,6 +570,7 @@ module.exports = {
   isFailed,
   failure,
   __setAdapterForTests,
+  __wrapAdapterForTests,
   startPruneTimer,
   stopPruneTimer,
   load,

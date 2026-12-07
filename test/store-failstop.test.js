@@ -7,7 +7,7 @@ const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpe
 
 if (bailWithoutDatabase()) return;
 
-/** 旁路读回整库（服务仍在运行时用）。 */
+/** 旁路读回整库：必须在进程内 db.close() 之后调用（实例锁是互斥的）。 */
 async function readAll(url) {
   const { openStore } = require('../src/store');
   const store = openStore(url);
@@ -19,19 +19,8 @@ async function readAll(url) {
   }
 }
 
-/** 让 db.js 用测试适配器（包装真实适配器，可注入写失败）。 */
-async function useTestAdapter(database, wrap) {
-  const { openStore } = require('../src/store');
-  const db = require('../src/db');
-  const adapter = openStore(database.url);
-  await adapter.connect({ timeoutMs: 10000, retryMs: 200 });
-  await adapter.lock();
-  await adapter.migrate();
-  const realWrite = adapter.write.bind(adapter);
-  adapter.write = wrap(realWrite);
-  db.__setAdapterForTests(adapter);
-  return adapter;
-}
+/** 用已连接的适配器注入写失败（不另开连接，否则会撞自己的实例锁）。 */
+// 保留为局部工具：这个文件里的两个进程内用例直接调用 __wrapAdapterForTests。
 
 async function api(server, method, pathname, body, token) {
   const response = await fetch(server.base + pathname, {
@@ -74,7 +63,7 @@ test('a write that fails twice commits on the third attempt without stopping', a
   t.after(() => db.close().catch(() => {}));
 
   let attempts = 0;
-  await useTestAdapter(database, (realWrite) => async (changes) => {
+  const restore = db.__wrapAdapterForTests((realWrite) => async (changes) => {
     attempts += 1;
     if (attempts <= 2) throw new Error('transient write failure');
     return realWrite(changes);
@@ -84,6 +73,7 @@ test('a write that fails twice commits on the third attempt without stopping', a
   await db.flush();
   assert.equal(attempts, 3, 'two failures are retried, the third attempt commits');
   assert.equal(db.isFailed(), false);
+  restore();
   await db.close();
   const stored = await readAll(database.url);
   assert.deepEqual(stored.users.map((user) => user.account), ['retry@example.com']);
