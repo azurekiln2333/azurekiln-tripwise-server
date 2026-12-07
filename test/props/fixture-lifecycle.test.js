@@ -54,8 +54,9 @@ test('property: database test entrypoints can skip without executing their fixtu
   await throwMutant('3cb7e24-import', () => skipRule(source.replace('databaseOrSkip, bailWithoutDatabase', 'databaseOrSkip')), { name: 'ReferenceError' });
 });
 
-test('property: server fixture disposal finishes shutdown before recycling its directory', async () => {
+test('property: server fixture disposal finishes shutdown before recycling its directory', async (t) => {
   const server = await startServer();
+  t.after(() => server.stop());
   let exit;
   const exited = new Promise((resolve) => { exit = resolve; });
   const originalStop = server.stop;
@@ -66,14 +67,25 @@ test('property: server fixture disposal finishes shutdown before recycling its d
   assert.equal(fs.existsSync(server.dataDir), false);
   await originalStop();
 
-  // 旧修复所在的两条 after hook 已被 SQL fixture 替代；在相同清理协议上重建先回收后停机。
+  // 原先的外部目录 after hook 已由 SQL 夹具取代。执行当前 stop 函数的真实函数体，
+  // 只注入可观测的 halt/cleanup；这样没有 await 或先 cleanup 的回归都会被抓住。
+  const probe = vm.runInNewContext(`(halt, cleanup) => (${server.stop.toString()})`);
   async function orderRule(dispose) {
     const steps = [];
-    const stop = async () => { await Promise.resolve(); steps.push('stopped'); };
-    const recycle = () => { assert.deepEqual(steps, ['stopped'], 'recycle must follow awaited shutdown'); steps.push('recycled'); };
-    await dispose(stop, recycle);
+    let release;
+    let entered;
+    const stopped = new Promise((resolve) => { release = resolve; });
+    const observed = new Promise((resolve) => { entered = resolve; });
+    const stop = async () => { entered(); await stopped; steps.push('stopped'); };
+    const cleanup = async () => { steps.push('recycled'); };
+    const pending = dispose(stop, cleanup);
+    await observed;
+    await Promise.resolve();
+    try { assert.deepEqual(steps, [], 'recycle must follow awaited shutdown'); }
+    finally { release(); await pending; }
     assert.deepEqual(steps, ['stopped', 'recycled']);
   }
-  await orderRule(async (stop, recycle) => { await stop(); recycle(); });
-  await rejectMutant('fe4e00c', () => orderRule(async (stop, recycle) => { recycle(); await stop(); }), /recycle must follow/);
+  await orderRule((halt, cleanup) => probe(halt, cleanup)());
+  const early = vm.runInNewContext(`(halt, cleanup) => (${server.stop.toString().replace('await halt();', 'halt();')})`);
+  await rejectMutant('fe4e00c', () => orderRule((halt, cleanup) => early(halt, cleanup)()), /recycle must follow/);
 });
