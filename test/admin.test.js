@@ -2,11 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { startServer, makeTempDir, recycleTempDir } = require('./helpers/server');
+const { startServer } = require('./helpers/server');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
+
+if (bailWithoutDatabase()) return;
+
 
 async function setup(t) {
+  if (!databaseOrSkip(t)) return null;
   const server = await startServer({ seed: { admins: [{ account: 'admin@example.com', password: '123456', nickname: '管理员' }] } });
   t.after(() => server.stop());
   async function api(method, url, body, token) {
@@ -33,7 +36,9 @@ async function setup(t) {
 }
 
 test('admin users CRUD enforces permissions, safe shapes, session resets and cascades', async (t) => {
-  const { api, admin, user } = await setup(t);
+  const env = await setup(t);
+  if (!env) return;
+  const { api, admin, user } = env;
   const token = admin.access_token;
   assert.equal((await api('GET', '/api/admin/users')).status, 401);
   assert.equal((await api('GET', '/api/admin/users', undefined, user.access_token)).status, 403);
@@ -74,30 +79,22 @@ test('admin users CRUD enforces permissions, safe shapes, session resets and cas
 });
 
 test('sso-only mode keeps one enabled sso administrator against a stale local session', async (t) => {
-  const directory = makeTempDir('admin-sso-only-');
+  if (!databaseOrSkip(t)) return;
   let server;
-  t.after(async () => {
-    // 先停写入进程，再回收外部数据目录，避免 Windows 文件锁及退出时重新落盘。
-    if (server) await server.stop();
-    recycleTempDir(directory);
+  t.after(async () => { if (server) await server.stop(); });
+  const passwords = require('../src/passwords');
+  const passwordHash = passwords.hashPassword('123456');
+  const ssoUser = (id, account, subject, disabled = false) => ({
+    id, account, nickname: account, role: 'admin', source: 'sso', ssoSubject: subject, disabled,
   });
-  const seed = spawnSync(process.execPath, ['-e', `
-    const db = require('./src/db');
-    const passwords = require('./src/passwords');
-    Object.assign(db.load().settings.loginMethods, { password: false });
-    Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
-    db.createUser({ account: 'local-admin@example.com', nickname: '本地管理员', role: 'admin', passwordHash: passwords.hashPassword('123456') });
-    db.createUser({ account: 'sso-admin@example.com', nickname: 'SSO 管理员', role: 'admin', ssoSubject: 'subject-1' });
-    // 持久关闭状态下，未绑定 SSOSubject 与已停用管理员都不算可用入口。
-    // createUser 固定 disabled=false，这里创建后再置为停用以构造真实停用账号。
-    const ssoOff = db.createUser({ account: 'sso-off@example.com', nickname: '备用 SSO', role: 'admin', ssoSubject: 'subject-2' });
-    ssoOff.disabled = true;
-    db.saveNow();
-    console.log(JSON.stringify(db.load().settings.loginMethods));
-  `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, DATA_DIR: directory }, encoding: 'utf8' });
-  assert.equal(seed.status, 0, seed.stderr);
-  assert.equal(seed.stdout.trim().split('\n').pop(), '{"password":false,"register":true,"huawei":true}', seed.stdout);
-  server = await startServer({ DATA_DIR: directory, FORCE_PASSWORD_LOGIN: '1' });
+  server = await startServer({ FORCE_PASSWORD_LOGIN: '1' }, {
+    settings: { loginMethods: { password: false, register: true, huawei: true }, sso: { enabled: true, issuer: 'https://idp.example', clientId: 'client' } },
+    users: [
+      { id: 'local-admin', account: 'local-admin@example.com', nickname: '本地管理员', role: 'admin', passwordHash, source: 'local' },
+      ssoUser('sso-admin', 'sso-admin@example.com', 'subject-1'),
+      ssoUser('sso-off', 'sso-off@example.com', 'subject-2', true),
+    ],
+  });
   async function call(method, url, body, token) {
     const response = await fetch(server.base + url, {
       method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -160,7 +157,9 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
 });
 
 test('admin edits, transfers and deletes trips using shared date validation', async (t) => {
-  const { api, admin, user } = await setup(t);
+  const env = await setup(t);
+  if (!env) return;
+  const { api, admin, user } = env;
   const token = admin.access_token;
   const created = await api('POST', '/api/trips', {
     title: '京都之行', destination: '京都', startDate: '2030-01-02', endDate: '2030-01-04', budget: 100,

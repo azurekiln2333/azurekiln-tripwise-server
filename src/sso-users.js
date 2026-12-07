@@ -122,7 +122,7 @@ function upsertSsoUser(identity, cfg, options = {}) {
     user.lastLoginAt = now;
     user.updatedAt = now;
     if (role === 'admin') user.role = 'admin';
-    if (typeof db.scheduleSave === 'function') db.scheduleSave();
+    db.saveUser(user);
   } else {
     const account = uniqueAccount(identity);
     user = db.createUser({ account, nickname, source: 'sso' });
@@ -134,7 +134,7 @@ function upsertSsoUser(identity, cfg, options = {}) {
       lastLoginAt: now,
       updatedAt: now,
     });
-    if (typeof db.scheduleSave === 'function') db.scheduleSave();
+    db.saveUser(user);
     created = true;
   }
 
