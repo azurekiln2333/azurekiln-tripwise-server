@@ -1,0 +1,89 @@
+name: Bench
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: SQL baseline git ref (must support DATABASE_URL)
+        required: true
+        default: '36c7a69'
+        type: string
+      repeats:
+        description: Independent rounds per revision and database
+        required: true
+        default: '3'
+        type: choice
+        options: ['1', '3', '5']
+permissions:
+  contents: read
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  bench:
+    name: bench (${{ matrix.dialect }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dialect: postgres
+            image: postgres:17-alpine
+            database_url: postgres://tripwise:tripwise@127.0.0.1:5432/tripwise_bench
+          - dialect: mysql
+            image: mysql:8.4
+            database_url: mysql://root:root@127.0.0.1:3306/tripwise_bench?allowPublicKeyRetrieval=true
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_USER: tripwise
+          POSTGRES_PASSWORD: tripwise
+          POSTGRES_DB: tripwise_bench
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: tripwise_bench
+        ports:
+          - 5432:5432
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.dialect == 'postgres' && 'pg_isready -U tripwise' || 'mysqladmin ping -h 127.0.0.1 -uroot -proot' }}"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: ${{ matrix.database_url }}
+      CI: 'true'
+      REPEATS: ${{ inputs.repeats }}
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v7
+        with:
+          path: candidate
+      - name: Checkout baseline
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.baseline_ref }}
+          path: baseline
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: candidate/.node-version
+      - name: Install dependencies at both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd candidate && npm ci --no-audit --no-fund)
+          (cd baseline && npm ci --no-audit --no-fund)
+      - name: Measure baseline and candidate with identical scripts
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/bench/run.js "$GITHUB_WORKSPACE/baseline" "$REPEATS" | tee "$RUNNER_TEMP/bench-before.txt"
+          node scripts/bench/run.js "$GITHUB_WORKSPACE/candidate" "$REPEATS" | tee "$RUNNER_TEMP/bench-after.txt"
+          node scripts/bench/summary.js "$RUNNER_TEMP/bench-before.txt" "$RUNNER_TEMP/bench-after.txt"
+      - name: Preserve measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.dialect }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bench-*.txt
+          if-no-files-found: ignore

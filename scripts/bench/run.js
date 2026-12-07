@@ -1,21 +1,25 @@
 'use strict';
 
 /**
- * `npm run bench` 入口：依次跑轻量脚本 bench.js（吞吐/延迟）与 probe.js（健康检查风暴 + 损坏库探针），
- * 每个约 10 秒。重型规模压测与上限分析单独跑：
- *   npm run bench:scale     node scripts/bench/bench-scale.js . 5000 100000 300
- *   npm run bench:ceilings  node scripts/bench/ceilings.js .
- *   npm run bench:probe     node scripts/bench/probe.js .
- * 代码清单/覆盖率/重复度（供精简线用）在 scripts/bench/slim/ 下。
+ * `npm run bench -- [target repo=.] [repeats=3]`。
+ * 同一套测量脚本可指向 SQL 基线与当前 checkout，避免两套负载混淆前后差异。
+ * TEST_DATABASE_URL / DATABASE_URL 需要 CREATE/DROP 权限；每项测量新建/回收独立库。
+ * 不属于 npm test 或 push CI。只在手动 Bench workflow 中执行。
  */
-
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const { target, positive, metadata } = require('./lib');
+const repeats = positive(process.argv[3], 3, 'repeats');
+console.log(`BENCH_METADATA ${JSON.stringify({ ...metadata(), repeats })}`);
 
-const repo = path.resolve(__dirname, '../..');
-for (const script of ['bench.js', 'probe.js']) {
-  console.log(`\n=== ${script} ===`);
-  const result = spawnSync(process.execPath, [path.join(__dirname, script), repo], { stdio: 'inherit' });
-  if (result.status !== 0) process.exit(result.status || 1);
+for (let repeat = 1; repeat <= repeats; repeat += 1) {
+  for (const script of ['bench.js', 'probe.js', 'bench-scale.js']) {
+    console.log(`\n=== repeat ${repeat}/${repeats}: ${script} ===`);
+    const result = spawnSync(process.execPath, [path.join(__dirname, script), target], {
+      stdio: 'inherit', timeout: 10 * 60 * 1000, killSignal: 'SIGKILL',
+    });
+    if (result.error) console.error(result.error);
+    if (result.error || result.status !== 0) process.exit(result.status || 1);
+  }
 }
-console.log('\n(重型: npm run bench:scale / npm run bench:ceilings)');
+console.log('\nReference only: node scripts/bench/ceilings.js [target repo]');
