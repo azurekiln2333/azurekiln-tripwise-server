@@ -193,7 +193,7 @@ register_user mysql-smoke@example.test
 my_rows=$(compose_my exec -T mysql mysql -utripwise -ptripwise tripwise -N -B -e 'select count(*) from tw_users')
 [[ "${my_rows//[[:space:]]/}" -ge 1 ]] || { echo "no user row in MySQL: $my_rows" >&2; exit 1; }
 
-assert_second_instance_refused "$my_app" "mysql://tripwise:tripwise@mysql:3306/tripwise"
+assert_second_instance_refused "$my_app" "mysql://tripwise:tripwise@mysql:3306/tripwise?allowPublicKeyRetrieval=true"
 
 compose_my down --remove-orphans
 compose_my up -d tripwise mysql

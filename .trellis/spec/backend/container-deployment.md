@@ -46,6 +46,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - Bad: hard-code `PORT: "17652"` in Compose `environment` or as the mapping target. A `.env` `PORT` is then silently overridden, or the server listens on a port nothing maps to.
 - Base: build deployment works offline from source and does not run Watchtower by default.
 - Bad: run `grant-admin.js` beside the live server, or start a second Tripwise instance on the same database. Both are refused by the database instance lock; do not work around it.
+- Bad: a MySQL `DATABASE_URL` without TLS and without `allowPublicKeyRetrieval=true`. MySQL 8 uses `caching_sha2_password`; the first connection (and every connection after a MySQL restart) then fails authentication and the app cannot start. Tests can miss this because a root healthcheck warms the server's auth cache; the Docker smoke connects as the app user and catches it. The bundled MySQL default URL carries `?allowPublicKeyRetrieval=true` (compose-internal network only).
 - Bad: let Watchtower update the bundled PostgreSQL / MySQL image. Database major upgrades need a manual dump and restore, so database services carry `com.centurylinklabs.watchtower.enable: "false"`.
 - Bad: use broad `!scripts/**` dockerignore exceptions. Exclude `scripts/**` first, then re-include only approved files to keep test scripts out of production images.
 

@@ -106,7 +106,7 @@ const scenarios = {
   'mysql-default': {
     files: ['docker-compose.yml', 'docker-compose.mysql.yml'],
     check(config) {
-      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://tripwise:tripwise@mysql:3306/tripwise');
+      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://tripwise:tripwise@mysql:3306/tripwise?allowPublicKeyRetrieval=true');
       // 覆盖文件必须默认关掉内置 PostgreSQL。
       assert.strictEqual(Number(config.services.postgres.deploy.replicas), 0);
       const mysql = config.services.mysql;
@@ -132,7 +132,7 @@ const scenarios = {
       TRIPWISE_DB_DIR: './mysqldata',
     },
     check(config) {
-      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://twuser:mysql-secret@mysql:3306/twdb');
+      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://twuser:mysql-secret@mysql:3306/twdb?allowPublicKeyRetrieval=true');
       assert.strictEqual(config.services.mysql.environment.MYSQL_ROOT_PASSWORD, 'mysql-secret');
       assert(config.services.mysql.volumes[0].source.endsWith('/mysqldata'));
     },
@@ -157,7 +157,7 @@ const scenarios = {
     files: ['docker-compose.yml', 'docker-compose.mysql.yml', 'docker-compose.build.yml'],
     check(config) {
       assert.strictEqual(config.services.tripwise.image, 'tripwise:local');
-      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://tripwise:tripwise@mysql:3306/tripwise');
+      assert.strictEqual(appEnv(config).DATABASE_URL, 'mysql://tripwise:tripwise@mysql:3306/tripwise?allowPublicKeyRetrieval=true');
       assert.strictEqual(Number(config.services.postgres.deploy.replicas), 0);
     },
   },

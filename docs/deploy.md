@@ -48,6 +48,8 @@ docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
 
 MySQL root 密码默认与 `TRIPWISE_DB_PASSWORD` 相同，可用 `TRIPWISE_DB_ROOT_PASSWORD` 单独设置；数据目录默认 `./mysql`（`TRIPWISE_DB_DIR`）。同样，镜像只在首次初始化数据目录时使用 `.env` 里的密码，之后改 `.env` 不会改库内已有密码。
 
+MySQL 8 默认用 `caching_sha2_password` 认证：连接不走 TLS 时，客户端必须向服务器获取 RSA 公钥，否则首次连接和 MySQL 每次重启后都会认证失败、应用无法启动。内置 MySQL 的默认连接串因此带 `?allowPublicKeyRetrieval=true`；内置库只在 compose 内网可达、不发布端口，这样做是安全的。自己设置 `DATABASE_URL` 指向内置 MySQL 时也要带上这个参数。
+
 ### 方式三：外部数据库
 
 使用已有的 PostgreSQL / MySQL 时，在 `.env` 设置完整的 `DATABASE_URL`，并把内置数据库关掉：
@@ -58,6 +60,13 @@ TRIPWISE_POSTGRES_REPLICAS=0
 ```
 
 用 MySQL 覆盖文件时内置 PostgreSQL 本就不启动，无需再设 `TRIPWISE_POSTGRES_REPLICAS`。`DATABASE_URL` 里的密码如含 `@`、`/`、`:` 等字符须做 URL 编码；数据库与账号需自行创建，表结构由服务启动时按方言自动迁移。内置库与外部库都支持这两种数据库。
+
+外部 MySQL 8 同样默认 `caching_sha2_password`。MySQL 驱动的连接选项可以写在连接串的查询参数里：
+
+- 跨公网或不可信网络：用 TLS，例如 `mysql://tripwise:<密码>@db.example.com:3306/tripwise?ssl={"rejectUnauthorized":true}`（服务器证书须受信任）；
+- 只在可信内网：`?allowPublicKeyRetrieval=true`。
+
+两者都没有时，服务启动会报认证错误并退出，错误信息里会说明原因。
 
 ## 拉取预构建镜像（默认）
 
