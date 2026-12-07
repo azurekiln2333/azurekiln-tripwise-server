@@ -228,6 +228,35 @@ test('registration does not create a duplicate when the same account lands mid-h
   assert.equal((await server.call('POST', '/api/auth/login', { account: 'newcomer@example.test', password: loser })).status, 401);
 });
 
+for (const kind of ['create', 'update']) {
+  test(`admin ${kind} cannot finish after logout revokes its pending request bearer`, async (t) => {
+    const server = await raceServer(t);
+    const token = await adminToken(server);
+    const before = await server.call('GET', '/api/admin/events', undefined, token);
+    const body = kind === 'create'
+      ? { account: 'new@example.test', nickname: '新用户', password: 'new-password' }
+      : { password: 'new-password' };
+    const pending = server.call(kind === 'create' ? 'POST' : 'PUT',
+      kind === 'create' ? '/api/admin/users' : '/api/admin/users/race-user', body, token);
+    await waitPending(server, 1);
+    const logout = await server.call('POST', '/api/auth/logout', { access_token: token });
+    assert.equal(logout.status, 200);
+    assert.equal((await server.call('GET', '/api/me', undefined, token)).status, 401);
+    await server.gate('release');
+    const response = await pending;
+    assert.equal(response.status, 403, 'a revoked administrator bearer must not authorize a write');
+    assert.equal(response.data.error, 'forbidden');
+    const freshToken = await adminToken(server);
+    const after = await server.call('GET', '/api/admin/events', undefined, freshToken);
+    assert.deepEqual(after.data.items, before.data.items, 'rejected mutations must not emit success audit events');
+    const users = await server.call('GET', '/api/admin/users?q=new@example.test', undefined, freshToken);
+    assert.equal(users.data.total, 0);
+    await server.gate('release');
+    assert.equal((await server.call('POST', '/api/auth/login',
+      { account: 'race@example.test', password: 'race-password-1' })).status, 200);
+  });
+}
+
 test('async hashing keeps the stored format and verifies legacy sync hashes', async () => {
   const hash = await passwords.hashPassword('p@ssw0rd-中文');
   assert.match(hash, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{64}$/);

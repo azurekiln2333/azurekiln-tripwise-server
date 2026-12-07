@@ -51,8 +51,9 @@ const createUser = admins['POST /api/admin/users'];
 const updateUser = admins['PUT /api/admin/users/:id'];
 
 function ctx(body, actor, id) {
+  const token = actor && auth.issueLocalTokens(actor).access_token;
   return {
-    body, params: { id }, query: {}, req: { headers: {} }, status: 0, payload: null,
+    body, params: { id }, query: {}, req: { headers: token ? { authorization: 'Bearer ' + token } : {} }, status: 0, payload: null,
     ...(actor ? { auth: { user: actor } } : {}),
     json(status, payload) { this.status = status; this.payload = payload; },
   };
@@ -186,6 +187,37 @@ for (const kind of ['create', 'update']) {
       assert.equal(response.status, 403);
       assert.equal(db.findUserByAccount('new@example.test'), null);
       assert.equal(target.passwordHash, null);
+    });
+  }
+}
+
+for (const kind of ['create', 'update']) {
+  for (const change of ['revoked', 'expired']) {
+    test(`admin ${kind} rejects a bearer ${change} during hashing`, async (t) => {
+      let clock = Date.now();
+      t.mock.method(Date, 'now', () => clock);
+      const actor = db.createUser({ account: 'admin@example.test', nickname: 'a', role: 'admin' });
+      const target = db.createUser({ account: 'target@example.test', nickname: 't' });
+      const response = ctx(kind === 'create'
+        ? { account: 'new@example.test', nickname: 'new', password: 'new-password' }
+        : { password: 'new-password' }, actor, target.id);
+      const jwt = require('../src/jwt');
+      const config = require('../src/config');
+      const claims = jwt.verify(response.req.headers.authorization.slice(7), config.jwtSecret, config.jwtIssuer);
+      assert.ok(claims, 'the bearer must be valid before the hash starts');
+      const gate = pause(t, passwords, 'hashPassword', 'new-hash');
+      const pending = (kind === 'create' ? createUser : updateUser)(response);
+      await gate.reached;
+      if (change === 'revoked') db.revokeToken(claims.jti, claims.exp);
+      else clock = Math.ceil(claims.exp * 1000);
+      assert.equal(actor.tokensValidAfter, null, 'logout/expiry does not change the user session version');
+      gate.release();
+      await pending;
+      assert.equal(response.status, 403);
+      assert.equal(response.payload.error, 'forbidden');
+      assert.equal(db.findUserByAccount('new@example.test'), null);
+      assert.equal(target.passwordHash, null);
+      assert.equal(db.listEvents().length, 0, 'a rejected write must not be audited as successful');
     });
   }
 }
