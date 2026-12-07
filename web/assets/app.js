@@ -443,6 +443,7 @@
     applyTheme();
     wire();
     TW.onAuthLost((error) => {
+      resetAi();
       if (!S.user) return;
       S.user = null;
       S.loginNotice = error && error.message || '登录已过期，请重新登录';
@@ -555,9 +556,8 @@
     S.catalog = null;
     S.trip = null;
     S.favs = [];
+    resetAi();
     S.ai.status = null;
-    S.ai.result = null;
-    S.ai.messages = [];
     S.lf = { nick: '', acc: '', pw: '' };
     if (TW.session()) {
       try {
@@ -1504,11 +1504,12 @@
   }
   function aiChatHTML() {
     const off = S.ai.sending || S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
+    const inputDisabled = S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
     return '<div class="card chat od-screen"><div class="chat-heading od-row"><h2 class="h3 od-fill">对话</h2><button type="button" class="link-btn" data-act="ai-show-plan">查看当前方案</button></div>'
       + '<div class="chat-scroll"><div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions text">' + chatLogHTML() + '</div>'
       + '<button type="button" class="btn btn-ghost chat-latest" id="chat-latest" data-act="chat-latest"' + (S.ai.atBottom ? ' hidden' : '') + '>回到最新' + ic('down') + '</button></div>'
       + '<div class="chat-input"><div class="od-rail" id="chat-suggestions" aria-label="推荐要求">' + chatSuggestionsHTML(off) + '</div>'
-      + '<div class="chat-row"><label class="sr-only" for="chat-msg">旅行想法或修改要求</label><textarea class="textarea od-fill" id="chat-msg" rows="1" maxlength="4000" data-enter="chat-send" aria-describedby="chat-msg-err chat-help" placeholder="说说旅行想法，或哪里要改"' + (off ? ' disabled' : '') + '>' + esc(S.ai.prompt) + '</textarea>'
+      + '<div class="chat-row"><label class="sr-only" for="chat-msg">旅行想法或修改要求</label><textarea class="textarea od-fill" id="chat-msg" rows="1" maxlength="4000" data-enter="chat-send" aria-describedby="chat-msg-err chat-help" placeholder="说说旅行想法，或哪里要改"' + (inputDisabled ? ' disabled' : '') + (S.ai.sending ? ' readonly aria-busy="true"' : '') + '>' + esc(S.ai.prompt) + '</textarea>'
       + '<button type="button" class="btn btn-primary btn-icon" data-act="chat-send" aria-label="发送"' + (off ? ' disabled' : '') + '>' + ic('send') + '</button></div>'
       + '<p class="err" id="chat-msg-err" hidden></p><div class="chat-options od-row"><p class="hint od-fill" id="chat-help">' + (S.ai.editing ? '完成右侧编辑后可继续对话。' : 'Enter 发送，Shift+Enter 换行。') + '</p>'
       + '<label class="sr-only" for="ai-locale">输出语言</label><select class="select" id="ai-locale"' + (off ? ' disabled' : '') + '><option value="zh-CN"' + (S.ai.locale === 'zh-CN' ? ' selected' : '') + '>中文</option><option value="en"' + (S.ai.locale === 'en' ? ' selected' : '') + '>English</option></select></div></div></div>';
@@ -1537,10 +1538,21 @@
     const previousTop = log.scrollTop;
     const follow = forceBottom || S.ai.atBottom;
     log.innerHTML = chatLogHTML();
-    $$('[data-message-id]', log).forEach((el) => { if (!seen.has(el.dataset.messageId)) el.classList.add('chat-fresh'); });
+    $$('[data-message-id]', log).forEach((el) => {
+      if (seen.has(el.dataset.messageId)) return;
+      el.classList.add('chat-fresh');
+      el.addEventListener('animationend', () => el.classList.remove('chat-fresh'), { once: true });
+    });
     if (follow) scrollChat(true); else log.scrollTop = previousTop;
     const off = S.ai.sending || S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
-    $$('#chat-msg, #ai-locale, [data-act="chat-send"], [data-act="ai-new"]').forEach((el) => { el.disabled = el.dataset.act === 'ai-new' ? S.ai.sending : off; });
+    $$('#ai-locale, [data-act="chat-send"], [data-act="ai-new"]').forEach((el) => { el.disabled = el.dataset.act === 'ai-new' ? S.ai.sending : off; });
+    const input = $('#chat-msg');
+    if (input) {
+      // readonly 阻止等待期间改写草稿，但不让 Enter 提交后浏览器丢失焦点。
+      input.disabled = S.ai.editing || Boolean(S.ai.status && !S.ai.status.configured);
+      input.readOnly = S.ai.sending;
+      input.setAttribute('aria-busy', String(S.ai.sending));
+    }
     const suggestions = $('#chat-suggestions');
     if (suggestions) suggestions.innerHTML = chatSuggestionsHTML(off);
     const help = $('#chat-help');
@@ -1921,6 +1933,7 @@
         ok: '重置',
         danger: true,
         onOk: async () => {
+          resetAi();
           TW.resetDemo();
           S.user = null;
           S.trip = null;
@@ -1932,12 +1945,11 @@
       });
     },
     async logout(btn) {
+      resetAi();
       busy(btn, true, '正在退出…');
       await TW.logout();
       S.user = null;
       S.trip = null;
-      S.ai.messages = [];
-      S.ai.result = null;
       closeMenu();
       if (S.conn.mode === 'demo') S.lf = { nick: '', acc: TW.DEMO_ACCOUNT.account, pw: '' };
       showLogin();
@@ -2322,6 +2334,8 @@
     },
     'ai-pane'(el) {
       S.ai.pane = el.dataset.pane === 'plan' ? 'plan' : 'chat';
+      // display:none 后再显示会重启动画，切面板前清掉一次性标记。
+      $$('#chat-log .chat-fresh').forEach((message) => message.classList.remove('chat-fresh'));
       const layout = $('.ai-layout');
       if (layout) layout.dataset.pane = S.ai.pane;
       $$('.ai-pane-switch [data-act="ai-pane"]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.pane === S.ai.pane)));

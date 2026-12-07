@@ -1393,8 +1393,14 @@
   function demoPlanChat(message, current, locale) {
     if (!current) return { reply: '已用本地目录生成演示方案。可以继续修改第二天的活动或加一天。', itinerary: demoItinerary(message, locale) };
     const next = clone(current);
-    const dayMatch = /第\s*(\d{1,2}|[一二三四五六七八九十])\s*天/.exec(message);
-    const day = dayMatch ? (CN_NUM[dayMatch[1]] || Number(dayMatch[1])) - 1 : 0;
+    const dayMatch = /第\s*([^\s，,。；;]+)\s*天/.exec(message);
+    const numeral = dayMatch && dayMatch[1];
+    const requestedDay = numeral && (/^\d{1,2}$/.test(numeral) ? Number(numeral)
+      : numeral === '十' ? 10 : /^十[一二三四]$/.test(numeral) ? 10 + CN_NUM[numeral[1]] : CN_NUM[numeral]);
+    if (dayMatch && (!Number.isInteger(requestedDay) || requestedDay < 1 || requestedDay > next.days.length)) {
+      return { reply: '演示方案无法识别这个天数或超出当前方案范围，原方案未改动。', itinerary: next };
+    }
+    const day = dayMatch ? requestedDay - 1 : 0;
     const title = /博物馆/.test(message) ? '博物馆' : /咖啡馆/.test(message) ? '咖啡馆' : null;
     if (title && next.days[day]) {
       // 只替换指定天的首项，其余活动（包括手工编辑）原样保留。
