@@ -89,4 +89,3 @@ uses session+connection+login generations; never restore 404 default methods,
 old gateway aliases or migration backfills. G owns AI renderer/action/demo blocks;
 compared these blocks before/after `caea9bf`: unchanged. Their remaining AI-specific
 model status/dot has been reported to G rather than edited by E.
-
