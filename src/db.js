@@ -32,8 +32,6 @@ function emptyState() {
   return {
     users: [], trips: [], favorites: {}, revoked: new Map(),
     destinations: [], settings: {}, events: [],
-    // 旧网关模式遗留字段：只保留在内存、不再持久化，供旧读取路径兼容。
-    gatewaySessions: [], gatewayTombstones: [],
   };
 }
 
@@ -210,7 +208,7 @@ async function doFlush() {
       throw failed;
     }
   }
-  if (verify && !hasChanges) await verifyState();
+  if (verify) await verifyState();
 }
 
 function flush() {
@@ -230,9 +228,6 @@ async function reload() {
 
 function isFailed() { return Boolean(failed); }
 function failure() { return failed; }
-
-/** 测试专用：用包装过的适配器替换内部适配器（用于注入延迟或写失败）。 */
-function __setAdapterForTests(next) { adapter = next; }
 
 /**
  * 测试专用：包装**已在用**的适配器（不重新连接、不重复取实例锁）。
@@ -569,7 +564,6 @@ module.exports = {
   isDirty,
   isFailed,
   failure,
-  __setAdapterForTests,
   __wrapAdapterForTests,
   startPruneTimer,
   stopPruneTimer,

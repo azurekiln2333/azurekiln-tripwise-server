@@ -42,7 +42,6 @@ module.exports = {
   webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web')),
   appVersion: process.env.APP_VERSION || require('../package.json').version,
   dataDir,
-  dbFile: path.join(dataDir, 'db.json'),
   settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
 
   // ---- SQL 存储（design §2） ----
