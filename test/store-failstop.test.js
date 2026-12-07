@@ -21,7 +21,6 @@ async function readAll(url) {
 
 /** 用已连接的适配器注入写失败（不另开连接，否则会撞自己的实例锁）。 */
 // 保留为局部工具：这个文件里的两个进程内用例直接调用 __wrapAdapterForTests。
-
 async function api(server, method, pathname, body, token) {
   const response = await fetch(server.base + pathname, {
     method,
@@ -31,9 +30,20 @@ async function api(server, method, pathname, body, token) {
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
+/** 把被 DROP 的 tw_trips 建回来，只为让 readAll 能跑完。 */
+async function restoreTrips(database) {
+  const { openStore } = require('../src/store');
+  const store = openStore(database.url);
+  try {
+    await store.connect({ timeoutMs: 10000, retryMs: 200 });
+    await store.migrate();
+  } finally {
+    await store.close();
+  }
+}
+
 /** 让 trip 写入必然失败（表不存在），启动与登录路径仍然可用；两种方言都支持。 */
-async function dropTrips(database) {
-  if (database.url.startsWith('mysql')) {
+async function dropTrips(database) {  if (database.url.startsWith('mysql')) {
     const mysql = require('mysql2/promise');
     const connection = await mysql.createConnection(database.url);
     try {
@@ -124,6 +134,8 @@ test('after a fail-stop the failed write is absent and earlier writes are presen
   await Promise.race([exit, new Promise((resolve) => setTimeout(resolve, 20000))]);
   await server.stop();
 
+  // tw_trips 被本用例删掉了，readAll 读不到；先把表建回来再断言其余数据。
+  await restoreTrips(database);
   const stored = await readAll(database.url);
   assert.deepEqual(stored.users.map((user) => user.account), ['keep@example.com'], 'the 201 register must persist');
   assert.deepEqual(stored.trips, [], 'the 503 trip must never reach the database');

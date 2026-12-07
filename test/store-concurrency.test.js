@@ -39,8 +39,9 @@ test('records marked dirty while a write is in flight stay dirty for the next fl
   });
   t.after(restore);
 
-  // 第一次提交挂住：模拟“写事务进行中”。
-  stallAt = 1;
+  // 第一次提交挂住：模拟“写事务进行中”。stallAt 必须在标记之前设好，
+  // 否则首次 flush（初始设置）早就把计数用掉了。
+  stallAt = writes + 1;
   db.createUser({ account: 'first@example.com', nickname: '第一个' });
   const inFlight = db.flush();
   // 提交还在等数据库时，另一个请求标记了新的记录，它属于下一次提交。

@@ -28,16 +28,17 @@ const nastyString = () => gen.frequency(
 
 // 账号字段先给能通过校验的组合，再混入乱字符串：
 // 否则每次随机生成的账号都被 400 拦下，写路径永远跑不到。
-const nastyAccount = () => gen.frequency(
-  [6, (rng) => gen.string('abcxyz019-_.', 10)(rng)],
-  [1, (rng) => `${gen.string('abcxyz019', 6)(rng)}.${gen.string('abcxyz019', 6)(rng)}`],
-  [1, nastyString()],
-);
+const nastyAccount = (rng) => {
+  // structuredClone 不能克隆生成器函数：这里直接返回字符串。
+  const pick = rng();
+  if (pick < 0.75) return gen.string('abcxyz019-_.', 10)(rng);
+  if (pick < 0.85) return `${gen.string('abcxyz019', 6)(rng)}.${gen.string('abcxyz019', 6)(rng)}`;
+  return nastyString()(rng);
+};
 
 function nasty(rng) {
   return nastyString()(rng);
 }
-
 async function api(server, method, pathname, body, token) {
   const response = await fetch(server.base + pathname, {
     method,

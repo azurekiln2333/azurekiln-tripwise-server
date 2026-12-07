@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer } = require('./helpers/server');
-const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
+const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 
@@ -11,6 +11,8 @@ const { runScript } = require('./helpers/proc');
 
 test('legacy rows migrate additively and destination seeding is idempotent', async (t) => {
   if (!databaseOrSkip(t)) return;
+  const database = await createDatabase();
+  t.after(() => database.drop().catch(() => {}));
   const old = {
     users: [{ id: 'legacy', account: 'old@example.com', nickname: '原用户', createdAt: '2025-01-01T00:00:00.000Z' }],
     trips: [{ id: 'old-trip', userId: 'legacy', title: '保留行程' }],
@@ -18,7 +20,7 @@ test('legacy rows migrate additively and destination seeding is idempotent', asy
     destinations: [],
     settings: {},
   };
-    let server = await startServer({}, old);
+    let server = await startServer({ DATABASE_URL: database.url }, old);
   try {
     // 迁移后用户被补齐字段；目的地在 destinationsSeeded 未设时自动播种 6 条。
     const read = async (url) => {

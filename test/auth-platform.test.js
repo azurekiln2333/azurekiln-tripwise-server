@@ -18,8 +18,10 @@ async function request(server, method, url, body, token) {
 
 const INITIAL_ADMIN_RE = /初始管理员账号 (\S+) 初始密码 ([A-Za-z0-9_-]{16,})/;
 
+/** 实例锁是互斥的：读库前必须先停掉持有锁的服务进程。 */
 async function readAll(server) {
   const { openStore } = require('../src/store');
+  await server.stop();
   const store = openStore(server.database);
   try {
     await store.connect({ timeoutMs: 5000, retryMs: 200 });

@@ -41,7 +41,8 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
   const verify = options.verify === undefined ? true : options.verify;
   // 显式传入 DATABASE_URL（重启场景）时，库归调用方：既不新建也不删。
   const external = extraEnv.DATABASE_URL || options.databaseUrl;
-  const ownsDatabase = !external;
+  // 调用方可以用 options.dropDatabase=false 保留自建的库（需要在库上做旁路断言时）。
+  const ownsDatabase = !external && options.dropDatabase !== false;
   // dataDir 只放密钥等本机文件；业务数据全部在测试库里。
   const dataDir = makeTempDir();
   const database = external

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const passwords = require('../src/passwords');
 const { startServer } = require('./helpers/server');
-const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
+const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 
@@ -28,6 +28,9 @@ const legacyUser = {
 test('legacy gateway user records stay manageable and cascade on delete', async (t) => {
   if (!databaseOrSkip(t)) return;
   let server;
+  // 同一个测试库要在服务停止后继续被读取/重启，所以由测试自己回收。
+  const database = await createDatabase();
+  t.after(() => database.drop().catch(() => {}));
   t.after(async () => { if (server) await server.stop(); });
 
   server = await startServer({}, {
@@ -37,7 +40,7 @@ test('legacy gateway user records stay manageable and cascade on delete', async 
     ],
     trips: [{ id: 'legacy-trip', userId: legacyUser.gatewaySub, title: '旧行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02' }],
     favorites: { [legacyUser.gatewaySub]: ['kyoto'] },
-  });
+  }, { dropDatabase: false });
   const serverUrl = server.database;
 
   // 独立进程读取真实 db.load()，验证旧网关归属映射仍可解析。
