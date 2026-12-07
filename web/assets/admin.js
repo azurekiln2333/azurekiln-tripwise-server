@@ -33,7 +33,6 @@
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-5 1 2 2"/>',
-    check: '<path d="m4 12 5 5L20 6"/>',
   };
   const ic = (name) => '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (icons[name] || '') + '</svg>';
 
@@ -155,10 +154,8 @@
 
   async function enter() {
     show('ready');
-    $('#admin-mode-badge').hidden = !(S.conn && S.conn.mode === 'demo');
     $('#admin-sign-out').hidden = false;
-    $('#admin-side-note').textContent = S.conn && S.conn.mode === 'demo' ? '演示数据仅保存在当前浏览器。' : '';
-    $('#admin-me').innerHTML = esc(S.me.nickname || S.me.account || '') + (S.me.role === 'admin' ? '<span class="badge admin-state-ok">管理员</span>' : '');
+    $('#admin-me').textContent = S.me.nickname || S.me.account || '';
     navigation();
     await loadView();
     const start = readHash();
@@ -303,7 +300,6 @@
           + '<td data-label="状态">' + badge(tripStatus(t)) + '</td></tr>').join('') + '</tbody></table>'
       : '<div class="admin-empty"><h3>暂无行程</h3><p>前往行程管理新建第一段行程。</p></div>';
     const row = (label, value, view) => '<div class="admin-status-row"><span class="od-field"><strong>' + esc(label) + '</strong><small>' + esc(value) + '</small></span><button type="button" class="link-btn" data-nav="' + view + '">查看' + ic('arrow') + '</button></div>';
-    const ssoLine = !attention.ssoEnabled ? '未开启' : attention.ssoConfigured ? '已开启并配置完成' : '已开启但未配置完成';
     const warn = (attention.ssoEnabled && !attention.ssoConfigured) || attention.passwordLogin === false;
     const events = (data.events || []).length ? data.events.map(eventLine).join('') : '<p class="small muted">暂无管理操作。修改数据后会记录在这里。</p>';
     return '<section class="admin-metrics" aria-label="数据概览">'
@@ -316,8 +312,6 @@
       + '<section class="admin-panel"><header class="admin-panel-head"><h2>行程目的地分布</h2></header>' + distribution(data.destinationDistribution) + '</section>'
       + '</div><div class="admin-column">'
       + '<section class="admin-panel"><header class="admin-panel-head"><h2>需要关注</h2></header><div class="admin-panel-body admin-status-list">'
-      + row('SSO 登录', ssoLine, 'settings')
-      + row('账号密码登录', attention.passwordLogin === false ? '已关闭，仅 SSO 可用' : attention.passwordLogin ? '已开启' : '状态未知', 'settings')
       + row('目的地草稿', (counts.draftDestinations || 0) + ' 个待发布', 'destinations')
       + row('停用账号', (counts.disabledUsers || 0) + ' 个账号', 'users')
       + '</div>' + (warn ? '<div class="admin-panel-body admin-panel-warn" role="note">' + ic('info') + '<span>SSO 已开启但配置不完整，或账号密码登录已关闭，请到接入设置确认至少一种可用登录方式。</span></div>' : '') + '</section>'
@@ -970,10 +964,8 @@
         + field('sessions-refresh-ttl', '刷新令牌有效期（秒）', d.refreshTokenTtl,
           { type: 'number', attrs: 'min="3600" max="31536000" step="1"', hint: sessionHint('refreshTokenTtl', d.refreshTokenTtl) }) + '</div>';
     }
-    const configured = (S.settings[group] || {}).configured === true;
     const error = S[group + 'Error'];
     return '<section class="admin-panel" id="settings-' + esc(group) + '"><header class="admin-panel-head"><h2>' + esc(spec.title) + '</h2>'
-      + (group === 'ai' || group === 'huawei' ? '<span class="badge ' + (configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (configured ? '配置完成' : '尚未配置完成') + '</span>' : '')
       + '</header><div class="admin-panel-body">' + fields
       + '<p class="err" id="' + esc(group) + '-error" role="alert"' + (error ? '' : ' hidden') + '>' + esc(error || '') + '</p>'
       + '<div class="admin-settings-actions">' + (group === 'ai' ? '<button type="button" class="btn btn-quiet" data-action="test-ai">测试连接</button>' : '')
@@ -982,26 +974,20 @@
 
   const blank = (v) => String(v == null ? '' : v).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
-  function effectReason(key) {
-    const s = S.settings || {};
-    if (key === 'huawei' && S.loginDraft.huawei && !s.huaweiConfigured) return '服务端未配置华为凭据';
-    if (key === 'register' && !S.loginDraft.password) return '关闭账号密码登录后注册自动失效';
-    const on = (s.effectiveMethods || {})[key] === true;
-    return on ? '实际生效' : '当前不生效';
-  }
-
   function loginPanelHTML() {
     const s = S.settings || {};
-    const eff = s.effectiveMethods || {};
     const loginRows = [
       ['password', '账号密码登录', '关闭后只能用 SSO 登录，请先确认已有一个可用的 SSO 管理员。'],
       ['register', '开放注册', '关闭后前台不再显示注册入口。'],
       ['huawei', '华为账号登录', '仅鸿蒙 App 内可用，网页端不支持。'],
     ];
     const loginPanel = '<section class="admin-panel" id="settings-login"><header class="admin-panel-head"><h2>登录方式</h2></header><div class="admin-panel-body">'
-      + loginRows.map(([key, label, help]) => '<div class="admin-toggle-row">'
-        + check('login-' + key, label, help, S.loginDraft[key])
-        + '<span class="badge ' + ((eff[key] === true) ? 'admin-state-ok' : 'admin-state-muted') + '">' + esc(effectReason(key)) + '</span></div>').join('')
+      + loginRows.map(([key, label, help]) => {
+        const reason = key === 'huawei' && S.loginDraft.huawei && !s.huaweiConfigured
+          ? '服务端未配置华为凭据，请先在下方保存 Client ID 与 Client Secret。'
+          : key === 'register' && !S.loginDraft.password ? '关闭账号密码登录后注册自动失效。' : '';
+        return '<div class="admin-toggle-row">' + check('login-' + key, label, help + (reason ? ' ' + reason : ''), S.loginDraft[key]) + '</div>';
+      }).join('')
       + '<p class="err" id="login-method-error" role="alert"' + (S.loginError ? '' : ' hidden') + '>' + esc(S.loginError || '') + '</p>'
       + '<div class="admin-settings-actions"><button type="button" class="btn btn-primary" data-action="save-login-methods">保存登录方式</button>'
       + '<button type="button" class="btn btn-quiet" data-action="undo-settings">撤销修改</button></div></div></section>';
@@ -1019,7 +1005,7 @@
 
   function ssoPanelHTML() {
     const s = S.settings || {};
-    const ssoPanel = '<section class="admin-panel" id="settings-sso"><header class="admin-panel-head"><h2>SSO 提供方</h2><span class="badge ' + (s.sso && s.sso.configured ? 'admin-state-ok' : 'admin-state-warn') + '">' + (s.sso && s.sso.configured ? '配置完成' : '尚未配置完成') + '</span></header><div class="admin-panel-body">'
+    const ssoPanel = '<section class="admin-panel" id="settings-sso"><header class="admin-panel-head"><h2>SSO 提供方</h2></header><div class="admin-panel-body">'
       + check('sso-enabled', '开启 SSO 登录', '开启后登录页会显示“使用 {提供方} 登录”按钮。', S.ssoDraft.enabled)
       + '<div class="form-grid">' + field('sso-name', '显示名称', S.ssoDraft.providerName, { attrs: 'maxlength="40" placeholder="例如 公司统一认证"' }) + field('sso-issuer', 'Issuer', S.ssoDraft.issuer, { type: 'url', attrs: 'placeholder="https://login.example.com"' }) + '</div>'
       + '<div class="form-grid">' + field('sso-client-id', 'Client ID', S.ssoDraft.clientId, { attrs: 'autocomplete="off"' })
@@ -1042,23 +1028,14 @@
   }
 
   function ssoGuideHTML() {
-    const s = S.settings || {};
     const admins = S.ssoAdmins || { loading: true };
-    const step1Done = Boolean(s.sso && s.sso.configured);
-    const step2Done = S.ssoDraft.enabled && step1Done;
     const step3Done = admins.count > 0;
-    const step4Done = !S.loginDraft.password && !S.loginDraft.huawei;
-    const steps = [
-      ['配置并测试 SSO 提供方', step1Done],
-      ['开启 SSO 登录', step2Done],
-      ['用 SSO 登录一个管理员账号', step3Done],
-      ['关闭账号密码登录与华为登录', step4Done],
-    ];
+    const steps = ['配置并测试 SSO 提供方', '开启 SSO 登录', '用 SSO 登录一个管理员账号', '关闭账号密码登录与华为登录'];
     const stepHint = admins.loading ? '正在检查已通过 SSO 登录的管理员…'
       : step3Done ? '已有 ' + admins.count + ' 个未停用的 SSO 管理员。'
         : '还没有管理员通过 SSO 登录过，关闭账号密码会被服务端拒绝。';
     const guide = '<section class="admin-panel" id="settings-sso-guide"><header class="admin-panel-head"><h2>只保留 SSO 登录</h2></header><div class="admin-panel-body">'
-      + '<ol class="admin-steps">' + steps.map(([text, done], i) => '<li class="' + (done ? 'is-done' : '') + '">' + ic('check') + '<span><strong>第 ' + (i + 1) + ' 步</strong>' + esc(text) + (done ? '<span class="badge admin-state-ok">已完成</span>' : '') + '</span></li>').join('') + '</ol>'
+      + '<ol class="admin-steps">' + steps.map((text, i) => '<li><span><strong>第 ' + (i + 1) + ' 步</strong>' + esc(text) + '</span></li>').join('') + '</ol>'
       + '<p class="small muted">' + esc(stepHint) + '</p>'
       + '<p class="admin-settings-note">应急恢复：启动服务时设置环境变量 <span class="mono">FORCE_PASSWORD_LOGIN=1</span>，或在服务器执行 <span class="mono">node scripts/grant-admin.js &lt;账号&gt;</span> 指定一个管理员账号。关闭账号密码前请先确认 SSO 能成功登录。</p>'
       + '</div></section>';
