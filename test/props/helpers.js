@@ -48,7 +48,7 @@ async function world(data = {}, { env = {}, mutant, verify = true } = {}) {
 
   try {
     database = await databases.createDatabase();
-    await databases.seedDatabase(database.url, structuredClone(data));
+    if (Object.keys(data).length) await databases.seedDatabase(database.url, structuredClone(data));
     Object.assign(process.env, {
       DATA_DIR: dataDir, DATABASE_URL: database.url, JWT_SECRET: FAKE_JWT_SECRET,
       FORCE_PASSWORD_LOGIN: '', OIDC_ALLOW_INSECURE_HTTP: '', TRIPWISE_STORE_VERIFY: verify ? '1' : '', ...env,
@@ -108,7 +108,13 @@ async function world(data = {}, { env = {}, mutant, verify = true } = {}) {
 
 async function replay(data, fn, options) {
   const w = await world(data, options);
-  try { return await fn(w); } finally { await w.close(); }
+  try {
+    return await fn(w);
+  } catch (error) {
+    // 失败 mutant 可能故意留下内存/SQL 不一致；清理错误不能盖住最初的反例。
+    await w.close().catch(() => {});
+    throw error;
+  } finally { await w.close(); }
 }
 
 /** 保留完整鉴权包装器：ctx.auth 不能伪造后绕过 requireAdmin。 */
