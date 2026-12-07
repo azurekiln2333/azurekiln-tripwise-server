@@ -83,11 +83,66 @@ test('generated plans still support manual editing and saving', async ({ page })
   await send(page, '京都三天');
   await pane(page, 'plan');
   await page.locator('[data-act="ai-edit"]').click();
+  await page.getByLabel('行程介绍', { exact: true }).fill('');
+  await page.locator('[data-act="ai-edit"]').click();
+  await expect(page.getByLabel('行程介绍', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('行程介绍', { exact: true }).fill('手动修改的合法介绍');
   await page.locator('#ar-0-0-title').fill('手动修改后的活动');
   await page.locator('[data-act="ai-edit"]').click();
   await expect(page.locator('#ai-out')).toContainText('手动修改后的活动');
   await save(page);
   await expect(page.locator('#trip-panel')).toContainText('手动修改后的活动');
+});
+
+test('Enter keeps the composer focused for the next turn without replaying old bubble animations', async ({ page }) => {
+  await login(page);
+  const input = page.getByLabel('旅行想法或修改要求');
+  await input.fill('京都三天');
+  await input.press('Enter');
+  await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(1);
+  await expect(input).toBeFocused();
+  // 第二轮只用键盘，不通过 fill() 重新获取焦点。
+  await page.keyboard.type('第二天改成去博物馆');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(2);
+  await expect(input).toBeFocused();
+  await expect(page.locator('#chat-log .chat-fresh')).toHaveCount(0);
+  await pane(page, 'plan');
+  await expect(page.locator('#ai-out .itin-day').nth(1)).toContainText('博物馆');
+  await pane(page, 'chat');
+  await expect(page.locator('#chat-log .chat-fresh')).toHaveCount(0);
+});
+
+test('re-login to the same account clears an abandoned editor and late network failure', async ({ page }) => {
+  await login(page);
+  await send(page, '京都三天');
+  await pane(page, 'plan');
+  await page.locator('[data-act="ai-edit"]').click();
+  await page.evaluate(() => document.querySelector('#me-btn').click());
+  await page.locator('[data-act="logout"]').click();
+  await page.getByLabel('账号', { exact: true }).fill(account.account);
+  await page.getByLabel('密码', { exact: true }).fill(account.password);
+  await page.locator('[data-act="auth-submit"]').click();
+  await expect(page.locator('#chat-msg')).toBeEnabled();
+  await expect(page.locator('#ai-out .itin-day')).toHaveCount(0);
+
+  let release;
+  let observed;
+  const started = new Promise((resolve) => { observed = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/ai/plan-chat', async (route) => { observed(); await gate; await route.abort('failed'); });
+  await page.locator('#chat-msg').fill('旧会话的请求');
+  await page.locator('[data-act="chat-send"]').click();
+  await started;
+  await page.evaluate(() => document.querySelector('#me-btn').click());
+  await page.locator('[data-act="logout"]').click();
+  await page.getByLabel('账号', { exact: true }).fill(account.account);
+  await page.getByLabel('密码', { exact: true }).fill(account.password);
+  await page.locator('[data-act="auth-submit"]').click();
+  await expect(page.locator('#chat-msg')).toBeEnabled();
+  release();
+  await expect(page.locator('#chat-log .chat-error')).toHaveCount(0);
+  await expect(page.locator('#chat-log')).not.toContainText('旧会话');
 });
 
 test('legacy AI generation and text chat APIs keep their response shapes', async ({ page }) => {

@@ -31,6 +31,12 @@ test('demo plan chat edits a clone of the current plan repeatedly without a netw
   assert.equal(added.itinerary.days.length, 4);
   assert.equal(added.itinerary.days[3].dayIndex, 3);
   assert.match(added.reply, /演示/);
+  const long = await TW.post('/api/ai/plan-chat', { message: '京都14天' });
+  const eleventh = await TW.post('/api/ai/plan-chat', { message: '第十一天改成去博物馆', itinerary: long.itinerary });
+  assert.deepEqual(copy(eleventh.itinerary.days[0]), copy(long.itinerary.days[0]));
+  assert.match(eleventh.itinerary.days[10].activities[0].title, /博物馆/);
+  const invalidDay = await TW.post('/api/ai/plan-chat', { message: '第十五天改成去博物馆', itinerary: long.itinerary });
+  assert.deepEqual(copy(invalidDay.itinerary), copy(long.itinerary));
   assert.equal(requests.length, 0);
 });
 
