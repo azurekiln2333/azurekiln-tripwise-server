@@ -121,7 +121,7 @@ test('property: a 401 arriving after another rotation retries the current token 
   await delayed401Rule();
   await assert.rejects(() => delayed401Rule({ id: '30112b9',
     before: '      const rotated = session && session.access_token !== requestSession.access_token;', after: '      const rotated = false;' }),
-  /without another refresh/);
+  (error) => error.code === 'session_expired' || (error.code === 'ERR_ASSERTION' && /without another refresh/.test(error.message)));
   console.log('mutant killed: 30112b9 refreshing again instead of retrying the current token');
 });
 

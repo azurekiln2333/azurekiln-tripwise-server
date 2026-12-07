@@ -43,18 +43,24 @@ async function invalidate(w, action) {
   }
 }
 
+async function sessionRule(w, sequence) {
+  const old = w.auth.issueLocalTokens(w.db.findUserById(USER.id));
+  assert.ok(await w.auth.authenticate(bearer(old.access_token)));
+  for (const action of sequence) await invalidate(w, action);
+  await w.restart();
+  assert.deepEqual(await usability(w, old), sequence.length ? { access: false, refresh: false } : { access: true, refresh: true });
+}
+
 test('property: old access and refresh never revive after any administrative session change and restart', async () => {
   const ops = ['password', 'disable-reenable', 'delete-recreate'];
-  const count = await exhaust('session changes survive restart', ops, 2, async (sequence) => {
-    await replay(data(), async (w) => {
-      const old = w.auth.issueLocalTokens(w.db.findUserById(USER.id));
-      assert.ok(await w.auth.authenticate(bearer(old.access_token)));
-      for (const action of sequence) await invalidate(w, action);
-      await w.restart();
-      assert.deepEqual(await usability(w, old), sequence.length ? { access: false, refresh: false } : { access: true, refresh: true });
-    });
-  });
+  const count = await exhaust('session changes survive restart', ops, 2, (sequence) =>
+    replay(data(), (w) => sessionRule(w, sequence)));
   assert.equal(count, 13);
+  await assert.rejects(() => replay(data(), (w) => sessionRule(w, ['password']), { mutant: {
+    id: '54d6230/64b21b0', file: 'src/auth.js', before: 'function tokenIsCurrent(payload, user) {',
+    after: 'function tokenIsCurrent(payload, user) { return true;\n',
+  } }), { code: 'ERR_ASSERTION' });
+  console.log('mutant killed: 54d6230/64b21b0 ignoring the authoritative local session version');
 });
 
 test('property: every consumed refresh stays revoked through rotation, logout and restart', async () => {
