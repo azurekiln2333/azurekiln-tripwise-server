@@ -86,15 +86,19 @@ async function workspace(t) {
   const previous = { url: process.env.DATABASE_URL, verify: process.env.TRIPWISE_STORE_VERIFY };
   let fixture;
   t.after(async () => {
+    const errors = [];
+    // 一个资源释放失败不能跳过其它清理；环境还原也不能依赖 drop 成功。
     try {
-      await db.close();
-      if (fixture) await fixture.close();
+      try { await db.close(); } catch (error) { errors.push(error); }
+      try { if (fixture) await fixture.close(); } catch (error) { errors.push(error); }
+      try { await database.drop(); } catch (error) { errors.push(error); }
     } finally {
-      await database.drop();
       for (const [key, value] of [['DATABASE_URL', previous.url], ['TRIPWISE_STORE_VERIFY', previous.verify]]) {
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
       }
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'Invariant workspace cleanup failed', { cause: errors[0] });
   });
   process.env.DATABASE_URL = database.url;
   process.env.TRIPWISE_STORE_VERIFY = '1';
