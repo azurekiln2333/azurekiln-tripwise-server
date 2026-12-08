@@ -756,3 +756,50 @@ test('demo write fallback still observes a later rename and revocation from anot
   assert.equal(member.localStorage.getItem(fault.key) === changed, true, 'the old page must not restore its pending snapshot over the rename');
   assert.equal((await manager.TW.post('/api/introspect', { token: adminSession.access_token })).active, true);
 });
+
+for (const [state, pauseAt] of [['cached request', 1], ['initial database load', 2]]) {
+  test('a demo ' + state + ' cannot write back a snapshot captured before another client renamed its user', async () => {
+    const { api: manager, user, sessions } = await demoRenameFixture();
+    const old = sessions[0];
+    const adminSession = manager.TW.session();
+    const member = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...manager.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(old) } });
+    for (const method of ['getItem', 'setItem', 'removeItem']) member.localStorage[method] = manager.localStorage[method];
+    // 热客户端先真正读完当前 S0；新客户端保持 db 尚未加载。两者均没有写入故障。
+    if (state === 'cached request') assert.equal((await member.TW.me()).id, user.id);
+    const getItem = manager.localStorage.getItem;
+    const key = 'tw.demo.db.v1';
+    const before = JSON.parse(getItem(key));
+    assert.equal(before.users.find((item) => item.id === user.id).account, 'member@example.com');
+    for (const kind of ['access_token', 'refresh_token']) assert.equal(Boolean(before.tokens[old[kind]]), true);
+    let reads = 0;
+    let triggered = 0;
+    let renamed;
+    member.localStorage.getItem = (name) => {
+      const snapshot = getItem(name);
+      if (name === key && ++reads === pauseAt) {
+        triggered++;
+        // admin.users.update 实际调用的同步入口；在旧读取返回前真实保存改名及吊销。
+        const result = manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+        const saved = JSON.parse(getItem(key));
+        renamed = { id: result.id, account: saved.users.find((item) => item.id === user.id).account,
+          accessPresent: Boolean(saved.tokens[old.access_token]), refreshPresent: Boolean(saved.tokens[old.refresh_token]) };
+      }
+      return snapshot;
+    };
+    // 热缓存停在 reloadDemo 的读取；首次加载停在 loadDb 的第二次读取，避免前次重读绕过窗口。
+    await member.TW.post('/api/introspect', { token: old.access_token });
+    assert.equal(triggered, 1, 'the shared storage read must actually interleave with a real rename');
+    assert.deepEqual(renamed, { id: user.id, account: 'renamed@example.com', accessPresent: false, refreshPresent: false });
+    const after = JSON.parse(getItem(key));
+    assert.equal(after.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+    assert.equal(Boolean(after.tokens[old.access_token]), false);
+    assert.equal(Boolean(after.tokens[old.refresh_token]), false);
+    for (const kind of ['access_token', 'refresh_token']) {
+      assert.equal((await member.TW.post('/api/introspect', { token: old[kind] })).active, false);
+    }
+    await assert.rejects(() => member.TW.me(), { status: 401, code: 'session_expired' });
+    assert.equal(member.TW.session(), null);
+    assert.equal((await manager.TW.me()).id, adminSession.user.id);
+  });
+}
