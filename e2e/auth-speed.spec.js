@@ -33,10 +33,10 @@ test('password login and admin-created accounts work through the browser', async
   await page.getByRole('button', { name: '添加用户', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '添加用户', exact: true });
   await expect(dialog).toBeVisible();
-  // 管理表单标签含必填星号；仍按真实 label 查找，不依赖显示文案的精确相等。
-  await dialog.getByLabel('昵称').fill(nickname);
-  await dialog.getByLabel('账号').fill(account);
-  await dialog.getByLabel('初始密码').fill(password);
+  // 必填星号可以跟在标签后面，但不能把“停用账号”复选框也当作账号输入框。
+  await dialog.getByLabel(/^昵称(?:\s|\*|$)/).fill(nickname);
+  await dialog.getByLabel(/^账号(?:\s|\*|$)/).fill(account);
+  await dialog.getByLabel(/^初始密码(?:\s|\*|$)/).fill(password);
   await noHorizontalOverflow(page);
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && new URL(response.url()).pathname === '/api/admin/users');
