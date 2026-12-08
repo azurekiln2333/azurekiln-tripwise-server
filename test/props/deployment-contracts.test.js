@@ -118,3 +118,68 @@ test('property: the MySQL CI connection has database-creation rights, runner acc
     assert.match(source(filename), /mysql:\/\/[^\n"\s]*\?allowPublicKeyRetrieval=true/, filename);
   }
 });
+
+// 重新加载真实 oracle，只把 node:test 注册器关闭；探针委托真实 bash / VM，
+// 记录可观察的执行与返回值，不复制提取器或被测谓词。
+function deploymentProbe() {
+  const shell = [];
+  const node = [];
+  const imports = (name) => {
+    if (name === 'node:test') return { test() {} };
+    if (name === 'node:child_process') return { spawnSync(...args) {
+      const result = spawnSync(...args);
+      shell.push({ status: result.status, command: args[1][1] });
+      return result;
+    } };
+    if (name === 'node:vm') return { runInNewContext(script, context, ...options) {
+      const entry = { ...context.process.env, rejected: false };
+      node.push(entry);
+      try { return vm.runInNewContext(script, context, ...options); }
+      catch (error) { entry.rejected = true; throw error; }
+    } };
+    return require(name);
+  };
+  const load = vm.runInNewContext(`(function (require, __dirname, __filename) {\n${fs.readFileSync(__filename, 'utf8')}\nreturn { visibilityRule, versionRule };\n})`, { console });
+  return { ...load(imports, __dirname, __filename), shell, node };
+}
+
+test('regression: visibility mutants execute the full shell matrix before behavior rejects them', async () => {
+  const workflow = source('.github/workflows/ci.yml');
+  const probe = deploymentProbe();
+  await assert.rejects(async () => probe.visibilityRule(workflow.replace('"$visibility" != public', '"$visibility" == private')),
+    /only public visibility may pass publication/);
+  assert.deepEqual(probe.shell.map((run) => run.status), [0, 1, 0, 0, 0],
+    'the unsafe shell must really run for public, private, internal, unknown and empty');
+});
+
+test('regression: version mutants execute main, release and prerelease cases before behavior rejects them', async () => {
+  const workflow = source('.github/workflows/ci.yml');
+  const probe = deploymentProbe();
+  await assert.rejects(() => probe.versionRule(workflow.replace(
+    'assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
+    'assert.match(process.env.APP_VERSION, /^\\d+\\.\\d+\\.\\d+/);')), /only expected version may pass publication/);
+  assert.equal(probe.node.length, 16, 'all four versions and four actual-value variants must execute');
+  assert.ok(probe.node.some((run) => run.APP_VERSION === '1.0.0-wrong' && !run.rejected),
+    'the historical format check must visibly accept a wrong release version');
+  assert.ok(probe.node.some((run) => run.APP_VERSION === 'main-abcdef0' && run.rejected),
+    'the historical format check must visibly reject a valid main version');
+});
+
+test('regression: harmless predicate formatting does not prevent deployment behavior execution', async () => {
+  const workflow = source('.github/workflows/ci.yml');
+  const probe = deploymentProbe();
+  probe.visibilityRule(workflow.replace('if [[ "$visibility" != public ]]', 'if  [[ "$visibility" != public ]]'));
+  await probe.versionRule(workflow.replace(
+    'assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
+    'assert.strictEqual( process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION );'));
+  assert.equal(probe.shell.length, 5);
+  assert.equal(probe.node.length, 16);
+});
+
+test('regression: broken enclosing anchors are invalid mutations even with a permissive kill matcher', async () => {
+  const probe = deploymentProbe();
+  for (const run of [() => probe.visibilityRule(''), () => probe.versionRule('')]) {
+    await assert.rejects(() => rejectMutant('missing-deployment-block', run, () => true), { code: 'invalid_mutant' });
+  }
+  assert.equal(probe.shell.length + probe.node.length, 0, 'extraction failures provide no execution evidence');
+});
