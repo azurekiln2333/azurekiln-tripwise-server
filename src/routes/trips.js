@@ -391,19 +391,20 @@ function addBooking(ctx) {
   const type = str(body.type) || 'other';
   if (!title) return badRequest(ctx, '请填写预订标题');
   if (!BOOKING_TYPES.includes(type)) return badRequest(ctx, '预订类型无效');
+  const start = body.start ? new Date(body.start) : null;
+  const end = body.end ? new Date(body.end) : null;
+  if (start && Number.isNaN(start.getTime())) return badRequest(ctx, '开始日期无效');
+  if (end && Number.isNaN(end.getTime())) return badRequest(ctx, '结束日期无效');
   const booking = {
     id: crypto.randomUUID(),
     type,
     title,
     provider: str(body.provider) || null,
     confirmationNo: str(body.confirmationNo) || null,
-    start: body.start ? new Date(body.start).toISOString() : null,
-    end: body.end ? new Date(body.end).toISOString() : null,
+    start: start ? start.toISOString() : null,
+    end: end ? end.toISOString() : null,
     note: str(body.note) || null,
   };
-  if (body.start && Number.isNaN(new Date(body.start).getTime())) {
-    return badRequest(ctx, '开始日期无效');
-  }
   trip.bookings.push(booking);
   trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
   trip.updatedAt = new Date().toISOString();
