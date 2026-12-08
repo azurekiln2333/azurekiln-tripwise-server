@@ -6,7 +6,8 @@
 - [x] Audit the integrated baseline and record source anchors and dependency order.
 - [x] Define independently testable child outcomes, mobile/desktop/demo requirements and data compatibility.
 - [x] Record initial official-source evidence; separate verified facts from child design work.
-- [ ] Create ten linked child task records and curate their manifests and precise designs before dispatch.
+- [x] Create ten linked child task records with scoped PRDs and curated manifests; all ten manifest validations passed.
+- [ ] Finalize each child's precise design and execution checklist against its integrated baseline before implementation dispatch.
 - [ ] Finish current four-target/plan-chat integration and accepted baseline repairs before new feature implementation.
 
 ## Every child
