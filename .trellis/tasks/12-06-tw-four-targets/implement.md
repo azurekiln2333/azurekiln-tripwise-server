@@ -91,27 +91,57 @@ read tool hits its 50 KB cap, continue with >=2000-line requests to the end.
 - [x] Remove temporary DOM/viewport diagnostic dump, retain strict configured
   width, header/body/footer separation, scroll and normal click regressions.
   Record both flex-dialog and intrinsic-grid gotchas in the authorized frontend
-  spec; final CI pending on this cleanup/documentation commit.
+  spec. Cleanup/docs commit **`00ae738`**, push CI **47979301333 completed
+  success** (PostgreSQL, MySQL, Playwright and docker-smoke).
 - [ ] PR #16 is STILL OPEN at `539ba825` (green **47971174151/47971180966**), not
   merged. This branch currently carries only its older `4c3cfb4` foundation via
-  `ba83397`. Claude owns review/main merge; after #16 lands, fetch/merge main and
-  read the incoming fixture cleanup/tests/publication-gate fixes. Do not edit
-  G-owned harness/config/workflow/package files, cherry-pick them as E work, or
-  merge main yourself. E progress was posted to #16 comment 7503887399.
-- [x] Resolve the mobile click issue and get all browser cases green; final
-  cleanup/PR CI still required.
-- [ ] Re-measure `slim-inventory.md` after the final merge. At `9183ee7`, vs
+  `ba83397`. Codex in `wA8:p9` now owns coordination/review/main merge;
+  after #16/main CI is green the coordinator will explicitly redispatch E to
+  fetch/merge main and read the incoming fixture cleanup/tests/publication-gate
+  fixes. Do not edit G-owned harness/config/workflow/package files, cherry-pick
+  them as E work, or merge/push main. `a3bf99d` is handoff docs only: no merge or
+  CI cycle just for that commit. Do not message the closed Claude pane.
+- [x] Resolve the mobile click issue and get all browser cases green;
+  `00ae738` keeps the ordinary click and stricter configured-width assertions.
+- [x] Re-measure `slim-inventory.md` and PR description at `00ae738` against
   `origin/main@9a8044c`: src 5207->5080, Web JS 6036->5997, CSS 1124->1084,
   HTML 136 unchanged, tests 6530->6667, scripts 1106 unchanged, docs 682->643.
   Source total 20821->20713 (-108); runtime 12503->12297 (-206).
-  README 308->270 separately. Shared prop test adds 30, not E-authored.
-  Browser spec at `32c5031` is 151 lines, tracked separately from that denominator.
+  README 308->270 separately. Browser E spec +157 and shared G harness +135
+  are transparently separate: all source+README+browser 21129->21275 (+146),
+  excluding only G shared +135 and prop-test +30 gives E net -19. No -50% claim.
+- [ ] Recount after the coordinator later redispatches E to merge approved main.
 - [x] Old untracked analysis scripts are already absent at session handoff;
   status/diff/grep and file listing show no data/logs/test artifacts or drafts.
-- [ ] Update spec with the proven root cause/guard, open E PR with complete
-  red/green and grep/count evidence only after acceptance is green; Claude
-  coordinates a fresh Pi whole-repository + diff review. Do not archive the
-  multi-line parent task or clean up other branches/worktrees.
+- [x] Update the authorized frontend spec with the proven guards. Open **PR #20**:
+  https://github.com/azurekiln2333/azurekiln-tripwise-server/pull/20 . The body
+  contains the complete red/green/cancelled evidence table, grep commands with
+  zero results, retained actionable feedback and final inventory. Shared harness
+  additions are attributed to G, not claimed as E-owned work.
+- [ ] Final PR CI on the delivery-record commit must finish success before the
+  `READY-ROTATE tw-slim` reply; use `gh run list` / `gh run view` / `gh run watch`
+  and report the actual head/run. PR run **47979995573** belongs to `00ae738`;
+  the checkpoint push creates a newer run/head, so do not misattribute it.
+- [ ] After #16/main green: coordinator explicitly redispatches E to merge main,
+  recount inventory, rerun CI and undergo an independent fresh Pi whole-repository
+  + diff bugs-only review. PR #20 is **not integration-complete** yet. Do not
+  archive the multi-line parent task or clean up other branches/worktrees.
+
+### Rotation handoff to `wA8:p9`
+
+- E implementation is delivered to PR #20, with push CI **47979301333 success**
+  at `00ae738`, following full product green **47978030165** at `9a636a5`.
+- Known unresolved product failures in E: **none at this checkpoint**. Integration
+  gates still open: #16 reviewed/main green -> explicit main merge/recount/rerun
+  -> E independent review. Preserve the mobile fixes and all red evidence above.
+- Only this line's worktree/branch were changed; no local tests/builds, no data/logs/
+  drafts remain, no AI/chat blocks changed. No #19 or main edits are authorized.
+- User requests a `/new` only after the final PR CI check. Do not invoke `/new`
+  proactively. Next assignment will be independent **read-only review of #19**;
+  wait for its full dispatch rather than reading or modifying that PR now.
+- Before yielding: commit/push this delivery record, verify clean worktree and
+  success on the final PR head, send `READY-ROTATE tw-slim: <head> <run> <clean>`.
+  Codex will redispatch E integration later; do not forget the open gates.
 
 Key contracts: settings live in SQL and all mutations mark dirty; response after
 transaction, fail-stop on exhausted writes; exact-id ownership; createUser sets
