@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../auth');
 const passwords = require('../passwords');
+const jwt = require('../jwt');
 const config = require('../config');
 const settings = require('../settings');
 const appSettings = require('../app-settings');
@@ -39,6 +40,18 @@ function userShape(user) {
   return toAdminUser(user, db.listTrips(user.id).length);
 }
 
+/** 哈希后同步复核：不能再 await authenticate，否则复核与写入之间又会让出执行权。 */
+function hashActorIsCurrent(ctx, actor, session) {
+  const current = db.findUserById(actor.id);
+  if (current !== actor || !auth.isAdmin(current)
+    || (current.tokensValidAfter || null) !== session) return false;
+  // 登出只吊销 jti，不改 tokensValidAfter；令牌也可能在哈希排队期间到期。
+  const match = /^Bearer\s+(.+)$/i.exec(ctx.req.headers.authorization || '');
+  const token = match && jwt.verify(match[1].trim(), config.jwtSecret, config.jwtIssuer);
+  return Boolean(token && token.typ === 'access' && token.sub === current.id
+    && !db.isRevoked(token.jti) && auth.tokenIsCurrent(token, current));
+}
+
 function listUsers(ctx) {
   const { q, role, status } = ctx.query;
   if (role && !['admin', 'user'].includes(role)) return invalid(ctx, '角色无效');
@@ -48,17 +61,24 @@ function listUsers(ctx) {
   return paginated(ctx, items.map(userShape));
 }
 
-function createUser(ctx) {
+async function createUser(ctx) {
   const body = ctx.body;
   if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
   const error = validateAccount(body.account) || validateNickname(body.nickname) || validatePassword(body.password);
   if (error) return invalid(ctx, error);
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
+  // 先 await 算完哈希，再复核操作者与目标状态；复核到创建之间不得再有 await。
+  const actor = ctx.auth.user;
+  const actorSession = actor.tokensValidAfter || null;
+  const passwordHash = await passwords.hashPassword(body.password);
+  if (!hashActorIsCurrent(ctx, actor, actorSession)) {
+    return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
+  }
   if (db.findUserByAccount(body.account)) return fail(ctx, 409, 'account_exists', '该账号已注册');
   const user = db.createUser({
     account: body.account, nickname: String(body.nickname).trim(),
-    passwordHash: passwords.hashPassword(body.password), role: body.role || 'user', source: 'local',
+    passwordHash, role: body.role || 'user', source: 'local',
   });
   if (body.disabled === true) {
     user.disabled = true;
@@ -93,8 +113,8 @@ function protectUser(ctx, user, role, disabling) {
   return true;
 }
 
-function updateUser(ctx) {
-  const user = db.findUserById(ctx.params.id);
+async function updateUser(ctx) {
+  let user = db.findUserById(ctx.params.id);
   if (!user) return missing(ctx, '用户不存在');
   const body = ctx.body;
   if (!objectBody(body)) return invalid(ctx, '请提交用户信息对象');
@@ -102,10 +122,22 @@ function updateUser(ctx) {
   if (body.password !== undefined && validatePassword(body.password)) return invalid(ctx, validatePassword(body.password));
   if (body.role !== undefined && !['admin', 'user'].includes(body.role)) return invalid(ctx, '角色无效');
   if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return invalid(ctx, 'disabled 必须是布尔值');
+  if (body.account !== undefined && validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
+  // 异步哈希必须在所有状态检查之前先算完：await 之后到本次修改完成之间不得再有 await。
+  // 否则两个管理员并发互相降级时，各自都在对方仍是管理员时通过 protectUser，哈希后一起落地，最终 0 个管理员。
+  const actor = ctx.auth.user;
+  const actorSession = actor.tokensValidAfter || null;
+  let passwordHash = null;
+  if (body.password !== undefined) passwordHash = await passwords.hashPassword(body.password);
+  if (!hashActorIsCurrent(ctx, actor, actorSession)) {
+    return fail(ctx, 403, 'forbidden', '管理员状态已变更，请重新登录');
+  }
+  // 等待期间用户可能被删除/重命名：按 id 重新读取，之后全程同步。
+  user = db.findUserById(ctx.params.id);
+  if (!user) return missing(ctx, '用户不存在');
   // 账号改名：只有本地账号可改；同值视为无操作，真正变更时保持用户 id 与关联数据并吊销旧会话。
   let account = null;
   if (body.account !== undefined) {
-    if (validateAccount(body.account)) return invalid(ctx, validateAccount(body.account));
     const next = String(body.account).trim().toLowerCase();
     if (next !== String(user.account || '').toLowerCase()) {
       if ((user.source || 'local') !== 'local') return fail(ctx, 409, 'conflict', '仅本地账号可以修改登录账号');
@@ -114,11 +146,12 @@ function updateUser(ctx) {
     }
   }
   if (!protectUser(ctx, user, body.role, body.disabled)) return;
+  // ---- 以下检查已通过，到写入完成之间无 await，检查与修改原子 ----
   if (body.nickname !== undefined) user.nickname = String(body.nickname).trim();
   if (account) user.account = account;
   if (body.role !== undefined) user.role = body.role;
   if (body.disabled !== undefined) user.disabled = body.disabled;
-  if (body.password !== undefined) user.passwordHash = passwords.hashPassword(body.password);
+  if (passwordHash !== null) user.passwordHash = passwordHash;
   if (body.password !== undefined || body.disabled === true || account) auth.invalidateSessions(user);
   db.saveUser(user);
   const detail = account ? '更新账号（保留 id 与关联数据）、吊销旧会话'
