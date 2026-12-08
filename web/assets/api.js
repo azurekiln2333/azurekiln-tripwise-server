@@ -691,11 +691,17 @@
   }
   function saveDb() {
     const snapshot = JSON.stringify(db);
+    // 未变化的只读快照不写回，避免盖掉另一页刚保存的账号和吊销结果。
+    if (snapshot === persistedDemo) return;
+    const current = readDemoSnapshot();
+    // 内存重试不能覆盖已观察到的外部变化；下一次请求重新读取它。
+    if (current !== undefined && current !== persistedDemo) return;
     store.set(DB_KEY, db);
     // 只确认本次内容真正落盘；写入失败后不能把别页的新状态标成本页已保存。
     if (readDemoSnapshot() === snapshot) persistedDemo = snapshot;
   }
   function resetDemo() {
+    reloadDemo();
     db = seed();
     db.destinations = clone(kDestinations);
     db.adminEvents = [];
