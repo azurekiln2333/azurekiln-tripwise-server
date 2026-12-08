@@ -313,6 +313,79 @@ test('demo user writes keep roles and make password and account changes real', a
   assert.equal(renamed.id, created.user.id, '改账号保留同一用户');
 });
 
+async function demoRenameFixture() {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const created = await api.TW.admin.users.create({
+    account: 'member@example.com', nickname: '会话成员', password: 'secret1', role: 'user',
+  });
+  const sessions = [];
+  for (let i = 0; i < 2; i += 1) {
+    await api.TW.login('member@example.com', 'secret1');
+    sessions.push(api.TW.session());
+  }
+  await api.TW.login('13800138000', 'tripwise');
+  return { api, user: created.user, sessions, adminSession: api.TW.session() };
+}
+
+for (const kind of ['access_token', 'refresh_token']) {
+  test('demo account rename revokes every old ' + kind + ' through the real adapter', async () => {
+    const { api, user, sessions, adminSession } = await demoRenameFixture();
+    const updated = (await api.TW.admin.users.update(user.id, { account: ' RENAMED@EXAMPLE.COM ' })).user;
+    assert.equal(updated.account, 'renamed@example.com');
+    for (const key of ['id', 'nickname', 'role', 'disabled']) assert.equal(updated[key], user[key]);
+    assert.equal((await api.TW.me()).id, adminSession.user.id);
+    assert.equal(api.TW.session().access_token, adminSession.access_token);
+    for (const session of sessions) {
+      assert.equal((await api.TW.post('/api/introspect', { token: session[kind] })).active, false);
+    }
+    // 新客户端读取已保存的 demo 数据，并恢复改名前真正签发的会话。
+    const restored = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...api.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(sessions[0]) } });
+    if (kind === 'access_token') {
+      const lost = [];
+      restored.TW.onAuthLost((error) => lost.push(error.code));
+      await assert.rejects(() => restored.TW.me(), { status: 401, code: 'session_expired' });
+      assert.equal(restored.TW.session(), null);
+      assert.deepEqual(lost, ['session_expired']);
+    } else {
+      await assert.rejects(() => restored.TW.post('/api/auth/refresh', { refresh_token: sessions[0].refresh_token }),
+        { status: 401, code: 'invalid_grant' });
+    }
+    await assert.rejects(() => api.TW.login('member@example.com', 'secret1'), { status: 401, code: 'invalid_grant' });
+    assert.equal((await api.TW.login('renamed@example.com', 'secret1')).id, user.id);
+    assert.equal((await api.TW.me()).account, 'renamed@example.com');
+  });
+}
+
+for (const [label, body, active] of [
+  ['nickname only', { nickname: '保留会话' }, true],
+  ['same normalized account', { account: ' MEMBER@EXAMPLE.COM ' }, true],
+  ['password reset', { password: 'secret2' }, false],
+  ['disabled account', { disabled: true }, false],
+]) {
+  test('demo ' + label + ' preserves its established session behavior', async () => {
+    const { api, user, sessions, adminSession } = await demoRenameFixture();
+    await api.TW.admin.users.update(user.id, body);
+    for (const kind of ['access_token', 'refresh_token']) {
+      assert.equal((await api.TW.post('/api/introspect', { token: sessions[0][kind] })).active, active);
+    }
+    assert.equal((await api.TW.me()).id, adminSession.user.id);
+    const stored = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...api.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(sessions[0]) } });
+    assert.equal((await stored.TW.introspect()).active, active);
+  });
+}
+
+test('rejected duplicate demo rename preserves the account and issued credentials', async () => {
+  const { api, user, sessions } = await demoRenameFixture();
+  await assert.rejects(async () => api.TW.admin.users.update(user.id, { account: '13800138000' }), /该账号已存在/);
+  assert.equal((await api.TW.admin.users.list({ q: 'member@example.com' })).items[0].id, user.id);
+  for (const kind of ['access_token', 'refresh_token']) {
+    assert.equal((await api.TW.post('/api/introspect', { token: sessions[0][kind] })).active, true);
+  }
+});
+
 test('demo destination writes keep drafts, custom ids and daily plan', async () => {
   const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
   await api.TW.login('13800138000', 'tripwise');
