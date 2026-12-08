@@ -130,7 +130,7 @@ test('demo plan chat fills legal empty catalogue days without changing legacy ou
       const normalized = fixture.dailyPlan.map((day) => day.map((title) => title.trim()).filter(Boolean));
       const created = await TW.admin.destinations.create({ id: 'empty-day-catalogue', name: fixture.name,
         region: '测试地区', summary: '目录介绍', suggestedDays: fixture.dailyPlan.length,
-        tags: [], bestSeason: '', highlights: [], dailyPlan: fixture.dailyPlan, published: true });
+        tags: [], bestSeason: '春秋', highlights: [], dailyPlan: fixture.dailyPlan, published: true });
       assert.equal(created.destination.published, true);
       assert.deepEqual(copy(created.destination.dailyPlan), normalized, 'management accepts and normalizes empty days');
       const before = copy(TW.demoAdmin.snapshot().destinations);
