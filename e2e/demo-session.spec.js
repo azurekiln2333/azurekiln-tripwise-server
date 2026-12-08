@@ -49,7 +49,23 @@ test('demo admin account rename expires the member session and keeps the admin s
   await edit.getByRole('button', { name: '保存', exact: true }).click();
   await expect(edit).toBeHidden();
   await member.bringToFront();
-  await expect(member.getByRole('heading', { name: '欢迎回来', exact: true })).toBeVisible();
+  try {
+    await expect(member.getByRole('heading', { name: '欢迎回来', exact: true })).toBeVisible();
+  } catch (error) {
+    const state = await member.evaluate((session) => {
+      const stored = JSON.parse(localStorage.getItem('tw.demo.db.v1'));
+      const user = stored.users.find((item) => item.id === session.user.id);
+      return {
+        visibility: document.visibilityState, focused: document.hasFocus(),
+        currentUser: window.TW.session()?.user.id || null,
+        storedAccount: user && user.account,
+        oldAccessPresent: Boolean(stored.tokens[session.access_token]),
+        oldRefreshPresent: Boolean(stored.tokens[session.refresh_token]),
+      };
+    }, old);
+    console.log('Demo rename expiry state:', JSON.stringify(state));
+    throw error;
+  }
   expect(await member.evaluate(() => window.TW.session())).toBeNull();
   // 保留已签发凭证作失效断言，不注入凭证或替代登录/编辑表单。
   const credentials = await page.evaluate(async (session) => {
