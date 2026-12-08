@@ -2,10 +2,15 @@ name: Bench
 on:
   workflow_dispatch:
     inputs:
-      baseline_ref:
-        description: SQL baseline git ref (must support DATABASE_URL)
+      before_ref:
+        description: SQL revision before the change (prefer an immutable commit SHA)
         required: true
-        default: '36c7a69'
+        default: '9a8044c'
+        type: string
+      after_ref:
+        description: Revision after the change (must contain scripts/bench)
+        required: true
+        default: 'main'
         type: string
       repeats:
         description: Independent rounds per revision and database
@@ -54,32 +59,32 @@ jobs:
       CI: 'true'
       REPEATS: ${{ inputs.repeats }}
     steps:
-      - name: Checkout candidate
+      - name: Checkout before revision
         uses: actions/checkout@v7
         with:
-          path: candidate
-      - name: Checkout baseline
+          ref: ${{ inputs.before_ref }}
+          path: before
+      - name: Checkout after revision and measurement scripts
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.baseline_ref }}
-          path: baseline
+          ref: ${{ inputs.after_ref }}
+          path: after
       - uses: actions/setup-node@v7
         with:
-          node-version-file: candidate/.node-version
+          node-version-file: after/.node-version
       - name: Install dependencies at both revisions
         shell: bash
         run: |
           set -euo pipefail
-          (cd candidate && npm ci --no-audit --no-fund)
-          (cd baseline && npm ci --no-audit --no-fund)
-      - name: Measure baseline and candidate with identical scripts
-        working-directory: candidate
+          (cd before && npm ci --omit=dev --no-audit --no-fund)
+          (cd after && npm ci --omit=dev --no-audit --no-fund)
+      - name: Measure both revisions with the after revision scripts
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/bench/run.js "$GITHUB_WORKSPACE/baseline" "$REPEATS" | tee "$RUNNER_TEMP/bench-before.txt"
-          node scripts/bench/run.js "$GITHUB_WORKSPACE/candidate" "$REPEATS" | tee "$RUNNER_TEMP/bench-after.txt"
-          node scripts/bench/summary.js "$RUNNER_TEMP/bench-before.txt" "$RUNNER_TEMP/bench-after.txt"
+          node "$GITHUB_WORKSPACE/after/scripts/bench/run.js" "$GITHUB_WORKSPACE/before" "$REPEATS" | tee "$RUNNER_TEMP/bench-before.txt"
+          node "$GITHUB_WORKSPACE/after/scripts/bench/run.js" "$GITHUB_WORKSPACE/after" "$REPEATS" | tee "$RUNNER_TEMP/bench-after.txt"
+          node "$GITHUB_WORKSPACE/after/scripts/bench/summary.js" "$RUNNER_TEMP/bench-before.txt" "$RUNNER_TEMP/bench-after.txt"
       - name: Preserve measurements
         if: always()
         uses: actions/upload-artifact@v4
