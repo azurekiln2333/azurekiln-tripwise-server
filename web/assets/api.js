@@ -1402,6 +1402,10 @@
         ...activity, title: activity.title.slice(0, 120).trim(),
         note: activity.note === null ? null : activity.note.slice(0, 300).trim(),
       }));
+      // 合法目录允许空日；仅为新方案补活动，保留目录和旧生成接口的原样结果。
+      if (!activities.length) activities.push({
+        title: /^en/i.test(locale || '') ? 'Free time' : '自由活动', time: null, type: 'free', note: null,
+      });
       remaining -= activities.length;
       return { dayIndex: index, activities };
     });
