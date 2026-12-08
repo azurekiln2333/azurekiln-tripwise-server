@@ -67,4 +67,12 @@ Both B and E touch `src/routes/admin.js` (B: hash lines 61/121; E: gateway helpe
 
 ## Integration (Claude)
 
-Merge order into `feat/tw-four-targets`: F (already on main) → B → E → C → D. Branch CI green on both dialects → PR → merge `--no-ff` → main CI green → delete branches and worktrees. Report numbers per target.
+Superseded 2026-12-08 by the AGENTS.md section "给 Pi 派任务": every line opens its own PR to `main`. A fresh pi session reviews each PR (whole repo + diff, bugs only, file:line). Claude merges once the findings are fixed and CI is green. Merge order: F → B → E → C → D; a later line merges `main` before it is merged.
+
+## Additions 2026-12-08
+
+- **E** also removes the status clutter the user named: "运行正常"-style status text, the connection chip/dot "已连接服务 · 本地 JWT" / "已连接服务", the "认证模式 本地 JWT" row and connection toasts. Errors that ask the user to act stay.
+- **Playwright** harness (top-level `e2e/`, `playwright.config.js`, the e2e job in `ci.yml`, devDependencies) belongs to line G (`12-08-tw-plan-chat`) and lands first as its own PR `feat/tw-e2e`. E adds e2e specs for the pages it touched after that lands.
+- Counterexample tests from C/D are committed as `node:test` `{ todo }` tests so CI stays green; Claude assigns the fix, and the fix PR turns them into normal tests.
+- **D paused** (user, 2026-12-08: four pi only, chat feature first). `feat/tw-invariants` stays at `e7cec16` (CI green). p5 now runs line G. D resumes on the first pi that frees up; its dispatch text is kept in the handoff script.
+- **E scope added** (Claude, 2026-12-08, on E's request): `test/migration.test.js` (rewrite to the SQL init/seed/restart contract, no compat code back), the old upgrade table in `README.md`, the gateway/404 compatibility text in `.trellis/spec/backend/` and `.trellis/spec/frontend/`, new `test/web-slim.test.js`, and `e2e/slim.spec.js` once the harness lands. Admin badges that are the only way to see whether a setting is on move that state into the form control itself.

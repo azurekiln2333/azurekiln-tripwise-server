@@ -1,0 +1,94 @@
+name: Bench
+on:
+  workflow_dispatch:
+    inputs:
+      before_ref:
+        description: SQL revision before the change (prefer an immutable commit SHA)
+        required: true
+        default: '9a8044c'
+        type: string
+      after_ref:
+        description: Revision after the change (must contain scripts/bench)
+        required: true
+        default: 'main'
+        type: string
+      repeats:
+        description: Independent rounds per revision and database
+        required: true
+        default: '3'
+        type: choice
+        options: ['1', '3', '5']
+permissions:
+  contents: read
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  bench:
+    name: bench (${{ matrix.dialect }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dialect: postgres
+            image: postgres:17-alpine
+            database_url: postgres://tripwise:tripwise@127.0.0.1:5432/tripwise_bench
+          - dialect: mysql
+            image: mysql:8.4
+            database_url: mysql://root:root@127.0.0.1:3306/tripwise_bench?allowPublicKeyRetrieval=true
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_USER: tripwise
+          POSTGRES_PASSWORD: tripwise
+          POSTGRES_DB: tripwise_bench
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: tripwise_bench
+        ports:
+          - 5432:5432
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.dialect == 'postgres' && 'pg_isready -U tripwise' || 'mysqladmin ping -h 127.0.0.1 -uroot -proot' }}"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: ${{ matrix.database_url }}
+      CI: 'true'
+      REPEATS: ${{ inputs.repeats }}
+    steps:
+      - name: Checkout before revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.before_ref }}
+          path: before
+      - name: Checkout after revision and measurement scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.after_ref }}
+          path: after
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: after/.node-version
+      - name: Install dependencies at both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd before && npm ci --omit=dev --no-audit --no-fund)
+          (cd after && npm ci --omit=dev --no-audit --no-fund)
+      - name: Measure both revisions with the after revision scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node "$GITHUB_WORKSPACE/after/scripts/bench/run.js" "$GITHUB_WORKSPACE/before" "$REPEATS" | tee "$RUNNER_TEMP/bench-before.txt"
+          node "$GITHUB_WORKSPACE/after/scripts/bench/run.js" "$GITHUB_WORKSPACE/after" "$REPEATS" | tee "$RUNNER_TEMP/bench-after.txt"
+          node "$GITHUB_WORKSPACE/after/scripts/bench/summary.js" "$RUNNER_TEMP/bench-before.txt" "$RUNNER_TEMP/bench-after.txt"
+      - name: Preserve measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.dialect }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bench-*.txt
+          if-no-files-found: ignore

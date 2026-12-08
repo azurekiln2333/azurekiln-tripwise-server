@@ -37,7 +37,7 @@ test('legacy gateway user records stay manageable and cascade on delete', async 
 
   server = await startServer({ DATABASE_URL: database.url }, {
     users: [
-      { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: passwords.hashPassword('test-only-password') },
+      { id: 'admin', account: 'admin@example.com', nickname: '管理员', role: 'admin', source: 'local', passwordHash: await passwords.hashPassword('test-only-password') },
       legacyUser,
     ],
     trips: [{ id: 'legacy-trip', userId: legacyUser.gatewaySub, title: '旧行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02' }],

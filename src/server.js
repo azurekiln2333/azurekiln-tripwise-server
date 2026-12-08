@@ -209,7 +209,7 @@ async function main() {
   await db.init({ onFatal: startFailStop });
   db.startPruneTimer();
   // 没有可用管理员时创建初始管理员，初始密码只打印到启动日志，数据库只存哈希。
-  const initialAdmin = require('./bootstrap').ensureAdmin();
+  const initialAdmin = await require('./bootstrap').ensureAdmin();
   // 启动期的写入（初始管理员、审计）在监听前提交，失败即不启动。
   await db.flush();
   server.listen(config.port, config.host, () => {
