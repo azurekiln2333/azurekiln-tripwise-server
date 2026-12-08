@@ -21,15 +21,20 @@ function makeCoverageFixture() {
   fs.writeFileSync(sourcePath, source);
   const unusedStart = source.indexOf('function unused');
   const usedStart = source.indexOf('function used');
+  // V8 的 endOffset 在函数闭合大括号之后，不包含下一行或下一个函数。
+  const unusedEnd = source.indexOf('}', unusedStart) + 1;
+  const usedEnd = source.indexOf('}', usedStart) + 1;
   fs.writeFileSync(path.join(coverageDir, 'coverage.json'), JSON.stringify({
     result: [{
+      scriptId: '1',
       url: pathToFileURL(sourcePath).href,
       functions: [
-        { functionName: '(root)', ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }] },
-        { functionName: 'unused', ranges: [{ startOffset: unusedStart, endOffset: usedStart, count: 0 }] },
-        { functionName: 'used', ranges: [{ startOffset: usedStart, endOffset: source.length, count: 1 }] },
+        { functionName: '(root)', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }] },
+        { functionName: 'unused', isBlockCoverage: true, ranges: [{ startOffset: unusedStart, endOffset: unusedEnd, count: 0 }] },
+        { functionName: 'used', isBlockCoverage: true, ranges: [{ startOffset: usedStart, endOffset: usedEnd, count: 1 }] },
       ],
     }],
+    timestamp: 0,
   }));
   return { repo, coverageDir };
 }
@@ -45,9 +50,9 @@ function runMerge(args, cwd) {
 }
 
 function assertCoverageReport(output) {
-  assert.match(output, /src\/fixture\.js\s+never-run fns\s+1/);
+  assert.match(output, /src\/fixture\.js\s+never-run fns\s+1\s+~\s*1 lines: unused@2/);
   assert.match(output, /total functions 2, never executed 1;/);
-  assert.match(output, /never-executed lines ~\d+ of \d+ in measured files/);
+  assert.match(output, /never-executed lines ~1 of 4 in measured files; skipped 0 truncated reports/);
 }
 
 test('coverage merge defaults repo to the CLI working directory', (t) => {
