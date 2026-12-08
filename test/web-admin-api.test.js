@@ -377,6 +377,29 @@ for (const [label, body, active] of [
   });
 }
 
+for (const kind of ['access_token', 'refresh_token']) {
+  test('an already open demo client observes renamed ' + kind + ' revocation', async () => {
+    const { api: member, user } = await demoRenameFixture();
+    await member.TW.login('member@example.com', 'secret1');
+    const old = member.TW.session();
+    const manager = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1',
+      storage: member.localStorage.snapshot() });
+    // 两个真实 adapter VM 共用同一 localStorage；各自保留已有的模块内 demo 缓存。
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      manager.localStorage[method] = member.localStorage[method];
+    }
+    await manager.TW.login('13800138000', 'tripwise');
+    const adminSession = manager.TW.session();
+    await manager.TW.admin.users.update(user.id, { account: 'renamed@example.com' });
+    assert.equal((await member.TW.post('/api/introspect', { token: old[kind] })).active, false);
+    const saved = JSON.parse(member.localStorage.getItem('tw.demo.db.v1'));
+    assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+    assert.equal(Boolean(saved.tokens[old.access_token]), false);
+    assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+    assert.equal((await manager.TW.post('/api/introspect', { token: adminSession.access_token })).active, true);
+  });
+}
+
 test('rejected duplicate demo rename preserves the account and issued credentials', async () => {
   const { api, user, sessions } = await demoRenameFixture();
   await assert.rejects(async () => api.TW.admin.users.update(user.id, { account: '13800138000' }), /该账号已存在/);
