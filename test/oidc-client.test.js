@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const {
   OidcError,
+  errorDiagnostics,
   resetCaches,
   discover,
   loadJwks,
@@ -204,6 +205,43 @@ test('token diagnostics reject unverified status values and never retain network
     assert.equal(error.message, 'OIDC endpoint request failed');
     return true;
   });
+});
+
+test('diagnostic projection revalidates metadata without copying messages, causes or provider values', () => {
+  const malicious = 'private-cause\nhttps://provider.test/?token=private-token';
+  const empty = { httpStatus: null, oauthError: 'unknown_error' };
+  for (const error of [null, undefined, false, 42, malicious, new Error(malicious),
+    { reason: malicious, message: malicious, cause: malicious },
+    { httpStatus: '401\nprivate-status', oauthError: malicious },
+    { httpStatus: 600, oauthError: { error: 'invalid_client' } }]) {
+    assert.deepEqual(errorDiagnostics(error), empty);
+  }
+  for (const status of [100, 200, 299, 300, 400, 401, 500, 599]) {
+    const diagnostic = errorDiagnostics({ httpStatus: status, oauthError: 'invalid_client', message: malicious, cause: malicious });
+    assert.deepEqual(diagnostic, { httpStatus: status, oauthError: 'invalid_client' });
+    assert.equal(JSON.stringify(diagnostic).includes('private-'), false);
+  }
+  for (const status of ['401', true, {}, [], 99, 600, 401.5, NaN, Infinity]) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: status, oauthError: 'invalid_grant' }), {
+      httpStatus: null, oauthError: 'invalid_grant',
+    });
+  }
+  for (const code of ['INVALID_CLIENT', 'invalid_client ', 'invalid_client\n', 'custom_error',
+    'invalid_grant' + 'x'.repeat(4096), null, 42, true, {}, ['invalid_client'], new String('invalid_client')]) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: 401, oauthError: code }), {
+      httpStatus: 401, oauthError: 'unknown_error',
+    });
+  }
+  const forbiddenFields = Object.fromEntries(['reason', 'message', 'stack', 'cause'].map((key) => [key, {
+    get() { assert.fail(`diagnostic projection must not inspect ${key}`); },
+  }]));
+  assert.deepEqual(errorDiagnostics(Object.defineProperties({ httpStatus: 401, oauthError: 'invalid_client' }, forbiddenFields)), {
+    httpStatus: 401, oauthError: 'invalid_client',
+  });
+  for (const code of ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client',
+    'unsupported_grant_type', 'invalid_scope', 'unknown_error', 'invalid_response']) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: 502, oauthError: code }), { httpStatus: 502, oauthError: code });
+  }
 });
 
 test('mock provider supports authorization, token exchange, PKCE and userinfo', async (t) => {

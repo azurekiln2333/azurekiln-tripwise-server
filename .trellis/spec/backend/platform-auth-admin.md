@@ -119,3 +119,57 @@ createUserAndCode();
 ```
 
 Likewise, a valid local signature alone is insufficient after a session reset; verify the current user, revocation state and session version before accepting a token.
+
+## 8. Token-exchange diagnostic boundary
+
+### Scope / Trigger
+
+Applies to error metadata in `src/oidc.js` and the token-exchange catch in `src/routes/oidc.js`. Distinguish upstream credential rejection from an invalid grant without exposing provider text or changing login behavior.
+
+### Signatures
+
+```js
+errorDiagnostics(error) -> { httpStatus: integer | null, oauthError: string }
+// Non-2xx OidcError adds only these two safe diagnostic fields.
+// Log: [sso] token exchange failed: http_status=<status|unknown> oauth_error=<classification>
+```
+
+### Contracts
+
+- Status must be an integer in 100–599, without coercion. Invalid or unavailable status becomes `null` in the projection and `unknown` in the log.
+- Provider `error` is accepted only as an exact member of `invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`. No trimming, truncation, string conversion or pattern-based acceptance of arbitrary provider codes.
+- Unknown/missing/non-string/nested/array/newline/oversized codes become `unknown_error`. Invalid JSON, oversized or unreadable non-2xx bodies become `invalid_response`. Keep the existing 1 MiB response limit and timeout; do not retry.
+- Diagnostic projection revalidates metadata before logging, retaining only those six codes and the two local classifications. It never reads `reason`, `message`, `stack`, `cause`, URLs/query, authorization code, client secret, Authorization, PKCE verifier, tokens, raw body or `error_description`.
+- Non-2xx errors retain no body, parsed payload or parser cause; their message is fixed. Existing reasons remain `provider_error` / `response_too_large` / `invalid_response` as applicable. Other failures with no metadata project to `null` / `unknown_error`.
+- Callback failure remains an empty 302 to `<next>?auth_error=token_exchange_failed`, with transaction cookie cleared; no diagnostic data enters the API response, redirect or frontend.
+
+### Validation & Error Matrix
+
+| Input | Diagnostic result |
+|---|---|
+| 401 JSON `error: 'invalid_client'` | `401` / `invalid_client` |
+| 400 JSON `error: 'invalid_grant'` | `400` / `invalid_grant` |
+| 400 custom code, newline, long string, object, array, number, null or boolean | `400` / `unknown_error` |
+| Non-2xx invalid JSON or body exceeding 1 MiB | Verified status / `invalid_response` |
+| String, fractional, out-of-range or nonfinite status | `null` (log `unknown`), never echo the supplied value |
+| Network/other error without safe metadata | `null` / `unknown_error`, never log its message or cause |
+
+### Good / Base / Bad Cases
+
+- Good: operators can distinguish 401 `invalid_client` and 400 `invalid_grant` in server logs while both callbacks retain the same frontend error.
+- Base: successful PKCE, user mapping, local token issuance and TTL behavior are unchanged.
+- Bad: provider reflects credentials into `error_description`, an unknown `error` or a nested cause; all are discarded, even if the error string looks syntactically harmless.
+
+### Tests Required
+
+`test/oidc-client.test.js` uses a real mock token endpoint for the six accepted codes, malformed shapes, invalid JSON and oversized bodies; asserts fixed message, safe metadata, absent cause and no retained provider text. Projection tests cover status bounds/types, every finite classification and forged message/cause fields. `test/oidc.test.js` asserts exact callback log lines, 302 target/cookie/body unchanged and absence of every request/response secret sentinel. PostgreSQL, MySQL, existing Playwright and Docker gates must pass in CI only.
+
+### Wrong vs Correct
+
+```js
+// Wrong: any provider string (or a nested cause) can include credentials or forge a log line.
+console.warn('[sso] token exchange failed:', error.reason || error.message, error.cause);
+// Correct: the protocol owner provides a finite, revalidated projection only.
+const diagnostic = oidc.errorDiagnostics(error);
+console.warn(`[sso] token exchange failed: http_status=${diagnostic.httpStatus ?? 'unknown'} oauth_error=${diagnostic.oauthError}`);
+```
