@@ -8,7 +8,15 @@ const clutter = /已连接服务|本地 JWT|运行正常|服务连接正常|已�
 async function leanPage(page) {
   await expect(page.locator('body')).not.toContainText(clutter);
   await expect(page.locator('#conn-chip, .conn-chip, #conn-card .dot, #me-menu .dot')).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const viewportWidth = page.viewportSize().width;
+  const overflow = await page.evaluate((width) => ({
+    width: document.documentElement.scrollWidth,
+    elements: [...document.querySelectorAll('body *')].map((element) => {
+      const bounds = element.getBoundingClientRect();
+      return { tag: element.tagName, id: element.id, cls: element.className, right: bounds.right, width: bounds.width };
+    }).filter((bounds) => bounds.right > width + 1 && bounds.width > 0).slice(0, 12),
+  }), viewportWidth);
+  expect(overflow.width, JSON.stringify(overflow)).toBeLessThanOrEqual(viewportWidth);
 }
 
 async function signIn(page, demo = false) {
@@ -110,6 +118,7 @@ test('dialog content scrolls without covering the header or footer', async ({ pa
   await page.locator('#me-btn').click();
   await page.locator('#me-menu [data-act="account"]').click();
   await expect(page.locator('#acct-body')).toContainText('离线演示（本浏览器）');
+  await leanPage(page);
   const dialog = page.locator('#dlg');
   const bounds = () => dialog.evaluate((element) => {
     const head = element.querySelector('.dlg-head').getBoundingClientRect();
