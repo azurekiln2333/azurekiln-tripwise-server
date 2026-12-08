@@ -23,8 +23,14 @@
 - [x] 前端：52606ab 统一聊天/当前方案/保存与错误保留，f5fe448 修测试文本比较；d900559 修独立审查的会话/键盘/动画边界。
 - [x] 演示多轮：52606ab + d900559，clone 当前方案、保留其它活动，支持中文十一至十四与拒绝越界。
 - [x] 初始功能全绿 f5fe448 /47916007355；审查修复后6dc8e8b /47938492916（push）与47938505746（PR）全绿，均为两数据库/Chromium/docker-smoke。
-- [x] 功能 PR #18 已开；独立新 Pi 全仓+两个 PR diff 审查发现6项，完整记录 review.md；G拥有5项均修复并有回归，image发布门禁1项已报主调度（范围外）。
-- [ ] 主调度修复 image.needs 未依赖 e2e 的发布门禁（现有image job不属G），再合#16/#18；G不能越界或合main。
+- [x] 功能 PR #18 已开；此前独立新 Pi 全仓+两个 PR diff 审查发现6项，完整记录 review.md；5项已修，image门禁在本次派发获得补充授权。
+- [x] 轮换新会话重新全文阅读规则、web/src/test/docs/spec/task 和聊天参考，模型 newapi/gpt-6.1-sol/max；无遗留改动，0567a82 的 push47941228862 / PR47941238966 均 completed success。
+- [x] 两分支 merge origin/main@9a8044c：e2e d00dc39，功能3784116，均无冲突并已推送；保留 fix/ci-measure 的递归测试收集与耗时输出。
+- [x] #16 门禁回归先行：006f178 只新增顶层 test/ci-workflow.test.js；红 run47970495513 /47970504196 均 completed failure，两数据库唯一失败为 image缺e2e断言，Chromium与实际清理成功。
+- [x] 确认红证据后 #16 单行修 image.needs 为 [docker-smoke, e2e]：539ba82 已提交推送，push47971174151 / PR47971180966 均 completed success，两数据库/Chromium/docker-smoke与fixture清理全绿。
+- [x] 已单独输出 `READY tw-e2e: #16 head 539ba82526e5f48c7c22c8457b2052d1630765b6 CI 47971180966`，交 Claude 安排新会话审查，继续集成。
+- [ ] 将修好的 feat/tw-e2e 合到 feat/tw-plan-chat，确认 #18 最新 head 两数据库/Chromium/docker-smoke全绿。
+- [ ] Claude 安排 #16/#18 最新新会话审查；意见到达优先修，G不自行合main。
 - [ ] 最后全范围 diff/spec 合规检查，无非拥有文件/死代码/调试输出/产物/凭据；记录最终提交、PR、run。
 - [ ] 结论/新契约保存本任务；共享 .trellis/spec 超出拥有范围时向主 agent 提供建议，不越权编辑。
 - [ ] 回报 `DONE tw-plan-chat: PR #... / commits / CI run / notes`；若基础设施确实无法恢复，保存进度后 `BLOCKED`，不伪称完成。
@@ -43,7 +49,11 @@
 | 审查回归红 | 71cd1db | 47936796448 | 两数据库演示11天误改、四项目Enter焦点/同账号重登失败 |
 | fixture回归红 | e2b1a36 | 47936787576 | gracefulShutdown undefined，4 baseline smoke通过 |
 | fixture修复绿 | 7271dce +7c53cac | 47938476659 /47938487917 | completed success，真实清理检查通过 |
-| 独立审查修复后绿 | d900559 +merge6dc8e8b | 47938492916 /47938505746 | completed success，两数据库、32 AI/smoke +4 config browser cases、docker-smoke；发布门禁范围外待主调度 |
+| 独立审查修复后绿 | d900559 +merge6dc8e8b | 47938492916 /47938505746 | completed success，两数据库、32 AI/smoke +4 config browser cases、docker-smoke；当时发布门禁待授权 |
+| 交接提交最终绿 | 0567a82 | 47941228862 /47941238966 | completed success，已在新会话用gh复核 |
+| 同步main后功能基线 | 3784116 | 47970630044 /47970638622 | completed success；含origin/main@9a8044c的递归测试与耗时输出 |
+| image门禁回归红 | 006f178 | 47970495513 /47970504196 | completed failure；postgres/mysql唯一失败是ci-workflow.test.js:18缺e2e依赖，e2e及真实清理通过 |
+| image门禁修复绿 | 539ba82 | 47971174151 /47971180966 | completed success；两数据库、8个foundation Chromium/config用例、实际fixture清理、docker-smoke；image/release按feature事件跳过 |
 
 命令（在相应工作树执行）：
 
@@ -69,7 +79,7 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - [x] 390px 对话/方案切换走完同一保存流程；1280px 左右两栏；两主题无横向溢出/页面异常。
 - [x] 离线 ?demo=1 多轮与保存不访问模型，原生成/手动编辑/保存功能仍可用。
 - [x] 新消息动画标记一次性清理、reduced-motion沿用全局规则、滚动不抢阅读、Enter连续两轮回归通过、既有IME判据保留。
-- [x] #16/#18均已开并经独立新会话审查；G内真实bug修完，image门禁范围外单列阻塞。
+- [x] #16/#18均已开并有此前独立新会话审查记录；原G内5项已修，image门禁现已获补充授权并用真实红run证明后修复539ba82；最新审查由Claude安排。
 
 ## 5. 关键约定与恢复点
 
@@ -82,7 +92,8 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - 首次 git fetch 看到 origin/main 前进到 a9cc593（新增其它任务文档），没有本线产品变化；主线由调度合并。
 - 依赖 npm install --package-lock-only --ignore-scripts，只生成锁文件，不安装/跑测试，不读锁内容。
 - 原会话轮次自检79（2026-12-08 06:43）；接近100需换新会话，下一任先读本文件/design/review。不要把文件读取截断当全文：read限制50KB，需从实际截断行继续（每call limit≥2000）。
-- 当前功能head6dc8e8b、e2ehead7c53cac；均推送且最后CI全绿。PR#16/#18仍OPEN，不清理实现worktree/分支，留主调度合并。
-- 必须让主调度处理现有image.needs添加e2e（超出本线只拥有新增e2e job的边界）。PR#16 comment7498447857已明确要求。**不要宣称两个PR已可合并。**
+- 恢复时功能head0567a82、e2ehead7c53cac；其CI均已核实全绿。两分支现已合9a8044c（功能3784116、e2ed00dc39）。PR#16/#18仍OPEN，不清理实现worktree/分支，留主调度合并。
+- 2026-12-08 新派发明确授权 G 修改 #16 现有 image.needs 并加顶层 node:test 回归；旧的“只许改e2e job”边界就这一处被补充授权取代。不改其它CI job、共享页面、schema或认证接口；两个PR仍需Claude安排最新审查。
 - 新发现的防重复约定：登出/认证丢失前替换完整AI对象，不能仅清result/messages；发送采用readonly保焦点，动画标记必须清掉；中文日序解析失败不得默认第1天；Playwright需gracefulShutdown并实际验证清库。
 - 共享spec未编辑（非G拥有），上条契约交主调度落spec；task review.md完整保存新会话bug审查证据。
+- 新轮换规则（用户2026-12-08）：上下文接近约700k tokens时，先将进度与关键约定保存到本implement.md并提交推送，再单独输出 `ROTATE tw-plan-chat: <进度>`，由Claude开新会话；100轮/断流/429等原规则继续适用，不等到网关524或CPU过载后才保存。

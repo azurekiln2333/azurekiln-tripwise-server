@@ -76,7 +76,7 @@ AI 状态保留当前 result/model、messages（稳定递增 id、role/text/erro
 
 演示 `/api/ai/plan-chat` 用传入的当前方案 clone 修改，不每轮重建随机目的地。首次沿用 demoItinerary；“第二天改成去博物馆”、再次修改/加一天等有限明确演示规则保留未改天数/活动，回复说明是本地示例；不识别时返回简短演示限制说明且原方案不变，不假装调用模型。始终不发网络请求。
 
-Playwright 精确版本 1.65.2（registry 查询确认 Node ≥20，兼容项目 Node ≥22），顶层 `e2e/*.spec.js`，与 node:test 分离；配置跑 Chromium、1280/390、light/dark 四项目，产物写系统临时目录。独立 PR #16 / 分支 feat/tw-e2e，新增 e2e job PostgreSQL，真实应用通过 existing helper 独立建库与 seed 假管理员，AI 测试桩就绪后开放 readiness；不依赖真实 API Key 或外网模型。webServer 配置 SIGTERM gracefulShutdown（10秒），e2e job 结束后实际验证独立数据库、临时 data 目录与两个监听端口全部回收。只增改 e2e job，不调整已有 job 排障。独立审查指出现有 image.needs 未依赖 e2e，此为**范围外待主调度处理的发布门禁阻塞**，合 main 前必须补上；G 不修改非拥有的 image job。
+Playwright 精确版本 1.65.2（registry 查询确认 Node ≥20，兼容项目 Node ≥22），顶层 `e2e/*.spec.js`，与 node:test 分离；配置跑 Chromium、1280/390、light/dark 四项目，产物写系统临时目录。独立 PR #16 / 分支 feat/tw-e2e，新增 e2e job PostgreSQL，真实应用通过 existing helper 独立建库与 seed 假管理员，AI 测试桩就绪后开放 readiness；不依赖真实 API Key 或外网模型。webServer 配置 SIGTERM gracefulShutdown（10秒），e2e job 结束后实际验证独立数据库、临时 data 目录与两个监听端口全部回收。不调整已有 job 排障。独立审查指出 image.needs 未依赖 e2e；2026-12-08 新会话派发已明确授权 G 在 #16 增加 `image.needs: [docker-smoke, e2e]`，以顶层 `test/ci-workflow.test.js` 检查实际工作流并先推测试获取真实红 run，再改单行依赖获取绿 run。保留 image 的 main/tag push 条件和 release→image 关系，因此 e2e 失败会阻断镜像与 Release；不主动发布镜像或修改其它 job。
 
 node:test 先提交新接口/边界/鉴权/旧接口回归/提供方映射/并发测试；Playwright 先提交生成→博物馆→再次修改→保存、失败保留、移动切换、离线多轮与手动编辑回归。在 CI 红 run 证实缺失接口/界面后推实现，再取得 PostgreSQL/MySQL 与 e2e 绿 run。GitHub 无 run/startup_failure 只重试 workflow_dispatch，不当作红测试证据。PR 后由全新 Pi 会话读全仓与 diff 做仅 bug 审查，修完且全绿才由主 agent 合入。
 
