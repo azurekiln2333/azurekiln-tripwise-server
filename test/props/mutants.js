@@ -21,7 +21,7 @@ async function rejectMutant(id, run, expected = { code: 'ERR_ASSERTION' }) {
   try { await run(); }
   catch (error) {
     // 无效建场永远向外失败，不能被宽泛的 expected（例如 () => true）记成 kill。
-    if (error.code === 'invalid_mutant') throw error;
+    if (error.code === 'invalid_mutant' || error.code === 'fixture_cleanup_failed') throw error;
     if (/unique .*mutant anchor|mutant anchor is not unique/.test(error.message)) throw invalidMutant(id, error);
     failed = true;
     failure = error;

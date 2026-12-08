@@ -17,6 +17,12 @@ function clearModules() {
   for (const key of Object.keys(require.cache)) if (key.startsWith(srcPrefix)) delete require.cache[key];
 }
 
+function combineFailures(original, cleanup) {
+  const error = new AggregateError([original, cleanup], `${original?.message || String(original)}\n${cleanup.message}`, { cause: original });
+  error.code = cleanup.code === 'fixture_cleanup_failed' ? cleanup.code : original?.code;
+  return error;
+}
+
 /**
  * 一个 world 独占一个 SQL 库和 DATA_DIR；属性之间不共享脏记录、实例锁或模块单例。
  * restart() 保留同一个库与密钥，真正 close/init；close() 先提交，再断连、删库、回收目录。
@@ -30,20 +36,43 @@ async function world(data = {}, { env = {}, mutant, verify = true } = {}) {
   const applied = new Set();
   let database;
   let db;
-  let closed = false;
+  let closing;
 
-  async function cleanup() {
-    Module._extensions['.js'] = originalLoader;
-    clearModules();
+  async function cleanup(errors) {
     try {
-      if (database) await database.drop();
+      Module._extensions['.js'] = originalLoader;
+      clearModules();
+      try { if (database) await database.drop(); }
+      catch (error) { errors.push({ stage: 'drop', error }); }
+      try { recycleTempDir(dataDir); }
+      catch (error) { errors.push({ stage: 'recycle', error }); }
     } finally {
-      recycleTempDir(dataDir);
+      // 文件系统清理失败也不能把下一个 world 留在当前库、密钥或应急环境里。
       for (const key of MANAGED_ENV) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
       }
     }
+  }
+
+  function close() {
+    if (!closing) closing = (async () => {
+      const errors = [];
+      try { if (db && !db.isFailed()) await db.flush(); }
+      catch (error) { errors.push({ stage: 'flush', error }); }
+      try { if (db) await db.close(); }
+      catch (error) { errors.push({ stage: 'db.close', error }); }
+      await cleanup(errors);
+      if (!errors.length) return;
+      const failure = new AggregateError(errors.map((entry) => entry.error),
+        `world cleanup failed: ${errors.map((entry) => `${entry.stage}: ${entry.error.message}`).join('; ')}`);
+      // 已实际应用的 mutant 可把验证不一致留到末次 flush；保留这些行为错误，
+      // 但只要还有任一真正清理失败，就必须整体作为 fixture 错误向外传播。
+      failure.code = applied.size && errors.every((entry) => entry.stage === 'flush' && entry.error.code === 'storage_inconsistent')
+        ? 'storage_inconsistent' : 'fixture_cleanup_failed';
+      throw failure;
+    })();
+    return closing;
   }
 
   try {
@@ -90,31 +119,26 @@ async function world(data = {}, { env = {}, mutant, verify = true } = {}) {
         await db.close();
         await db.init();
       },
-      async close() {
-        if (closed) return;
-        closed = true;
-        try {
-          if (!db.isFailed()) await db.flush();
-        } finally {
-          try { await db.close(); } finally { await cleanup(); }
-        }
-      },
+      close,
     };
   } catch (error) {
-    try { if (db) await db.close(); } finally { await cleanup(); }
+    try { await close(); }
+    catch (cleanupError) { throw combineFailures(error, cleanupError); }
     throw error;
   }
 }
 
 async function replay(data, fn, options) {
   const w = await world(data, options);
-  try {
-    return await fn(w);
-  } catch (error) {
-    // 失败 mutant 可能故意留下内存/SQL 不一致；清理错误不能盖住最初的反例。
-    await w.close().catch(() => {});
-    throw error;
-  } finally { await w.close(); }
+  let value;
+  let failed = false;
+  let failure;
+  try { value = await fn(w); }
+  catch (error) { failed = true; failure = error; }
+  try { await w.close(); }
+  catch (cleanupError) { throw failed ? combineFailures(failure, cleanupError) : cleanupError; }
+  if (failed) throw failure;
+  return value;
 }
 
 /** 保留完整鉴权包装器：ctx.auth 不能伪造后绕过 requireAdmin。 */

@@ -218,6 +218,8 @@ test('regression: a mutant flush mismatch cannot hide database close, drop or re
   const saved = environment();
   const original = new assert.AssertionError({ message: 'original mutant assertion' });
   const mismatch = Object.assign(new Error('injected mutant flush mismatch'), { code: 'storage_inconsistent' });
+  const mutant = { id: 'cleanup-mismatch', file: 'src/auth.js', before: 'function tokenIsCurrent(payload, user) {',
+    after: 'function tokenIsCurrent(payload, user) { return true;\n' };
   const closeError = new Error('injected database close failure');
   const dropError = new Error('injected database drop failure');
   const recycleError = new Error('injected recycle failure');
@@ -228,7 +230,7 @@ test('regression: a mutant flush mismatch cannot hide database close, drop or re
       w.db.close = async () => { await close(); throw closeError; };
       w.db.flush = async () => { throw mismatch; };
       throw original;
-    }), () => true));
+    }, { mutant }), () => true));
     for (const fault of [original, mismatch, closeError, dropError, recycleError]) {
       assert.ok(visibleErrors(error).includes(fault), `all failures must remain visible: ${fault.message}`);
     }
@@ -250,4 +252,3 @@ test('regression: setup failures retain cleanup errors and restore managed envir
     assert.deepEqual(environment(), saved);
   } finally { restoreEnvironment(saved); }
 });
-
