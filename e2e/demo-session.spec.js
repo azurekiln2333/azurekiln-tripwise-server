@@ -89,3 +89,66 @@ test('demo admin account rename expires the member session and keeps the admin s
   }
   expect(errors).toEqual([]);
 });
+
+test('demo trip forms retain created and edited data when database storage rejects writes', async ({ page }) => {
+  const title = '存储写入失败行程';
+  const updated = '存储写入失败行程已修改';
+  const note = '写入失败后保留的备注';
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/?demo=1');
+  await page.getByLabel('账号', { exact: true }).fill('13800138000');
+  await page.getByLabel('密码', { exact: true }).fill('tripwise');
+  await page.locator('[data-act="auth-submit"]').click();
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /林夏/ })).toBeVisible();
+  await page.evaluate(() => {
+    const key = 'tw.demo.db.v1';
+    const persisted = localStorage.getItem(key);
+    const setItem = Storage.prototype.setItem;
+    const fault = { failures: 0, persisted };
+    window.demoDatabaseWriteFault = fault;
+    // 页面已成功登录，只拒绝演示数据库写入，不替代读取、请求或表单操作。
+    Storage.prototype.setItem = function (name, value) {
+      if (this === localStorage && name === key) {
+        fault.failures++;
+        throw new DOMException('demo database write rejected', 'QuotaExceededError');
+      }
+      return setItem.call(this, name, value);
+    };
+  });
+  await page.getByRole('button', { name: '创建行程', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: /手动创建/ }).click();
+  const create = page.getByRole('dialog', { name: '手动创建行程', exact: true });
+  await create.getByLabel(/^行程名称/).fill(title);
+  await create.getByLabel(/^目的地/).fill('京都');
+  await create.getByLabel(/^出发日期/).fill('2026-12-20');
+  await create.getByLabel(/^返回日期/).fill('2026-12-22');
+  await create.getByRole('button', { name: '创建行程', exact: true }).click();
+  await expect(create).toBeHidden();
+  const fault = await page.evaluate(() => ({
+    failures: window.demoDatabaseWriteFault.failures,
+    hasPersisted: window.demoDatabaseWriteFault.persisted !== null,
+    unchanged: localStorage.getItem('tw.demo.db.v1') === window.demoDatabaseWriteFault.persisted,
+  }));
+  expect(fault.failures).toBeGreaterThan(0);
+  expect(fault.hasPersisted).toBe(true);
+  expect(fault.unchanged).toBe(true);
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '编辑行程', exact: true });
+  await edit.getByLabel(/^行程名称/).fill(updated);
+  await edit.getByLabel(/^备注/).fill(note);
+  await edit.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole('heading', { name: updated, exact: true })).toBeVisible();
+  await page.locator('#main .hero-top [data-go="trips"]').click();
+  await expect(page.getByRole('heading', { name: '我的行程', exact: true })).toBeVisible();
+  await page.getByRole('group', { name: '筛选行程' }).getByRole('button', { name: '全部', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(updated) }).click();
+  await expect(page.getByRole('heading', { name: updated, exact: true })).toBeVisible();
+  await expect(page.locator('#trip-hero-meta')).toContainText(note);
+  expect(await page.evaluate(() => localStorage.getItem('tw.demo.db.v1') === window.demoDatabaseWriteFault.persisted)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+  expect(errors).toEqual([]);
+});
