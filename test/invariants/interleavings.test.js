@@ -147,28 +147,38 @@ for (const conflict of ['disable method', 'disable owner']) {
       account: 'huawei:existing', source: 'huawei', huaweiUnionId: identity.unionId, huaweiOpenId: identity.openId,
     }) : null;
     await db.flush();
-    const entered = deferred();
-    const release = deferred();
-    const original = huawei.exchangeAuthorizationCode;
-    huawei.exchangeAuthorizationCode = () => { entered.resolve(); return release.promise; };
-    t.after(() => { huawei.exchangeAuthorizationCode = original; release.resolve(identity); });
+    const provider = apps.huawei();
+    const requests = [];
+    // 只替换 HTTP 边界；真实 Huawei 兑换、响应解析与身份映射都先完成，再暂停路由 await。
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests.push(url);
+      if (url === provider.tokenUrl) {
+        assert.equal(options.body.get('authorizationCode'), null);
+        assert.equal(options.body.get('code'), 'upstream-code');
+        assert.equal(options.body.get('client_id'), provider.clientId);
+        return new Response(JSON.stringify({ access_token: 'invariant-upstream-access' }));
+      }
+      assert.equal(url, provider.userInfoUrl);
+      assert.equal(options.headers.Authorization, 'Bearer invariant-upstream-access');
+      return new Response(JSON.stringify({ union_id: identity.unionId, open_id: identity.openId, display_name: identity.nickname }));
+    });
+    const pause = gate(t, huawei, 'exchangeAuthorizationCode');
     const pending = call('POST', '/api/auth/huawei', { body: { authorizationCode: 'upstream-code' } });
-    await reached({ entered: entered.promise }, pending);
+    await reached(pause, pending);
     try {
       if (owner) { owner.disabled = true; db.saveUser(owner); }
       else { db.load().settings.loginMethods.huawei = false; db.scheduleSave(); }
       await db.flush();
-    } finally { release.resolve(identity); }
+    } finally { pause.release(); }
     const response = await pending;
-    const check = () => {
-      assert.equal(response.status, 403);
-      assert.equal(response.body.access_token, undefined);
-      if (!owner) assert.equal(db.listUsers().length, 0);
-    };
-    if (owner) check();
-    else await t.test('disabled Huawei method cannot issue tokens after await', {
-      todo: 'CE-HUAWEI: B owns the post-await method recheck',
-    }, check);
+    pause.restore();
+    assert.deepEqual(requests, [provider.tokenUrl, provider.userInfoUrl]);
+    assert.equal(response.status, 403);
+    assert.equal(response.body.error, owner ? 'account_disabled' : 'login_method_disabled');
+    assert.equal(response.body.access_token, undefined);
+    assert.equal(response.body.refresh_token, undefined);
+    if (!owner) assert.equal(db.listUsers().length, 0);
+    evidence(t, 'Huawei gate', { conflict, status: response.status, issuedTokens: false, counterexampleResolvedBy: '98daf8f' });
   });
 }
 
