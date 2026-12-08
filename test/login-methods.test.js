@@ -62,7 +62,7 @@ test('emergency password recovery cannot persist a lockout-producing switch chan
     const disabled = { password: false, register: false, huawei: false };
     assert.throws(() => settings.updateLoginMethods(disabled, actor), (err) => err.code === 'lockout_risk');
     Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
-    db.createUser({ account: actor.account, nickname: '管理', role: 'admin', ssoSubject: 'subject' });
+    db.createUser({ account: actor.account, nickname: '管理', role: 'admin', ssoIssuer: 'https://idp.example', ssoSubject: 'subject' });
     settings.updateLoginMethods(disabled, actor);
     assert.equal(db.load().settings.loginMethods.password, false);
     assert.equal(settings.getLoginMethods().password, true);
@@ -91,7 +91,7 @@ test('object-signature lockout guard requires configured SSO and a usable SSO ad
     blocked();
     Object.assign(db.load().settings.sso, { enabled: true, issuer: 'https://idp.example', clientId: 'client' });
     blocked();
-    const user = db.createUser({ account: actor.account, nickname: '管理', role: 'admin', ssoSubject: 'subject' });
+    const user = db.createUser({ account: actor.account, nickname: '管理', role: 'admin', ssoIssuer: 'https://idp.example', ssoSubject: 'subject' });
     user.disabled = true;
     blocked();
     user.disabled = false;
