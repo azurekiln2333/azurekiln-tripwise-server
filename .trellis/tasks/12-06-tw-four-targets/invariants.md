@@ -11,15 +11,25 @@ Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
 - [x] Commit real-module bounded exploration, with an independent database per exploration.
 - [x] Commit store equivalence, restart-order and actual HTTP fail-stop checks.
 - [x] Commit deterministic await interleavings and executable counterexamples.
-- [ ] Inspect both PostgreSQL and MySQL CI results; record exact run / job IDs and counts.
+- [x] Independently inspect the old PostgreSQL and MySQL CI for `e7cec161122143aa3bc2f5d3f9572004aef8c1cb`.
+- [ ] Validate the new head after the authorized main synchronization and D fixture repair.
 
-**New checks are pending, not passed.** Actions run `47901006582` ended
-`startup_failure` in 0 s during the coordinator-reported outage. Dependency-only
-run `47902477716` later passed, so Actions is intermittently recovering; that
-run predates D's new tests and cannot validate them. No tests or builds are run
-locally. Push or dispatch `gh workflow run CI --ref feat/tw-invariants`, then
-inspect `gh run list --branch feat/tw-invariants` and `gh run view <id>
---log-failed`. A missing run is not test evidence.
+**Old-head bookkeeping correction (2026-12-09 CST, session `01a256b5`):**
+`gh run view 47904651579` independently confirms completed success at the exact
+old D SHA above. PostgreSQL job `146926247738` and MySQL job `146926248673`
+each passed all 43 test files, including all five invariant test files, plus
+smoke 120/120. Docker-smoke job `146927652995` succeeded; image/release were
+conditionally skipped. There was no browser job at that old head. The runner
+suppresses successful-file details, so this evidence alone does not establish
+per-assertion TODO outcomes or BFS counts; those remain to be extracted or rerun.
+
+The earlier `47901006582` startup failure and dependency-only `47902477716`
+success remain historical facts, not the latest D validation. The only approved
+incoming main is `9c59479b7d7ae13d837733105a882799fb93c762`, independently
+verified with CI `48091945219` (both SQL dialects, Chromium, Docker and image
+success; release conditionally skipped). That incoming run and the old D run
+**do not validate their merged tree or the forthcoming fixture repair**. All
+execution remains CI-only; no local tests, builds or installs.
 
 ## Interpretation of results
 
