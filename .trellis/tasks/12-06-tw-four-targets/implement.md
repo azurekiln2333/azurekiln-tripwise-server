@@ -93,14 +93,13 @@ read tool hits its 50 KB cap, continue with >=2000-line requests to the end.
   Record both flex-dialog and intrinsic-grid gotchas in the authorized frontend
   spec. Cleanup/docs commit **`00ae738`**, push CI **47979301333 completed
   success** (PostgreSQL, MySQL, Playwright and docker-smoke).
-- [ ] PR #16 is STILL OPEN at `539ba825` (green **47971174151/47971180966**), not
-  merged. This branch currently carries only its older `4c3cfb4` foundation via
-  `ba83397`. Codex in `wA8:p9` now owns coordination/review/main merge;
-  after #16/main CI is green the coordinator will explicitly redispatch E to
-  fetch/merge main and read the incoming fixture cleanup/tests/publication-gate
-  fixes. Do not edit G-owned harness/config/workflow/package files, cherry-pick
-  them as E work, or merge/push main. `a3bf99d` is handoff docs only: no merge or
-  CI cycle just for that commit. Do not message the closed Claude pane.
+- [x] Formal #16 gate is now satisfied (2026-12-08): Codex independently reviewed
+  `539ba825`, merged it as main `6ab756e`, and verified CI `47985770666`.
+  Main's later docs/journal head `3f8bb7c` also passed `47987778976` before E
+  merged it as `5eab8f7`. This supersedes the original #16-open checkpoint;
+  older `4c3cfb4`/`ba83397` history is retained, not cherry-picked or rewritten.
+  The shared cleanup/tests/publication-gate files are identical to main; E does
+  not author changes to G harness/config/workflow/package behavior or merge main.
 - [x] Resolve the mobile click issue and get all browser cases green;
   `00ae738` keeps the ordinary click and stricter configured-width assertions.
 - [x] Re-measure `slim-inventory.md` and PR description at `00ae738` against
@@ -110,7 +109,11 @@ read tool hits its 50 KB cap, continue with >=2000-line requests to the end.
   README 308->270 separately. Browser E spec +157 and shared G harness +135
   are transparently separate: all source+README+browser 21129->21275 (+146),
   excluding only G shared +135 and prop-test +30 gives E net -19. No -50% claim.
-- [ ] Recount after the coordinator later redispatches E to merge approved main.
+- [x] Recount after the explicit integration redispatch: `3f8bb7c` -> `5eab8f7`
+  source areas **20840 -> 20732 (-108)**; runtime **12503 -> 12297 (-206)**;
+  source+README+all browsers **21319 -> 21330 (+11)**. Shared property test +30
+  is not E work; subtracting only that leaves E **-19 net**. Formal #16 adds
+  +19 test and +36 browser lines to the old E tree; no -50% claim.
 - [x] Old untracked analysis scripts are already absent at session handoff;
   status/diff/grep and file listing show no data/logs/test artifacts or drafts.
 - [x] Update the authorized frontend spec with the proven guards. Open **PR #20**:
@@ -118,14 +121,17 @@ read tool hits its 50 KB cap, continue with >=2000-line requests to the end.
   contains the complete red/green/cancelled evidence table, grep commands with
   zero results, retained actionable feedback and final inventory. Shared harness
   additions are attributed to G, not claimed as E-owned work.
-- [ ] Final PR CI on the delivery-record commit must finish success before the
-  `READY-ROTATE tw-slim` reply; use `gh run list` / `gh run view` / `gh run watch`
-  and report the actual head/run. PR run **47979995573** belongs to `00ae738`;
-  the checkpoint push creates a newer run/head, so do not misattribute it.
-- [ ] After #16/main green: coordinator explicitly redispatches E to merge main,
-  recount inventory, rerun CI and undergo an independent fresh Pi whole-repository
-  + diff bugs-only review. PR #20 is **not integration-complete** yet. Do not
-  archive the multi-line parent task or clean up other branches/worktrees.
+- [x] Original delivery-record head `6a3a5115e6adf8fc11c84677e75bf8f2f4237d9f`
+  finished success: push **47980322125**, PR **47980330092**, checked with `gh`.
+  These close the former rotation-record gate; they do not validate integration
+  `5eab8f7` or a later record head. Current CI evidence is listed below.
+- [x] Explicit redispatch after #16/main green: merge approved main, read the full
+  incoming diff, recount and rerun CI on `5eab8f7`. Push **47989209982** and PR
+  **47989217027** are completed success; databases **39/39 files + 120/120 smoke**
+  each, Chromium **24/24**, cleanup verifier success, docker-smoke success.
+- [ ] Independent fresh Pi whole-repository + final PR diff bugs-only review is
+  still required and scheduled by Codex. This implementation session gives no
+  review approval. Parent task/other branches/worktrees stay untouched.
 
 ### Rotation handoff to `wA8:p9`
 
@@ -150,3 +156,78 @@ uses session+connection+login generations; never restore 404 default methods,
 old gateway aliases or migration backfills. G owns AI renderer/action/demo blocks;
 compared these blocks before/after `caea9bf`: unchanged. Their remaining AI-specific
 model status/dot has been reported to G rather than edited by E.
+
+## E formal-base integration — 2026-12-08
+
+Session `01a253e1-e54a-72df-94f6-073f7e94d7a0`, coordinator `wA8:p9`.
+Only write worktree: `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-slim-20261206`;
+branch `feat/tw-slim`, existing PR #20. No new task and no other assignment.
+
+### Boundary and preparation
+
+- [x] Verify environment `PI_PROVIDER=newapi`, `PI_MODEL=gpt-6.1-sol`,
+  `PI_REASONING_LEVEL=max`; retain ultra-long context.
+- [x] Read every backend/frontend source file, inline interface/record types,
+  both SQL adapters/schema, all current tests/helpers/E2E, CI/deployment scripts,
+  public docs, task requirements/design/execute artifacts and applicable specs.
+  Long Web files were continued to EOF after each read-tool truncation; no
+  dependencies, lockfile contents, generated code or images were read.
+- [x] Read PR #20's full description and inherited red/green evidence; read
+  incoming main diff excluding lock/generated metadata. `trellis-before-dev`
+  and shared guides loaded. Restore only this session's existing task pointer.
+- [x] Pre-merge `git status --porcelain` empty; fetch main; verify exact main
+  `3f8bb7c68bd558d72f5e1ec867bae755d417c111` run **47987778976** completed success:
+  PostgreSQL, MySQL, Chromium, docker-smoke, image; release conditionally skipped.
+
+### Integration and static validation
+
+- [x] `git merge --no-ff --no-commit origin/main` has **zero conflicts**. Commit
+  **`5eab8f7e323be6fbbebd5efe95ca52748859f68c`**
+  `chore(merge): merge origin/main into feat/tw-slim`, then push this branch only.
+  Parents are original E `6a3a511` and approved main `3f8bb7c`.
+- [x] Staged diff contains only incoming base code/spec/coordination records.
+  `git diff 6a3a511 5eab8f7 -- src web docs README.md e2e/slim.spec.js` is empty.
+  Official #16 `539ba825` and approved main `3f8bb7c` are both ancestors.
+- [x] Shared workflow, Playwright config/package files, all six G harness/test/
+  verifier files, workflow regression and F collector have identical Git blob
+  ids to main. Keep SIGTERM/10000ms graceful teardown, real DB/temp/listener
+  cleanup verification with `if: always()`, and `image.needs: [docker-smoke, e2e]`.
+- [x] Re-run static Git/grep checks: no compatibility aliases/old test, no named
+  passive UI clutter or old upgrade table; `migrate()` has **0** `data.users`
+  references, **5** live constructor call sites retained. No conflict markers,
+  whitespace errors, forced browser clicks or skipped/only/fixme/fail browser
+  specs. Four G AI blocks' SHA-256 hashes match main; backend AI blob unchanged.
+- [x] Recount tracked Git blobs with LF-safe physical lines and the shared-index
+  repeated-window scan. Full current/historical denominators and per-feature
+  sizes are in `slim-inventory.md`; runtime and E spec unchanged across merge.
+- [x] Spec-sync judgment: this continuation changes no API/schema/product/infra
+  contract. Incoming backend deployment/browser quality specs already document
+  the exact retained cleanup and publication gates; E's earlier mobile guards
+  stay intact. No additional spec or product edit is warranted.
+
+### CI and delivery
+
+- [x] Merge head `5eab8f7`: push **47989209982**, PR **47989217027**, both
+  **completed success**, confirmed with `gh run watch` and commit-scoped listing.
+  Each database: **39/39 test files + 120/120 smoke**. Chromium **24/24** across
+  390/1280 light/dark, including **16 E** cases + **8 shared** cases; fixture
+  cleanup passed. Docker smoke: **8/8 Compose scenarios**, both real database
+  runtimes, restart persistence, instance lock, payload/non-root checks pass.
+  Feature-branch image/release are skipped by design, not claimed as executed.
+- [x] Update only E inventory and this execution record; append a session journal.
+  Preserve the old PR description per dispatch, and do not post PR comments.
+  The documents here supersede its old #16-open/inventory checkpoint.
+- Record-head delivery protocol: commit/push these records as a separate small
+  step; wait for **both push and PR runs of that exact head** with `gh`. Report
+  full SHA/run IDs, measured counts and clean status to `wA8:p9` using
+  `DONE tw-slim-integration`. Do not reuse merge-head CI for that newer head;
+  its exact SHA/run are supplied in the final coordinator handoff to avoid a
+  self-referential documentation-commit loop.
+- [ ] Coordinator's independent fresh Pi review of final #20 is next. Do not
+  archive the parent, merge/push main, delete files or clean other worktrees.
+
+No local tests, builds, dependency installation, packaging or browser execution.
+No new UI/behavior optimization, product fix or G AI/chat modification. Known
+integration product failures: none observed in the CI acceptance above; baseline
+counterexamples in the coordinator's queue are not silently fixed or claimed as
+resolved. No deletion percentage beyond the measured inventory is asserted.

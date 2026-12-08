@@ -2,11 +2,14 @@
 
 Task: `.trellis/tasks/12-06-tw-four-targets` · E · `feat/tw-slim`
 
-`rebase-sql.md` and its 2026-12-08 additions are authoritative. Source counts
-compare main **`9a8044c`** with **`9a636a5`**; the final `e2e/slim.spec.js` cleanup
-has **157 lines** (counted separately below). F's recursive collector is merged
-unchanged in `9183ee7`. Shared F/G/property additions are not E deletion savings
-or costs. No local tests/builds/browsers ran.
+`rebase-sql.md` and its 2026-12-08 additions are authoritative. Current counts
+compare approved main **`3f8bb7c`** with integration **`5eab8f7`**, which merges
+that main without conflicts. Original E delivery was **`6a3a511`**; all `src/`,
+`web/`, `docs/`, README and `e2e/slim.spec.js` blobs are unchanged by integration.
+F's recursive collector is retained unchanged. Formal PR #16 **`539ba825`** is
+now an ancestor through main **`6ab756e`**, including graceful fixture cleanup,
+its verifier/tests and the image publication dependency on E2E. Shared F/G/property
+additions are not E deletion savings or costs. No local tests/builds/browsers ran.
 
 ## 1. Counting contract
 
@@ -21,31 +24,48 @@ README is reported separately (newly authorized scope). Exclude task/spec prose,
 configs/Dockerfile, dependencies/lockfile, images, credits and untracked drafts.
 This is **not every line in the repository**, and no 50% deletion is claimed.
 
-| Area | Before `9a8044c` | After `9a636a5` | Delta |
+| Area | Before main `3f8bb7c` | After E `5eab8f7` | Delta |
 |---|---:|---:|---:|
 | Backend JS | 5,207 | 5,080 | −127 |
 | Web asset JS | 6,036 | 5,997 | −39 |
 | Web asset CSS | 1,124 | 1,084 | −40 |
 | Web HTML | 136 | 136 | 0 |
-| Tests/helpers JS | 6,530 | 6,667 | +137 |
+| Tests/helpers JS | 6,549 | 6,686 | +137 |
 | Scripts | 1,106 | 1,106 | 0 |
 | Docs | 682 | 643 | −39 |
-| **Source-area total** | **20,821** | **20,713** | **−108 (0.52%)** |
+| **Source-area total** | **20,840** | **20,732** | **−108 (0.52%)** |
 | README (separate) | 308 | 270 | −38 |
-| **Source areas + README** | **21,129** | **20,983** | **−146 (0.69%)** |
+| **Source areas + README** | **21,148** | **21,002** | **−146 (0.69%)** |
 
 Runtime (`src` + Web JS/CSS/HTML) is **12,503 → 12,297, −206 (1.65%)**. The
-source-area tree comparison includes shared `bf4f385` `test/prop.test.js` (+30),
-which E did not author. Excluding that shared addition, E's net source-area delta
-is −138; including README, −176. Regression tests are counted, not hidden to make
-a deletion claim look larger. Browser tests are a new top-level directory outside
-the original denominator: E's final `e2e/slim.spec.js` **+157**, shared G harness
-`account.js` / `ai-stub.js` / `server.js` / `smoke.spec.js` **+135**. Including all
-of those and README, the tree is **21,129 → 21,275 (+146)**. Excluding only shared
-G **135** and property **30** additions gives E-attributable **−19 net lines**.
-The real gain is less runtime/duplicate code and no passive UI clutter, not a
-50% reduction concealed behind excluded tests. Harness follow-ups in pending
-PR #16 are not included until the coordinating agent merges them.
+source-area comparison includes shared `bf4f385` `test/prop.test.js` (+30), which
+E did not author. Excluding that shared addition, E's net source-area delta is
+−138; including README, −176. Regression tests are counted, not hidden to make
+a deletion claim look larger. Browser files stay outside the original source-area
+denominator but are included explicitly in the complete comparison:
+
+| Browser files | Main `3f8bb7c` | E `5eab8f7` | Delta |
+|---|---:|---:|---:|
+| Shared G `account.js` / `ai-stub.js` / `server.js` / `smoke.spec.js` | 135 | 135 | 0 |
+| Shared G `runtime-contract.spec.js` / `verify-cleanup.js` | 36 | 36 | 0 |
+| E `slim.spec.js` | 0 | 157 | +157 |
+| **All browser JS** | **171** | **328** | **+157** |
+| **Source areas + README + all browser JS** | **21,319** | **21,330** | **+11** |
+
+Excluding only the shared property-test addition of **30** gives E-attributable
+**−19 net lines** against the latest main. No 50% deletion is claimed. The real
+gain is less runtime/duplicate code and no passive UI clutter, not a reduction
+concealed behind excluded tests. Config/Dockerfile and task/spec prose remain
+outside this expressly defined denominator.
+
+Historical baseline **`9a8044c` → `6a3a511`** remains reproducible: source areas
+**20,821 → 20,713 (−108)**; source+README+browser **21,129 → 21,275 (+146)**.
+Integrating formal #16 adds exactly **19** test lines and **36** browser lines to
+the original E tree: source **20,713 → 20,732 (+19)**; browser **292 → 328 (+36)**;
+complete counted tree **21,275 → 21,330 (+55)**. These are shared base additions,
+not new E product work. Runtime, scripts, docs, README and E's browser spec are
+unchanged across the merge; only the shared test/browser additions alter these
+counted totals.
 
 ### Changed-file counts
 
@@ -74,7 +94,7 @@ The HTML script additions and status-element deletions cancel (136 total).
 Other docs only change wording, not physical line count. The UI-only commit
 `caea9bf` removes **59 net lines**: JS −45, CSS −12, HTML −2.
 
-## 2. Feature inventory at `9a636a5`
+## 2. Feature inventory at `5eab8f7` (runtime unchanged from `9a636a5`)
 
 ### Backend — all 35 files, 5,080 lines
 
@@ -137,12 +157,13 @@ auth, mixed tests and mobile contracts would need a separate product decision.
 | AI | backend 220 + app renderer functions 136 + actions 117 + demo AI 109 = **582** | Admin credentials/tests, shared styles, smoke; demo AI overlaps prior row | **keep**, G owns changes |
 | Share | JS 132 + CSS 59 + HTML 30 = **221** | `test/web-share.test.js` 42; dialog/shell wiring | **keep** |
 
-OIDC is another retained 1,319 backend lines. Removing half of 20,821 lines means
-about 10,410 lines: proven dead/duplicated cuts alone are nowhere near that target.
+OIDC is another retained 1,319 backend lines. Removing half of the current
+20,840 source-area lines means 10,420 lines: proven dead/duplicated cuts alone
+are nowhere near that target.
 
 ## 3. Compatibility deletion evidence
 
-Rechecked at `9a636a5`, from this worktree:
+Rechecked at integration `5eab8f7`, from this worktree:
 
 ```text
 git grep -n -E 'gatewaySub|ownerIds|findUserByOwnerId|auth-legacy-data' -- src web test docs README.md .trellis/spec/backend .trellis/spec/frontend
@@ -215,11 +236,16 @@ JS/CSS/shell: trim each line, collapse whitespace, skip empty lines, pure
 `{}()[];,` lines and `//` comments; identical windows count when they occur twice.
 Count covered physical line indices once per file, with the final-LF-safe totals.
 
+Build one shared window index across all four source areas below, then group the
+covered line indices by area; cross-area duplicates count on both sides. E2E
+remains outside this original scanner denominator. Re-measured on approved main
+`3f8bb7c` and integrated E `5eab8f7`:
+
 | Area | Main repeated lines | After repeated lines | After total |
 |---|---:|---:|---:|
 | Backend | 138 | 61 | 5,080 |
 | Web assets JS/CSS | 120 | 43 | 7,081 |
-| Tests | 132 | 132 | 6,667 |
+| Tests | 132 | 132 | 6,686 |
 | Scripts | 0 | 0 | 1,106 |
 
 Remaining repetition includes SQL dialect statements, trip validation and test
@@ -249,6 +275,10 @@ claimed; CI regression results are listed below.
 | `6af255e` (strict width test) | **`47976617970`** | **red**, configured-viewport assertion reveals home trip-row overflow: demo 461px / remote 476px, not 390px |
 | `fdb1732` (flex item minimum) | `47977250875` | still red: the auto-minimum grid column also needs bounding |
 | `9a636a5` (bounded home grid) | **`47978030165`** | **green**, **20/20 browser tests**, **38/38 test files** + **120/120 smoke** per database, docker-smoke success |
+| `00ae738` (final browser cleanup/docs) | `47979301333`, push | completed success: both databases, Chromium and docker-smoke |
+| `6a3a511` (original E delivery record) | `47980322125`, push / `47980330092`, PR | completed success: both databases, Chromium and docker-smoke |
+| main `3f8bb7c` (integration prerequisite) | **`47987778976`** | completed success: PostgreSQL, MySQL, Chromium, docker-smoke and image; release skipped by condition |
+| `5eab8f7` (merge approved main into E) | **`47989209982`**, push / **`47989217027`**, PR | **completed success**: both databases **39/39 files + 120/120 smoke each**; Chromium **24/24**; fixture cleanup verified; docker-smoke includes **8/8 Compose scenarios**; image/release skipped by feature-branch conditions |
 
 Checked with `gh run list` and `gh run view --log-failed`; no local tests or builds,
 workflow edits, forced passes or disabled tests. Old Actions-outage manual runs are
@@ -271,11 +301,32 @@ history only; Actions has recovered.
 - The authorized frontend spec records both guards. AI status/render/action and
   demo-AI blocks have matching SHA-256 hashes against `origin/main@9a8044c`.
 
-F **PR #15** is merged (`9a8044c`) and this branch merged it in `9183ee7`.
-Playwright **PR #16** remains **open at `539ba825`**: the branch contains its old
-`4c3cfb4` harness through `ba83397`, not its later graceful-cleanup/publication
-fixes. E does not change G's harness, workflows or package files. The coordinating
-agent must review/merge #16, then E's PR can absorb main, recount shared additions
-and rerun CI. Do not merge E before that gate and a fresh Pi full-repository +
-diff bugs-only review. No main push/merge or other worktree cleanup is performed
-by E.
+F **PR #15** is merged (`9a8044c`) and retained. Formal Playwright **PR #16**
+was independently reviewed by a different Pi session, then merged by Codex as
+`6ab756eba39bfaf080673ee306b4d896f922ffe6`. Main `3f8bb7c68bd558d72f5e1ec867bae755d417c111`
+passed all required jobs in **47987778976** before E integrated it as **`5eab8f7`**.
+The merge has no conflicts and changes no E product behavior.
+
+Static integration checks (no execution of product/test code):
+
+- `git merge-base --is-ancestor 539ba82526e5f48c7c22c8457b2052d1630765b6 HEAD`
+  and the same check for main `3f8bb7c68bd558d72f5e1ec867bae755d417c111` both exit 0.
+- Shared workflow/config/package files, every G harness/spec/verifier and F's
+  collector have identical Git blob ids to approved main. Keep `SIGTERM`/10000ms
+  graceful shutdown, `if: always()` cleanup verification and
+  `image.needs: [docker-smoke, e2e]`; no manual edits to any of them.
+- `git diff 6a3a511 5eab8f7 -- src web docs README.md e2e/slim.spec.js` is empty.
+  Four G-owned AI blocks (status helper, renderer, actions, demo-AI) have matching
+  SHA-256 hashes against approved main; backend `src/routes/ai.js` is identical.
+- Compatibility/UI/upgrade grep commands above still return no matches;
+  `migrate()` has zero `data.users` references; all five live constructor paths
+  still call `db.createUser()`. No forced browser click or skipped/only/fixme/fail
+  browser test is introduced. `git diff --check` passes.
+
+This is implementation integration, **not** E's independent review. A fresh Pi
+whole-repository + final-diff bugs-only review remains the coordinator's next
+gate. PR #20's description is deliberately unchanged per dispatch; this file
+and `implement.md` supersede its historical #16-open/inventory snapshot. Final
+record-commit CI must be verified for its exact head and reported to `wA8:p9`;
+the merge runs above are not evidence for a later head. E does not merge/push
+main, archive the parent task or clean up other branches/worktrees.
