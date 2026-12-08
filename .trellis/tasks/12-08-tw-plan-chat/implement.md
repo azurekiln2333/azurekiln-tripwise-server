@@ -1,5 +1,19 @@
 # Implement: tw-plan-chat（G 线）
 
+## 最新空目录日修复记录（2026-12-08，Codex 接续）
+
+以下是当前实现状态；第7–12节保留退休 Pi 会话的历史检查点，不表示当前仍无测试或产品提交。
+
+- [x] 协调者停止 p5 写入角色，保留其全部 pending 记录；独立读取当前方案派生/校验、管理目录归一化、浏览器表单、相关契约与两份回归测试，接续这处最小修复。此前 Pi 阅读信用和审查批准不转移。
+- [x] tests-only `d3c4c48b83572ced5d3121fbd2b28704d02cca44` 只增加 ai-web 和 plan-chat e2e。精确 push `48064827027` / PR `48064836078` 均红：两个 SQL job 的新空日用例收到502 `ai_upstream_error`；PR 的四个新浏览器用例在首轮失败，48个其它用例通过。Docker 因双库失败跳过。这是实际行为失败，不是语法或导入失败。
+- [x] 最小产品提交 `3db6afdf5a4e6f8d335aae1cdc8d498c9aabecd1` 仅在 `demoPlanItinerary` 增加4行：空派生日期补一项 locale 对应“自由活动”/“Free time”，time/note为null、type为free，然后按既有总量预算计数。目录、共享legacy生成器、严格current-plan验证和其它页面不变。
+- [x] 该提交 push `48072455226` / PR `48072466564` 的浏览器已成功；双库剩一处新夹具比较错误：英文首日 note 的 legacy `Best season: ` 与既有 plan trim 后 `Best season:` 不同。此轮不计全绿。
+- [x] 独立测试修正 `8d0a0e2170d5c159e60a9a8de2f56289e61bd2c9` 只把新空日目录夹具的 bestSeason 填为“春秋”，消除与本缺陷无关的尾空格差异；保留全部完整活动比较、legacy/目录不变、首/中/全空/空白归一化/总量边界断言，产品4行不再变化。原tests-only真实502红证据保留。
+- [ ] `8d0a0e2` push `48074645566` / PR `48074660615` 与最终文档head各自精确CI，交协调者通过gh核实后在外部交接附fullSHA/run/计数；不能用旧8311或中间head代替最终head。
+- [ ] 最终冻结head由全新 Pi 使用sol/max超长上下文完整读全仓和最终diff，仅报告可证实bug。独立复审、最新main集成及main CI/清理仍是后续门禁；本记录不批准合并。
+
+修复边界：合法目录允许空内层数组，新方案要求每日至少一项；只在新方案派生边界补一项，不删除/移动日期，不放宽用户提交的方案，不改管理表单或旧API。每日至多8、总量60、最多14天的预算继续生效。全部测试/构建/浏览器执行均由GitHub Actions完成。
+
 ## 1. 授权、边界与工作树
 
 用户已指定既有任务并要求按顺序持续执行、不等待确认；本派发是 G 线实施授权，设计按 PRD/现有接口自行落定。主功能 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208` / `feat/tw-plan-chat`；前置基建 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-e2e-20261208` / `feat/tw-e2e`。不写主 worktree、不合入/推送 main。不改其它页面和已定接口。完整边界与契约见 design.md。
@@ -115,3 +129,69 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - [ ] Codex 安排 fresh Pi 全仓+最终 PR diff 独立复审；本轮修复/静态自检不代替复审，不自行合 main、归档或清理其它分支/worktree。
 
 防重复契约：只对初次目录派生新对象裁剪，文本上限按既有 UTF-16 单元；总量裁剪须预留每一天至少一项、连续 dayIndex；修改当前方案时只限制新构造标题，不裁剪其它手动编辑字段；120 单元目的地仍合法，但派生活动标题必须包含“博物馆/咖啡馆”或“自由探索”且不超过120。旧 `/api/ai/itinerary` 的9项、112总量和长文本结果保留既有行为，由同一回归断言。非法输入仍400，不用输出规范化掩盖错误。
+
+## 7. fix18-empty-day 修复会话轮换检查点（2026-12-08）
+
+本节仅属于修复 owner `01a25521-c156-71dc-beb2-24de79b8b228`，报告协调者 Codex `wA8:p9`。因模型网关错误退休，**不是修复交付、不是独立审查通过**。
+
+- [x] 核实 `newapi/gpt-6.1-sol`、thinking `max`；唯一工作树和 `feat/tw-plan-chat` 干净起点 `8311d85d32c2821750515dc9981138cba5865266`，PR18 OPEN。没有创建任务、合并 main 或改变 PR 正文/评论。
+- [x] 本会话真实重新读取 AGENTS/workflow/before-dev/check、两 manifest 全部引用、PRD/design/implement/rebase、全部 src/web/API 运行时定义/schema/scripts/test/e2e/config/docs、15 specs、相关活跃/归档需求设计执行合同与完整非 lock PR diff。208 次 read / 190 唯一路径 / 30544 物理行；143 个当前应用/spec/root 必需路径无缺口，分段读取续至 EOF。没有读取依赖、lock 正文、图片或生成代码。实际范围与 SHA256 清单：外部 `fix18-empty-day/reading-inventory-01a25521.md` 和 `read-receipts-01a25521.json`。这些阅读信用不转移给新会话。
+- [x] 从真实源码追踪确认合法目录空日：普通 admin 表单 `；\n次日景点` → `[[], ['次日景点']]`；管理合同合法保留；共享 `demoItinerary` 原样派生空 activities，plan-chat 专用包装没有填充，新结果校验导致502。只读确认，不把它当作真实红测试证据。
+- [x] 单独 JSONL 健康审计发现 4 次 assistant `stopReason=error`：2026-12-08T10:17:00.958Z / 10:17:06.237Z / 10:17:15.419Z / 10:17:29.829Z，均为模型 Cloudflare502 `origin_bad_gateway`，非 gh 网络错误；harness 已自动重试，发现后立即停止正常工作。错误证据外部 `health-rotation-01a25521.json`。审计前最近完成请求 input540503 + cacheRead7660 =548163，assistant20条（含4错误），未到100轮，但错误已强制轮换。
+- [ ] 新 Pi owner 必须完整重读，不继承本轮阅读；先复核这两个自有检查点改动，不撤回任何他人改动。
+- [ ] 尚未编辑产品或测试、未提交或推送；没有本轮红/绿 CI。本轮只新增本节与独立 ownjournal 以保存轮换进度；旧 fix18/review18 证据未改。
+- [ ] 后续按原派发：仅 ai-web 与 plan-chat e2e tests-only 提交推红，真实 demo management 保存第一/中间/全部空日与空白归一化目录、legacy200/空日保留/目录不改/连续 dayIndex；正常 admin 表单保存 `；\n次日景点` 后首轮→手动编辑→续聊→保存，四项目不 force/retry/skip。读 exact tests-only SHA 的 push+PR 两SQL与Chromium红日志后，再独立最小产品提交，仅在 `demoPlanItinerary` 空日派生一条 locale 合适、title≤120、time=null、type=free、note=null 的中性活动；保留每日8/总60/14天与既有字符串限制，非法 current itinerary 仍拒绝。
+- [ ] 产品绿后文档提交仍需 exact final HEAD 的 push+PR PostgreSQL/MySQL/Chromium/docker-smoke 全success与真实cleanup；image/release按feature跳过。独立全新 Pi 全仓+最终diff复审仍是协调者合main前的额外门禁。本退休会话不继续修复或宣告 DONE。
+
+## 8. fix18-empty-day 新 owner 模型错误检查点（2026-12-08）
+
+本节仅属于修复 owner `01a25543-fe97-71dc-beb2-24e52330e5f3`，报告协调者 Codex `wA8:p9`。模型错误强制轮换；不是修复交付、不是独立审查。
+
+- [x] 环境确认 `newapi/gpt-6.1-sol`、thinking `max`。唯一工作树 `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208`、分支 `feat/tw-plan-chat`、HEAD `8311d85d32c2821750515dc9981138cba5865266`；gh 确认 PR18 OPEN 且 head 一致。保留原有第7节与 `ownjournal-fix18-empty-day-01a25521.md`，没有撤回他人修改。
+- [x] 实际重新阅读 AGENTS、start/before-dev/check、两 manifest、当前 PRD/design/implement/journal/review、workflow、全部15份spec、four-targets PRD/design/implement/rebase/handoff、travel-tools PRD、退休 owner 记录，以及 src/accounts.js 至 routes/catalog.js 的已列文件。外部 `initial-inventory-01a25543.json` 保存起点哈希，实际范围另存本会话 read receipts。**全仓阅读未完成**，其余 src/web/test/e2e/scripts/docs/config/归档合同与完整 PR diff 尚未读，不继承或转移阅读信用。
+- [x] 独立健康审计在后端阅读批次后发现 assistant `stopReason=error`：`8d146ce9`，`2026-12-08T10:50:41.915Z`，模型503 `system_cpu_overloaded`（CPU97.1%、阈值90%），非 gh 错误。发现后仅保存本节、自有journal及外部轮换凭据，停止正常工作。审计时 assistant12条（含1错误），最新完成请求 input113161 + cacheRead9984 =123145，未到100轮或700k，但模型错误已强制退休。
+- [ ] 没有产品/测试编辑、tests-only提交、push或有效红CI；本机未执行测试、构建、安装、打包、浏览器或benchmark。只留下本节和独立ownjournal，供协调者新会话重新完整派发。
+- [ ] 下一 owner 必须重新完整阅读后继续原授权红→绿：先仅 ai-web 与 plan-chat e2e，真实 demo management 保存第一/中间/全部空日与空白归一化目录，legacy200/空日保留/目录不变/日序不丢；浏览器普通admin表单 `；\n次日景点` 保存后首轮→手工编辑→续聊→保存，四项目。读 exact tests-only SHA push+PR 两SQL和Chromium真实失败日志，再独立最小产品fix，仅 `demoPlanItinerary` 为派生空日补中性非空free活动，保留既有计数/字符串/输入拒绝与legacy行为。
+- [ ] 最终文档exactHEAD push+PR四job及真实cleanup成功、fresh Pi全仓+最终diff独立复审仍为必需门禁；本会话不继续修复、不合main、不宣告DONE。
+
+## 9. fix18-empty-day 新 owner 503 轮换检查点（2026-12-08）
+
+本节属于修复 owner `01a25552-2d5f-71dc-beb2-24e951ac6dfa`，仅报告协调者 Codex `wA8:p9`。因模型错误退休，不是修复交付，也不提供独立审查结论。
+
+- [x] 确认 `newapi/gpt-6.1-sol`、thinking `max`；唯一 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208`、分支 `feat/tw-plan-chat`、HEAD `8311d85d32c2821750515dc9981138cba5865266`。gh 两次确认 PR18 OPEN/head 一致。先完整读了原 implement.md 与两份退休 ownjournal，原第7/8节和两文件完整保留，没有 reset、main/其它树写入或 PR 正文/评论修改。
+- [x] 本健康会话实际 read 共69次、68唯一路径、6669物理行：AGENTS、两manifest、当前PRD/design/implement/journal/review/task、完整workflow、start/before-dev/check、全部15份spec、four-targets PRD/design/implement/rebase/handoff、travel-tools PRD、CI/package/Playwright/Docker/Compose/nginx/忽略配置，以及src顶层20个文件（accounts 至 validators，包含db、OIDC、设置、认证与server）。**阅读未完成**：src/routes/store、全部web/tests/e2e/scripts/docs、相关归档合同与完整PRdiff仍待新owner重读；没有继承旧会话阅读信用。
+- [x] 本轮外部证据位于 `fix18-empty-day/`：`required-inventory-01a25552.json`（218个候选路径起点hash，不代表读完）、`read-receipts-01a25552.json`、`reading-inventory-01a25552.md`（实际范围/hash）。`full-inventory-01a25552.json` 是过宽元数据枚举，不作为正文阅读凭据；没有用摘要/文件名/清单替代真实read。
+- [x] 后端读取批次后独立JSONL健康审计发现1次assistant `stopReason=error`，`2026-12-08T11:12:03.317Z`，HTTP503 `system_cpu_overloaded`（CPU97.2%，阈值90%），不是gh网络错误；harness已自动重试，发现即停止正常工作，仅保存轮换记录。发现时最新单次请求input127772 + cacheRead6950 =134722；保存凭据时最新单次请求input128177 + cacheRead6950 =135127。外部 `health-rotation-01a25552.json` 保存错误与usage，不引用UI累计值。
+- [ ] 没有产品/测试修改、提交、push或本轮红CI；未本机运行测试、构建、安装、打包、浏览器或benchmark。本轮只追加本节和独立ownjournal，已有pending完整保留，不继续同会话修复。
+- [ ] 下一owner须全新会话、完整重读后，继续同一授权最小范围：ai-web与plan-chat e2e tests-only真实红→读取exactSHA push+PR两SQL/Chromium日志→仅demoPlanItinerary空日派生中性free活动的独立fix→精确finalHEAD两事件四job绿/真实cleanup。保留合法目录、legacy空日/dayIndex/后续内容、原8/day60total14days/字符串限制和非法current itinerary拒绝；浏览器普通admin表单 `；\n次日景点` 保存后首轮→手工编辑→续聊→保存，四项目，无force/retry/skip。新Pi全仓+最终diff独立复审仍由协调者另行安排，本退休会话不合main、不宣告DONE。
+
+## 10. fix18-empty-day 新 owner Cloudflare502/socket 轮换检查点（2026-12-08）
+
+本节属于修复 owner `01a2555c-6754-71dc-beb2-24ea81d0b5e5`，仅报告协调者 Codex `wA8:p9`。健康审计发现本会话实际模型错误，立即停止；不是修复交付或独立审查。
+
+- [x] 核实 `newapi/gpt-6.1-sol`、thinking `max`；worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208`，分支 `feat/tw-plan-chat`，HEAD `8311d85d32c2821750515dc9981138cba5865266`；PR18 OPEN、head一致。保留既有 implement.md §7–§9 与两份退休ownjournal，没有reset、撤回改动或操作main/其他worktree。
+- [x] 先读完前任检查点、外部503回执，并审查implement.md的原有pending diff；复读当前任务 PRD/design/review/task.json、AGENTS/workflow、implement/check manifest、before-dev/check指南、frontend/backend适用spec及cross-layer/code-reuse指南。通过git枚举确认起点相对origin/main非lock diff为15个文件；尚未阅读本轮任何产品源码/完整diff。新会话正文阅读未完成且不继承旧信用；无代码/测试修改。
+- [x] 独立JSONL健康审计实际检查到 assistant 15条、6条 `stopReason=error`：2026-12-08T11:16:56Z/11:16:59Z/11:17:05Z/11:17:16Z/11:17:35Z 五次 Cloudflare502 `origin_bad_gateway`，及一次 `Connection error.: other side closed (UND_ERR_SOCKET)`。均为模型transport/API错误，不是gh；审计记录在外部 `fix18-empty-day/health-rotation-01a2555c.json`。发现即停止正常工作。
+- [x] 最新已完成请求实际 `input=77187`、`cacheRead=9984`，合计 `87171`；非UI累计。assistant 15条，远低于100轮/650k准备交接阈值，但模型错误已强制轮换。PI会话文件为 `C:/Users/lichengyu/.pi/agent/sessions/--E--MyNewProjects-ServerProjects-azurekiln-tripwise-server--/2026-12-08T11-14-08-852Z_01a2555c-6754-71dc-beb2-24ea81d0b5e5.jsonl`。
+- [ ] 没有产品或测试编辑、tests-only提交/push、红/绿CI；没有本地测试、构建、安装、打包或浏览器执行。仅写本节、自有轮换journal与外部健康凭据。
+- [ ] 下一owner须是全新健康会话，先检查本节与pending文件及receipt，完整重新读取要求的全仓和最终非lock PR diff，再按原tests-only真实红→专用最小修复→精确SHA CI绿流程继续；不继承任何旧阅读信用。不得修改本节以外任务范围，不合main、不宣告DONE；fresh Pi全仓+最终diff独立复审仍由协调者安排。
+
+## 11. fix18-empty-day 新 owner CPU503 轮换检查点（2026-12-08）
+
+本节属于修复 owner `01a2556a-957d-71dc-beb2-24ec8e74dbbd`，仅报告协调者 Codex `wA8:p9`。独立健康审计发现模型错误后立即停止正常工作；本节不是修复交付或独立审查。
+
+- [x] 实测 `newapi/gpt-6.1-sol`、thinking `max`；唯一授权 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208`，分支 `feat/tw-plan-chat`，HEAD `8311d85d32c2821750515dc9981138cba5865266`。gh 确认 PR18 OPEN/head一致。原pending四文件及implement.md §§7–10完整保留，没有reset、main/其它树写入或PR正文/评论修改。
+- [x] 先读完所有原pending检查点、最新coordinator ROTATE receipt和原pending diff；实际53次read、53唯一路径、4181物理行：AGENTS/workflow、start/before-dev/check/session-insight技能、两manifest全部引用、当前任务PRD/design/implement/journal/review/task、four-targets PRD/design/implement/rebase-sql/handoff、travel-tools PRD、全部15份spec，以及package/Playwright/CI/Compose/Docker/nginx/env模板/忽略配置。所有已读文件均完整且未截断。**全仓阅读未完成**：未读本轮产品src/web、test/e2e/scripts/docs/相关归档正文或完整PRdiff；没有继承旧信用。外部 `reading-inventory-01a2556a.md` / `read-receipts-01a2556a.json` 保存每文件实际范围与SHA256；`inventory-01a2556a.json` 只是163路径起点元数据，不等于阅读。
+- [x] 单独JSONL审计实际发现2次assistant `stopReason=error`：`785d1c24` / `2026-12-08T11:30:34.614Z` 和 `80b12105` / `11:30:37.445Z`，均为模型HTTP503 `system_cpu_overloaded`（95.4%、阈值90%），不是gh网络错误。harness自动重试后被审计查出；发现即停止正常工作，只保存轮换凭据。审计时最近完成请求 `input96084 + cacheRead6836 =102920`；保存外部凭据时 `input94459 + cacheRead8886 =103345`，assistant11条。外部错误证据 `health-rotation-01a2556a.json`；未使用UI累计值。
+- [ ] 没有产品/测试改动、提交、push或本轮红/绿CI；没有本地测试、构建、安装、打包、浏览器或benchmark。只追加本节、自有ownjournal与外部证据；不在本错误会话继续修复。
+- [ ] 下一owner须全新健康会话完整重读全仓和最终非lock PRdiff，不继承上述或任何退休阅读；按原授权tests-only真实红→读取exactSHA push+PR两SQL/Chromium日志→仅demoPlanItinerary空日派生中性free活动独立fix→最终文档exactHEAD两事件四job/真实cleanup绿。保留合法目录/legacy空日/天数与dayIndex/后续内容/8每日60总14天/字符串限制及非法current itinerary拒绝。浏览器正常admin表单 `；\n次日景点` →首轮/手工编辑/续聊/保存覆盖四项目，无force/retry/skip。不合main、不报DONE；fresh Pi全仓+最终diff独立复审仍由协调者安排。
+
+## 12. fix18-empty-day 新 owner Connect Timeout 轮换检查点（2026-12-08）
+
+本节属于修复 owner `01a25571-3f2a-71dc-beb2-24eff8cc2286`，仅报告协调者 Codex `wA8:p9`。独立审计发现模型错误即停止正常工作；不是修复交付或独立审查。
+
+- [x] 初始独立健康审计核实 `newapi/gpt-6.1-sol`、thinking `max`、assistant错误0；唯一授权 worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-plan-chat-20261208`，分支 `feat/tw-plan-chat`，HEAD `8311d85d32c2821750515dc9981138cba5865266`。gh确认PR18 OPEN、精确head一致。先完整读取原implement.md及4份退休ownjournal，原pending五文件完整保留；没有reset、main/其它树写入或PR正文/评论改动。
+- [x] 本轮实际read 144次、134唯一路径、23362物理行，已读文件全部完整且无字节截断：AGENTS/workflow/start/before-dev/check、两manifest及全部引用、当前PRD/design/implement/journal/review/task、four-targets PRD/design/implement/rebase-sql/handoff、travel-tools PRD、全部15spec、全部src/routes/store/schema/API运行时定义、全部web正文（排除图片）、全部test与helpers，以及e2e/ai-plan-chat.spec.js。**全仓阅读未完成**：其余e2e、scripts、docs、根config/CI、相关归档合同和完整PRdiff未读；不继承或转移任何旧阅读信用。起点214路径hash清单`initial-inventory-01a25571.json`仅为元数据，不等于阅读。实际范围/hash见外部`reading-inventory-01a25571.md` / `read-receipts-01a25571.json`；导出的`pr18-nonlock-01a25571.diff`未读，不计信用。
+- [x] 后端/前端/测试阅读批次后的单独JSONL健康审计发现1条assistant `stopReason=error`：`26899a2b`，`2026-12-08T11:42:40.749Z`，`Request timed out.: Connect Timeout Error (attempted addresses: 172.67.163.37:443, timeout: 10000ms) (UND_ERR_CONNECT_TIMEOUT)`。这是模型transport错误，不是gh网络错误。harness自动重试后被审计查出，发现即停止修复，只保存本节、自有journal与外部轮换凭据`health-rotation-01a25571.json`。审计时assistant16条含1错误，最新单次请求input379269 + cacheRead6836 =386105（不是UI累计），未到100轮/650k/700k，但模型错误已强制退休。
+- [ ] 没有产品/测试改动、tests-only提交、push或本轮红/绿CI；没有本机测试、构建、安装、打包、浏览器或benchmark。不在错误会话继续修复、不合main、不报DONE。
+- [ ] 下一owner必须全新健康会话完整重读全仓与最终非lock PRdiff后，继续原最小范围tests-only真实红→exactSHA push+PR双SQL/Chromium失败日志→仅demoPlanItinerary补中性非空free活动的独立fix→最终文档exactHEAD两事件四job/真实cleanup全绿。保留合法目录/legacy空日/天数dayIndex及后续内容、8每日60总14天与字符串限制、非法current itinerary拒绝；正常admin表单`；\n次日景点`→首轮/手工编辑/续聊/保存覆盖四项目，无force/retry/skip。fresh Pi全仓+最终diff独立复审仍由协调者另行安排，本退休修复会话不给审批结论。
