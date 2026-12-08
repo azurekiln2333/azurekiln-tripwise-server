@@ -670,16 +670,31 @@
 
   const DB_KEY = 'tw.demo.db.v1';
   let db = null;
+  let persistedDemo;
+  function readDemoSnapshot() {
+    try { return ls ? ls.getItem(DB_KEY) : undefined; }
+    catch (e) { return undefined; }
+  }
   function loadDb() {
     if (db) return db;
-    const saved = store.get(DB_KEY);
+    const snapshot = readDemoSnapshot();
+    let saved = snapshot === undefined ? store.get(DB_KEY) : null;
+    if (typeof snapshot === 'string') {
+      try { saved = JSON.parse(snapshot); } catch (e) { /* 损坏快照仍按原规则播种。 */ }
+    }
+    persistedDemo = snapshot;
     db = saved && saved.version === 1 ? saved : seed();
     if (!Array.isArray(db.destinations)) db.destinations = clone(kDestinations);
     if (!Array.isArray(db.adminEvents)) db.adminEvents = [];
-    store.set(DB_KEY, db);
+    saveDb();
     return db;
   }
-  const saveDb = () => store.set(DB_KEY, db);
+  function saveDb() {
+    const snapshot = JSON.stringify(db);
+    store.set(DB_KEY, db);
+    // 只确认本次内容真正落盘；写入失败后不能把别页的新状态标成本页已保存。
+    if (readDemoSnapshot() === snapshot) persistedDemo = snapshot;
+  }
   function resetDemo() {
     db = seed();
     db.destinations = clone(kDestinations);
@@ -689,7 +704,13 @@
   }
 
   // Management only changes this browser's demo store, never remote admin data.
-  function reloadDemo() { db = null; const data = loadDb(); if (!Array.isArray(data.destinations) || !data.destinations.length) { db = null; return loadDb(); } return data; }
+  function reloadDemo() {
+    const snapshot = readDemoSnapshot();
+    // 持久快照未变或暂时读不到时保留内存写入，真实外部变化仍须重新读取。
+    if (db && (snapshot === undefined || snapshot === persistedDemo)) return db;
+    db = null;
+    return loadDb();
+  }
   function demoDestinations() { return loadDb().destinations.filter((d) => d.published !== false); }
   function managementEvent(label) {
     db.adminEvents.unshift({ id: uid(), label, at: nowIso() });
