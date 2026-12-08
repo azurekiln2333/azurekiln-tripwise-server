@@ -74,16 +74,16 @@ Test paths below are under `test/props/`. Property names omit only the common `p
 | `811ed8b` | arbitrary non-runtime scripts stay outside the Docker build context | `deployment-contracts.test.js` | Remove script deny rule; generated private script paths become included. Limited documented dockerignore subset, actual image payload still verified by existing Docker smoke. `R:811ed8b` |
 | `2a2b746` | imported sharing code keeps digit escapes and remains executable; share snapshots survive a round trip through the URL alphabet | `share-escapes.test.js` | Restore lost digit escapes and separately malformed base64 regex from parent: false calendar predicate / SyntaxError. Normal suite generates 120 round trips, 120 dates and 80 activity times. `R:2a2b746-digits`, `R:2a2b746-parse` |
 
-## New counterexamples (not fixed in C)
+## Recorded counterexamples and current status
 
-All four are executable `node:test` **`{ todo: '<reason>' }`** tests in `test/props/counterexamples.test.js`. They execute the desired invariant and may fail without making the CI file red. No `skip`, swallowed assertion or product workaround.
+The four original counterexamples remain executable in `test/props/counterexamples.test.js`. After B integration, the Huawei case is a normal regression: it must return 403 without an access token when the method is disabled during the provider await. The other three still use `node:test` **`{ todo: '<reason>' }`** while their separately assigned repairs are pending. Every case retains its desired assertion; no `skip`, swallowed assertion or product workaround.
 
 | Product location | Counterexample / expected behavior | Test name |
 |---|---|---|
 | `src/routes/trips.js:293` | Packing template checks only the empty incoming body. With 100 bytes free it appends 10 generated records beyond 4MiB and returns 200. Must reject atomically or fit. | `counterexample: packing template expansion must stay within the trip byte cap` |
 | `src/routes/trips.js:380` | `new Date(...).toISOString()` runs before date validation; malformed start/end throws RangeError (HTTP handler maps it to 500), not 400. | `counterexample: malformed booking dates must return 400 rather than throw RangeError` |
 | `src/sso-config.js:277` | Password off, only admin bound to old issuer: saving a different enabled issuer succeeds, leaving no administrator on the new IdP. Must preserve reachable admin login or return 409. | `counterexample: changing the only SSO issuer with password disabled must preserve an admin login path` |
-| `src/routes/auth.js:86` | Huawei switch turned off while exchange waits: resumed callback still creates a user and issues credentials. Must recheck and reject. B speed line owns this route. | `counterexample: Huawei disabled during token exchange must not establish a new session` |
+| `src/routes/auth.js` Huawei post-await guard | Resolved by B's `98daf8f`, inherited through approved-main merge `febda46d914e7b423b4000c3773952e8a5fa2792`. Disabling the switch while exchange waits must return 403 without an access token. This case now runs as a normal test. | `Huawei disabled during token exchange must not establish a new session` |
 
 ## Validation and integration notes
 

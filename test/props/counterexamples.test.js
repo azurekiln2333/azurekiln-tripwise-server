@@ -64,9 +64,7 @@ test('counterexample: changing the only SSO issuer with password disabled must p
   });
 });
 
-test('counterexample: Huawei disabled during token exchange must not establish a new session', {
-  todo: 'src/routes/auth.js:86 does not recheck the live method switch after the upstream await',
-}, async () => {
+test('Huawei disabled during token exchange must not establish a new session', async () => {
   await replay({ users: [ADMIN] }, async (w) => {
     w.appSettings.save('huawei', { clientId: 'counter-client', clientSecret: 'counter-secret' }, ADMIN);
     await w.db.flush();
