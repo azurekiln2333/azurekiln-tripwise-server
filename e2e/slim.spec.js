@@ -103,6 +103,34 @@ for (const demo of [false, true]) {
   });
 }
 
+test('dialog content scrolls without covering the header or footer', async ({ page }) => {
+  await signIn(page, true);
+  const { width } = page.viewportSize();
+  await page.setViewportSize({ width, height: 360 });
+  await page.locator('#me-btn').click();
+  await page.locator('#me-menu [data-act="account"]').click();
+  await expect(page.locator('#acct-body')).toContainText('离线演示（本浏览器）');
+  const dialog = page.locator('#dlg');
+  const bounds = () => dialog.evaluate((element) => {
+    const head = element.querySelector('.dlg-head').getBoundingClientRect();
+    const body = element.querySelector('.dlg-body').getBoundingClientRect();
+    const foot = element.querySelector('.dlg-foot').getBoundingClientRect();
+    const button = element.querySelector('.dlg-foot button').getBoundingClientRect();
+    return {
+      separated: head.bottom <= body.top + 1 && body.bottom <= foot.top + 1,
+      buttonVisible: button.height >= 44 && button.top >= foot.top && button.bottom <= window.innerHeight,
+    };
+  });
+  await expect.poll(bounds).toEqual({ separated: true, buttonVisible: true });
+  const body = dialog.locator('.dlg-body');
+  expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await body.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(bounds).toEqual({ separated: true, buttonVisible: true });
+  await dialog.getByRole('button', { name: '好的', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+});
+
 test('connection failure keeps actionable retry and demo controls', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
