@@ -2,7 +2,12 @@
 
 Task: `.trellis/tasks/12-06-tw-four-targets` · E · `feat/tw-slim`
 
-`rebase-sql.md` and its 2026-12-08 additions are authoritative. Current counts
+**Current integration:** section 8 records approved B/main `2805d371` to
+`7445d646`; runtime is **12,586 → 12,380 (−206)** and source areas + README +
+all browser JS are **22,786 → 22,767 (−19)**. Sections 1–7 preserve the earlier
+formal-base inventory and evidence; their baseline is historical.
+
+`rebase-sql.md` and its 2026-12-08 additions are authoritative. Historical counts
 compare approved main **`3f8bb7c`** with integration **`5eab8f7`**, which merges
 that main without conflicts. Original E delivery was **`6a3a511`**; all `src/`,
 `web/`, `docs/`, README and `e2e/slim.spec.js` blobs are unchanged by integration.
@@ -330,3 +335,66 @@ and `implement.md` supersede its historical #16-open/inventory snapshot. Final
 record-commit CI must be verified for its exact head and reported to `wA8:p9`;
 the merge runs above are not evidence for a later head. E does not merge/push
 main, archive the parent task or clean up other branches/worktrees.
+
+## 8. Approved B/main integration — 2026-12-08
+
+The current product comparison is approved main
+`2805d37102a88dacd86491a52b2e68528095eac2` to integration
+`7445d646d3a4a0bb2d0c4a12dda082b07643bb57`. The latter contains B through
+`5cc50cb05f868146c10186a08375c344a3aaeb27` and documentation-only main
+`52d11b85ac47513b28cbe43013b9ecf04b67fae5`. The 51 incoming paths in the
+second merge are under `.trellis/`; every counted product/test/document blob
+is identical between `5cc50cb` and `7445d646`.
+
+The coordinator recounted tracked Git blobs using section 1's LF-safe physical
+line formula. Per-file line counts/hashes and the read-only counting script are
+preserved externally in `slim-b-integration/inventory-2805d371-7445d646-coordinator.json`
+under the dated handoff directory.
+
+| Area | Main `2805d371` | Integrated E `7445d646` | Delta |
+|---|---:|---:|---:|
+| Backend JS | 5,290 | 5,163 | −127 |
+| Web asset JS | 6,036 | 5,997 | −39 |
+| Web asset CSS | 1,124 | 1,084 | −40 |
+| Web HTML | 136 | 136 | 0 |
+| Tests/helpers JS | 7,349 | 7,456 | +107 |
+| Scripts | 1,630 | 1,630 | 0 |
+| Docs | 682 | 643 | −39 |
+| **Source-area total** | **22,247** | **22,109** | **−138** |
+| README | 308 | 270 | −38 |
+| All browser JS | 231 | 388 | +157 |
+| **Source areas + README + all browser JS** | **22,786** | **22,767** | **−19** |
+| **Runtime (backend + Web JS/CSS/HTML)** | **12,586** | **12,380** | **−206 (1.64%)** |
+
+The shared 30-line property test is already present in this baseline. No second
+subtraction applies. Tests and browser additions are included in the −19 result;
+the result does not meet the −50% target. B's async hashing and benchmark tooling
+are baseline functionality, not E savings. Backend feature totals now are:
+runtime/SQL 1,652; local auth 340; OIDC/settings 1,319; Huawei 64; admin/app 751;
+auth routes 222; trips 495; catalog 100; AI 220 (sum 5,163). Web feature sizes
+remain as recorded in section 2. The same repeated-window scan yields backend
+138→61, Web 120→43, tests 132→132 and scripts 0→0 repeated lines; it is not a
+coverage measure or permission to remove retained features.
+
+Integration resolutions preserve both B/E implementation histories, B's async
+auth/actor/bearer guards and E's exact-ID ownership cleanup. The already authorized
+legacy test deletion remains; its incoming B version is preserved outside the
+worktree. The second merge's backend index conflict retains “初始管理员” and adds
+the async-auth contract link. Shared workflow, browser cleanup, package, collector
+and benchmark files retain approved main blobs. No product/test edits accompany
+the documentation merge.
+
+| Exact head | Push CI | PR CI | Result |
+|---|---|---|---|
+| `5cc50cb` | `48042178588` | none: then conflicting with newer main | push success only |
+| `7445d646` | `48065998380` | `48066010731` | both completed success |
+
+At `7445d646`, PostgreSQL/MySQL each pass **44 test files + 120/120 smoke**;
+Chromium passes **28/28** across the four width/theme projects, with independent
+fixture cleanup success. Docker passes **8/8 Compose scenarios**, both SQL
+runtimes, restart persistence, instance lock and image/non-root checks.
+Feature image/release jobs are conditionally skipped. PR #20 is mergeable.
+The documentation record commit must receive its own exact-head push/PR CI;
+the coordinator attaches those run IDs externally to avoid a self-referential
+commit loop. Fresh whole-repository/final-diff independent Pi review remains
+required before main merge. No local tests, builds, installs or browser runs.

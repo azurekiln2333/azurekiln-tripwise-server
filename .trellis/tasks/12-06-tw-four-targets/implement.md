@@ -283,3 +283,32 @@ Boundary: no main checkout/push, no PR comments, no baseline trips-date fix, no 
 - [x] Send progress and red/green implementation evidence to coordinator `wA8:p9`; send the final documentary head/runs when verified. **A different fresh Pi session must independently review before integration; this implementation session does not approve review.**
 
 Quality/spec judgment: the CLI already documents `[repo=.]`; this repair implements that existing contract rather than designing a new interface. Keep the executable signature/default and real-CLI regression together; no spec or cross-layer/product changes are needed or authorized. All test/build/install/benchmark/package execution remains CI-only. No reset, checkout overwrite, main merge/push or PR comment.
+
+## E approved B/main integration delivery — 2026-12-08
+
+- [x] Preserve E `5b11f1f` and merge only approved B/main `2805d371` after exact
+  prerequisite CI `48032754605` succeeded. Pi's fresh read ledger recorded
+  260 files / 33,110 lines before committing `5cc50cb`; no reading credit is
+  inherited by the independent reviewer. Keep both implementation histories,
+  B's admin guards and E's authorized legacy-test deletion/exact-ID cleanup.
+- [x] `5cc50cb` push `48042178588` succeeded; GitHub reported a conflicting PR,
+  so no corresponding PR run existed. That push was not called dual-CI success.
+- [x] Coordinator resumed the documentation conflict after retiring the Pi's
+  integration role. Verify approved `52d11b85` / `48041679779` success, then merge
+  that exact commit as `7445d646d3a4a0bb2d0c4a12dda082b07643bb57`. Resolve only
+  backend index prose: retain “初始管理员” plus the async-auth reference. All
+  51 incoming paths are Trellis records; counted product/test blobs unchanged.
+- [x] Push `48065998380` and PR `48066010731` at `7445d646` both succeeded:
+  PostgreSQL/MySQL 44 files + smoke 120/120 each; Chromium 28/28 and actual
+  fixture cleanup; Docker Compose 8/8 and both SQL runtime/restart/lock checks.
+  Image/release skipped by feature conditions. PR #20 is now mergeable.
+- [x] Recount `2805d371` → `7445d646`: source 22,247→22,109 (−138), runtime
+  12,586→12,380 (−206), source+README+all browsers 22,786→22,767 (−19).
+  The shared property test is baseline; do not subtract its 30 lines again.
+  `slim-inventory.md` section 8 supersedes earlier baseline totals.
+- [x] Record this integration in only E inventory, this section and its own
+  journal. No product/test/CI changes, local execution or PR comments.
+- [ ] Verify the documentation commit's exact push + PR CI and freeze its head;
+  attach final SHA/run IDs in the coordinator handoff without another doc commit.
+- [ ] Dispatch another fresh Pi for whole-repository + final PR diff bugs-only
+  review. This integration record is not independent review approval.
