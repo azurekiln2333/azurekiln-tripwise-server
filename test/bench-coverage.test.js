@@ -17,7 +17,7 @@ function makeCoverageFixture() {
   fs.mkdirSync(coverageDir, { recursive: true });
   fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
 
-  const source = 'function unused() { return 0; }\nfunction used() { return 1; }\n';
+  const source = '\nfunction unused() { return 0; }\nfunction used() { return 1; }\n';
   fs.writeFileSync(sourcePath, source);
   const unusedStart = source.indexOf('function unused');
   const usedStart = source.indexOf('function used');
