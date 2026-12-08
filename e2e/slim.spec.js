@@ -115,19 +115,29 @@ test('dialog content scrolls without covering the header or footer', async ({ pa
     const head = element.querySelector('.dlg-head').getBoundingClientRect();
     const body = element.querySelector('.dlg-body').getBoundingClientRect();
     const foot = element.querySelector('.dlg-foot').getBoundingClientRect();
-    const button = element.querySelector('.dlg-foot button').getBoundingClientRect();
+    const action = element.querySelector('.dlg-foot button');
+    const button = action.getBoundingClientRect();
+    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
     return {
       separated: head.bottom <= body.top + 1 && body.bottom <= foot.top + 1,
       buttonVisible: button.height >= 44 && button.top >= foot.top && button.bottom <= window.innerHeight,
+      receivesEvents: action === hit || action.contains(hit),
+      geometry: { head: head.toJSON(), body: body.toJSON(), foot: foot.toJSON(), button: button.toJSON() },
+      hit: hit && hit.outerHTML.slice(0, 400),
+      viewport: { width: innerWidth, height: innerHeight, scale: visualViewport.scale, offsetTop: visualViewport.offsetTop, scrollY },
     };
   });
-  await expect.poll(bounds).toEqual({ separated: true, buttonVisible: true });
+  await expect.poll(bounds).toMatchObject({ separated: true, buttonVisible: true, receivesEvents: true });
   const body = dialog.locator('.dlg-body');
   expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await body.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect.poll(bounds).toEqual({ separated: true, buttonVisible: true });
-  await dialog.getByRole('button', { name: '好的', exact: true }).click();
+  await expect.poll(bounds).toMatchObject({ separated: true, buttonVisible: true, receivesEvents: true });
+  try {
+    await dialog.getByRole('button', { name: '好的', exact: true }).click({ timeout: 10000 });
+  } catch (error) {
+    throw new Error(error.message + '\nDialog hit-test evidence: ' + JSON.stringify(await bounds()));
+  }
   await expect(dialog).not.toBeVisible();
 });
 
