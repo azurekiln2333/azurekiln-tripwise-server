@@ -82,6 +82,9 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - name: Run browser tests against the application and local AI stub
         run: npx --no-install playwright test
+      - name: Verify browser fixture cleanup
+        if: always()
+        run: node e2e/verify-cleanup.js
 
   docker-smoke:
     needs: test
@@ -99,7 +102,7 @@ jobs:
 
   image:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: docker-smoke
+    needs: [docker-smoke, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read
