@@ -83,7 +83,7 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
   let server;
   t.after(async () => { if (server) await server.stop(); });
   const passwords = require('../src/passwords');
-  const passwordHash = passwords.hashPassword('123456');
+  const passwordHash = await passwords.hashPassword('123456');
   const ssoUser = (id, account, subject, disabled = false) => ({
     id, account, nickname: account, role: 'admin', source: 'sso', ssoSubject: subject, disabled,
   });
