@@ -113,6 +113,85 @@ test('mock IdP 全流程：登录 → 回调 → 交换得到站内令牌', asyn
   }
 });
 
+test('token exchange failures log only safe upstream status and OAuth classifications', async (t) => {
+  if (!databaseOrSkip(t)) return;
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const server = await firstServer(ssoSeed(idp), idp);
+  const cases = [
+    { name: 'invalid client', status: 401, error: 'invalid_client', expected: 'invalid_client' },
+    { name: 'invalid grant', status: 400, error: 'invalid_grant', expected: 'invalid_grant' },
+    { name: 'unknown provider code', status: 400, error: 'private-provider-code', expected: 'unknown_error' },
+    { name: 'URL injection', status: 400, error: 'https://private-provider.test/?token=private-url-token', expected: 'unknown_error' },
+    { name: 'newline injection', status: 401, error: 'invalid_client\nprivate-forged-log', expected: 'unknown_error' },
+    { name: 'oversized error', status: 400, error: 'invalid_grant' + 'x'.repeat(4096), expected: 'unknown_error' },
+    { name: 'nested error', status: 400, error: { error: 'invalid_client' }, expected: 'unknown_error' },
+    { name: 'array error', status: 400, error: ['invalid_client'], expected: 'unknown_error' },
+    { name: 'numeric error', status: 400, error: 42, expected: 'unknown_error' },
+    { name: 'null error', status: 400, error: null, expected: 'unknown_error' },
+    { name: 'boolean error', status: 400, error: true, expected: 'unknown_error' },
+    { name: 'missing error', status: 503, missing: true, expected: 'unknown_error' },
+    { name: 'invalid JSON', status: 502, invalidJson: true, expected: 'invalid_response' },
+    { name: 'oversized body', status: 502, oversized: true, expected: 'invalid_response' },
+  ];
+  try {
+    for (const current of cases) {
+      await t.test(current.name, async () => {
+        const marker = 'private-token-body-sentinel';
+        const accessToken = 'private-access-token-sentinel';
+        const refreshToken = 'private-refresh-token-sentinel';
+        const idToken = 'private-id-token-sentinel';
+        let rawBody;
+        idp.setTokenResponse({ status: current.status, body(request) {
+          const echoed = {
+            ...(current.missing ? {} : { error: current.error }),
+            error_description: marker + '\n' + JSON.stringify(request),
+            code: request.form.code, clientSecret: CLIENT_SECRET,
+            Authorization: request.authorization, codeVerifier: request.form.code_verifier,
+            access_token: accessToken, refresh_token: refreshToken, id_token: idToken,
+            cause: { message: marker },
+          };
+          rawBody = current.oversized ? marker.repeat(50_000)
+            : current.invalidJson ? '{' + marker + JSON.stringify(echoed) : JSON.stringify(echoed);
+          return rawBody;
+        } });
+        const offset = server.stderr().length;
+        const { login, authorize, callback } = await beginLogin(server.base);
+        assert.equal(login.status, 302);
+        assert.equal(authorize.status, 302);
+        assert.equal(callback.status, 302);
+        assert.equal(callback.headers.get('location'), '/admin?auth_error=token_exchange_failed');
+        assert.equal(await callback.text(), '');
+        assert.match(callback.headers.get('set-cookie'), /tw_oidc=;.*Max-Age=0/);
+        assert.ok(rawBody, 'the real mock token endpoint must have returned the configured error body');
+        // stderr 与 HTTP 是不同管道，按有界条件等整条日志，不用固定 sleep。
+        await waitFor(() => server.stderr().slice(offset).includes('[sso] oidc login failed:'), 'callback failure log');
+        const logs = server.stderr().slice(offset);
+        const diagnosticLines = logs.split(/\r?\n/).filter((line) => line.startsWith('[sso] token exchange failed:'));
+        assert.equal(diagnosticLines.length, 1);
+        const expectedLine = `[sso] token exchange failed: http_status=${current.status} oauth_error=${current.expected}`;
+        const request = idp.lastTokenRequest;
+        const callbackUrl = new URL(authorize.headers.get('location'));
+        const forbidden = [
+          CLIENT_SECRET, marker, rawBody, accessToken, refreshToken, idToken,
+          request.form.code, request.form.code_verifier, request.form.redirect_uri,
+          request.authorization, request.authorization.slice('Basic '.length),
+          callbackUrl.href, idp.issuer, idp.lastAuthorization.state, idp.lastAuthorization.nonce,
+          'private-provider-code', 'private-provider.test', 'private-url-token', 'private-forged-log',
+          'error_description', 'code_verifier', 'Authorization',
+        ];
+        for (const secret of forbidden) {
+          assert.ok(secret, 'secret sentinels must not be empty');
+          assert.equal(logs.includes(secret), false, 'callback logs must not contain provider text or credentials');
+        }
+        assert.equal(diagnosticLines[0], expectedLine);
+        assert.deepEqual(logs.trim().split(/\r?\n/), [expectedLine, '[sso] oidc login failed: token_exchange_failed']);
+      });
+    }
+  } finally {
+    try { await server.stop(); } finally { await idp.stop(); }
+  }
+});
+
 test('失败原因码：state 不匹配、事务缺失、IdP 报错', async () => {
   const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   const server = await firstServer(ssoSeed(idp, { enabled: true }), idp);
