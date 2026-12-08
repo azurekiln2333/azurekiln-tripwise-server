@@ -866,7 +866,7 @@
       if (!m) continue;
       const params = {};
       r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
-      const d = loadDb();
+      const d = reloadDemo();
       let auth = null;
       if (!r.isPublic) {
         const v = verifyToken(token, 'access');
