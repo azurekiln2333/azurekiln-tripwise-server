@@ -11,6 +11,9 @@
     "test:unit": "node --test --test-timeout=120000 --test-reporter=spec \"test/**/*.test.js\"",
     "bench": "node scripts/bench/run.js"
   },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  },
   "engines": {
     "node": ">=22"
   },
