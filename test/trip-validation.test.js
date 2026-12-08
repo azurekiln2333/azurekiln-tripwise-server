@@ -157,3 +157,60 @@ for (const character of ['x', '字']) {
     });
   }
 }
+
+for (const [label, dates, message] of [
+  ['start', { start: 'not-a-date', end: '2090-01-02' }, '开始日期无效'],
+  ['end', { start: '2090-01-01', end: 'not-a-date' }, '结束日期无效'],
+  ['both', { start: 'not-a-date', end: 'not-a-date' }, '开始日期无效'],
+  ['non-string invalid value', { start: {}, end: 1e100 }, '开始日期无效'],
+]) {
+  test(`invalid booking ${label} returns 400 without changing live or persisted state`, async (t) => {
+    const { server, api, create, persisted } = await setup(t);
+    const trip = await create();
+    const events = await api('GET', '/api/admin/events');
+    assert.equal(events.status, 200);
+    const result = await api('POST', `/api/trips/${trip.id}/bookings`, { title: '无效预订', ...dates });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, 'invalid_request');
+    assert.equal(result.body.error_description, message);
+    assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, trip);
+    assert.deepEqual((await api('GET', '/api/trips')).body.trips, [trip]);
+    assert.deepEqual((await api('GET', '/api/admin/events')).body, events.body);
+    assert.deepEqual(await persisted(trip.id), trip);
+    assert.equal((await api('GET', '/api/health')).status, 200);
+    await server.restart();
+    assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, trip);
+  });
+}
+
+test('booking dates retain omitted, nullable, valid and reversed-range behavior', async (t) => {
+  const { server, api, create, persisted } = await setup(t);
+  const trip = await create();
+  const cases = [
+    [{}, null, null],
+    [{ start: null, end: null }, null, null],
+    [{ start: '', end: '' }, null, null],
+    [{ start: 0, end: false }, null, null],
+    [{ start: '2031-02-03T09:45:00+08:00', end: '2031-02-03T05:30:00Z' },
+      '2031-02-03T01:45:00.000Z', '2031-02-03T05:30:00.000Z'],
+    [{ start: '2031-02-01', end: Date.UTC(2031, 1, 2) }, '2031-02-01T00:00:00.000Z', '2031-02-02T00:00:00.000Z'],
+    [{ start: '2031-02-05', end: '2031-02-04' }, '2031-02-05T00:00:00.000Z', '2031-02-04T00:00:00.000Z'],
+  ];
+  const bookings = [];
+  for (const [dates, start, end] of cases) {
+    const result = await api('POST', `/api/trips/${trip.id}/bookings`, {
+      type: 'hotel', title: ' 预订 ', provider: ' 酒店 ', confirmationNo: ' TEST ', note: ' 备注 ', ...dates,
+    });
+    assert.equal(result.status, 201);
+    const booking = result.body.booking;
+    assert.ok(booking.id);
+    assert.deepEqual(booking, { id: booking.id, type: 'hotel', title: '预订', provider: '酒店',
+      confirmationNo: 'TEST', start, end, note: '备注' });
+    bookings.push(booking);
+  }
+  const current = (await api('GET', `/api/trips/${trip.id}`)).body.trip;
+  assert.deepEqual(current.bookings, [5, 4, 6, 0, 1, 2, 3].map((index) => bookings[index]));
+  assert.deepEqual(await persisted(trip.id), current);
+  await server.restart();
+  assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, current);
+});
