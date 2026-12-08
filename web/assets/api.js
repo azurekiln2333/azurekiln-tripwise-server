@@ -1390,8 +1390,26 @@
     });
   }
 
+  function demoPlanItinerary(message, locale) {
+    const itinerary = demoItinerary(message, locale);
+    itinerary.title = itinerary.title.slice(0, 120).trim();
+    itinerary.overview = itinerary.overview.slice(0, 1000).trim();
+    let remaining = 60;
+    // 目录比方案的限制宽；只裁剪本接口的派生结果，并为后续每天预留一项。
+    itinerary.days = itinerary.days.slice(0, 14).map((day, index, days) => {
+      const limit = Math.min(8, remaining - (days.length - index - 1));
+      const activities = day.activities.slice(0, limit).map((activity) => ({
+        ...activity, title: activity.title.slice(0, 120).trim(),
+        note: activity.note === null ? null : activity.note.slice(0, 300).trim(),
+      }));
+      remaining -= activities.length;
+      return { dayIndex: index, activities };
+    });
+    return itinerary;
+  }
+
   function demoPlanChat(message, current, locale) {
-    if (!current) return { reply: '已用本地目录生成演示方案。可以继续修改第二天的活动或加一天。', itinerary: demoItinerary(message, locale) };
+    if (!current) return { reply: '已用本地目录生成演示方案。可以继续修改第二天的活动或加一天。', itinerary: demoPlanItinerary(message, locale) };
     const next = clone(current);
     const dayMatch = /第\s*([^\s，,。；;]+)\s*天/.exec(message);
     const numeral = dayMatch && dayMatch[1];
@@ -1404,12 +1422,12 @@
     const title = /博物馆/.test(message) ? '博物馆' : /咖啡馆/.test(message) ? '咖啡馆' : null;
     if (title && next.days[day]) {
       // 只替换指定天的首项，其余活动（包括手工编辑）原样保留。
-      Object.assign(next.days[day].activities[0], { title: next.destination + title, type: title === '咖啡馆' ? 'food' : 'sightseeing', note: '离线演示示例，请自行确认开放时间。' });
+      Object.assign(next.days[day].activities[0], { title: next.destination.slice(0, 120 - title.length) + title, type: title === '咖啡馆' ? 'food' : 'sightseeing', note: '离线演示示例，请自行确认开放时间。' });
       return { reply: '演示方案已把第 ' + (day + 1) + ' 天首项改为' + title + '，其它安排保留。', itinerary: next };
     }
     const total = next.days.reduce((sum, entry) => sum + entry.activities.length, 0);
     if (/加一天|增加一天/.test(message) && next.days.length < 14 && total < 60) {
-      next.days.push({ dayIndex: next.days.length, activities: [{ title: '自由探索' + next.destination, time: null, type: 'free', note: '离线演示新增的一天。' }] });
+      next.days.push({ dayIndex: next.days.length, activities: [{ title: ('自由探索' + next.destination).slice(0, 120), time: null, type: 'free', note: '离线演示新增的一天。' }] });
       return { reply: '演示方案已增加一天，其它安排保留。', itinerary: next };
     }
     return { reply: '离线演示仅支持指定某天改去博物馆、咖啡馆，或加一天；当前方案未改动。', itinerary: next };
