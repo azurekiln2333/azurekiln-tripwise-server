@@ -21,4 +21,4 @@ Tests-only genuine CI red followed by the smallest scoped fix/feature green; Pos
 
 ## Planning status
 
-This child has requirements and acceptance, not an implementation approval receipt or completed design. Before task start, finalize precise wire/data contracts and child design/implementation checklist against the then-current main. Parent design/roadmap/research apply.
+`design.md` and `implement.md` now define account isolation, cache ownership, saved-copy transitions, updates and rollback. Final snapshot projection/schema and byte/count budgets remain to be bound after earlier trip tools integrate. This is planning, not implementation or approval evidence. Parent design/roadmap/research apply.
