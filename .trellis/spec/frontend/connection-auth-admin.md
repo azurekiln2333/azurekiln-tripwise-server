@@ -99,6 +99,8 @@ authMode: 'local'
 - 普通用户登录后台只看到无权限提示与返回前台/退出入口，不加载管理数据。只有 `TW.me()` 返回的 `role === 'admin'` 可以进入；不能在浏览器改角色假提权。
 - 配置开关由 checkbox 的勾选状态表达；移除配置完成、实际生效和逐步完成徽标。未配置凭据等需要操作的原因留在控件说明；密钥占位/清除控件、用户主动触发的连接测试结果、保存/删除反馈、筛选与业务数据状态继续保留。
 - Preserve the small-radius, border-based, light/dark UI and keyboard dialog behavior. Changes to shared UI require checking both front and management pages at 390/1280px.
+- `.dlg-head` / `.dlg-foot` use `flex: 0 0 auto`; only `.dlg-body` shrinks and scrolls (`flex: 1 1 auto; min-height: 0; overflow-y: auto`). Keep footer actions clickable after scrolling a long body and at short viewport heights; do not mask layout bugs with `force` clicks or disabled pointer events.
+- 首页 `.row-list` 的单列使用 `minmax(0, 1fr)`，`.row-link` 保留 `min-width: 0`，让行程标题收缩而不撑宽卡片。移动端验收对照 Playwright 的 `page.viewportSize().width`，不能用可能被内容一起撑大的 `innerWidth` 自证无溢出。
 
 ## 4. Validation & Error Matrix
 
@@ -136,6 +138,7 @@ authMode: 'local'
 - `test/web-admin-api.test.js`：保留 methods/paths/body/query 编码、false 筛选、模式切换与演示局部更新测试；覆盖分组更新、AI 测试的请求/响应和演示设置拒绝，断言空密钥与 `null` 不被适配器改写、响应无明文或密文。
 - 管理视图测试覆盖初始管理员登录说明、普通用户不能读取管理数据、接入设置密钥空框、显式清除、字段错误、AI `ok: false` 和默认值。`test/web-slim.test.js` 覆盖删去纯状态展示后控件、身份信息、错误与主动测试结果仍可用，重连成功静默且失败可重试。
 - `test/web-app.test.js`: server flags, escaped provider names, SSO-only hiding and admin-entry role behavior.
+- `e2e/slim.spec.js`: remote/demo login, home, trip creation/list/detail, AI page, admin/settings and actionable offline retry at 390/1280px in light/dark. Assert removed status elements stay absent, page width does not exceed the configured viewport, account details make no introspection request, and a 360px-high dialog body scrolls while its footer remains separated, hit-testable and normally clickable.
 - Use `loadApi` to inspect `requests`, `replacements`, `assignments` and storage snapshots. Use deferred promises to control ordering; assert final credentials and outgoing token, not merely request counts.
 - UI acceptance uses a real local server/mock IdP: provider round-trip, post-logout flags, role gate, settings secret blank, no console/CSP errors or horizontal overflow at 390/1280px in light/dark. The Node vm tests do not prove layout.
 

@@ -8,15 +8,9 @@ const clutter = /已连接服务|本地 JWT|运行正常|服务连接正常|已�
 async function leanPage(page) {
   await expect(page.locator('body')).not.toContainText(clutter);
   await expect(page.locator('#conn-chip, .conn-chip, #conn-card .dot, #me-menu .dot')).toHaveCount(0);
-  const viewportWidth = page.viewportSize().width;
-  const overflow = await page.evaluate((width) => ({
-    width: document.documentElement.scrollWidth,
-    elements: [...document.querySelectorAll('body *')].map((element) => {
-      const bounds = element.getBoundingClientRect();
-      return { tag: element.tagName, id: element.id, cls: element.className, right: bounds.right, width: bounds.width };
-    }).filter((bounds) => bounds.right > width + 1 && bounds.width > 0).slice(0, 12),
-  }), viewportWidth);
-  expect(overflow.width, JSON.stringify(overflow)).toBeLessThanOrEqual(viewportWidth);
+  // 移动端内容溢出会连 innerWidth 一起撑宽，必须对照项目配置的视口检查。
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(page.viewportSize().width);
 }
 
 async function signIn(page, demo = false) {
@@ -124,16 +118,13 @@ test('dialog content scrolls without covering the header or footer', async ({ pa
     const head = element.querySelector('.dlg-head').getBoundingClientRect();
     const body = element.querySelector('.dlg-body').getBoundingClientRect();
     const foot = element.querySelector('.dlg-foot').getBoundingClientRect();
-    const action = element.querySelector('.dlg-foot button');
-    const button = action.getBoundingClientRect();
-    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
+    const button = element.querySelector('.dlg-foot button');
+    const action = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(action.left + action.width / 2, action.top + action.height / 2);
     return {
       separated: head.bottom <= body.top + 1 && body.bottom <= foot.top + 1,
-      buttonVisible: button.height >= 44 && button.top >= foot.top && button.bottom <= window.innerHeight,
-      receivesEvents: action === hit || action.contains(hit),
-      geometry: { head: head.toJSON(), body: body.toJSON(), foot: foot.toJSON(), button: button.toJSON() },
-      hit: hit && hit.outerHTML.slice(0, 400),
-      viewport: { width: innerWidth, height: innerHeight, scale: visualViewport.scale, offsetTop: visualViewport.offsetTop, scrollY },
+      buttonVisible: action.height >= 44 && action.top >= foot.top && action.bottom <= window.innerHeight,
+      receivesEvents: button === hit || button.contains(hit),
     };
   });
   await expect.poll(bounds).toMatchObject({ separated: true, buttonVisible: true, receivesEvents: true });
@@ -142,11 +133,7 @@ test('dialog content scrolls without covering the header or footer', async ({ pa
   await body.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await expect.poll(bounds).toMatchObject({ separated: true, buttonVisible: true, receivesEvents: true });
-  try {
-    await dialog.getByRole('button', { name: '好的', exact: true }).click({ timeout: 10000 });
-  } catch (error) {
-    throw new Error(error.message + '\nDialog hit-test evidence: ' + JSON.stringify(await bounds()));
-  }
+  await dialog.getByRole('button', { name: '好的', exact: true }).click();
   await expect(dialog).not.toBeVisible();
 });
 

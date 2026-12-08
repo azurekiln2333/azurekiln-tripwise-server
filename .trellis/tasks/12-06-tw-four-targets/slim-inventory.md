@@ -2,10 +2,11 @@
 
 Task: `.trellis/tasks/12-06-tw-four-targets` · E · `feat/tw-slim`
 
-`rebase-sql.md` and its 2026-12-08 additions are authoritative. This checkpoint
-compares main **`d4b90ac`** with **`77ac36e`**. Main `36c7a69` has identical counted
-source blobs. The upcoming F/B/G changes must be merged and measured separately;
-their additions are not E deletion costs or savings. No local tests/builds ran.
+`rebase-sql.md` and its 2026-12-08 additions are authoritative. Source counts
+compare main **`9a8044c`** with **`9a636a5`**; the final `e2e/slim.spec.js` cleanup
+has **157 lines** (counted separately below). F's recursive collector is merged
+unchanged in `9183ee7`. Shared F/G/property additions are not E deletion savings
+or costs. No local tests/builds/browsers ran.
 
 ## 1. Counting contract
 
@@ -20,25 +21,31 @@ README is reported separately (newly authorized scope). Exclude task/spec prose,
 configs/Dockerfile, dependencies/lockfile, images, credits and untracked drafts.
 This is **not every line in the repository**, and no 50% deletion is claimed.
 
-| Area | Before `d4b90ac` | After `77ac36e` | Delta |
+| Area | Before `9a8044c` | After `9a636a5` | Delta |
 |---|---:|---:|---:|
 | Backend JS | 5,207 | 5,080 | −127 |
 | Web asset JS | 6,036 | 5,997 | −39 |
 | Web asset CSS | 1,124 | 1,084 | −40 |
 | Web HTML | 136 | 136 | 0 |
 | Tests/helpers JS | 6,530 | 6,667 | +137 |
-| Scripts | 1,085 | 1,085 | 0 |
+| Scripts | 1,106 | 1,106 | 0 |
 | Docs | 682 | 643 | −39 |
-| **Source-area total** | **20,800** | **20,692** | **−108 (0.52%)** |
+| **Source-area total** | **20,821** | **20,713** | **−108 (0.52%)** |
 | README (separate) | 308 | 270 | −38 |
-| **Source areas + README** | **21,108** | **20,962** | **−146 (0.69%)** |
+| **Source areas + README** | **21,129** | **20,983** | **−146 (0.69%)** |
 
 Runtime (`src` + Web JS/CSS/HTML) is **12,503 → 12,297, −206 (1.65%)**. The
 source-area tree comparison includes shared `bf4f385` `test/prop.test.js` (+30),
 which E did not author. Excluding that shared addition, E's net source-area delta
 is −138; including README, −176. Regression tests are counted, not hidden to make
-a deletion claim look larger. The prepared Playwright spec is not yet tracked or
-executed at this checkpoint and is not included in this table.
+a deletion claim look larger. Browser tests are a new top-level directory outside
+the original denominator: E's final `e2e/slim.spec.js` **+157**, shared G harness
+`account.js` / `ai-stub.js` / `server.js` / `smoke.spec.js` **+135**. Including all
+of those and README, the tree is **21,129 → 21,275 (+146)**. Excluding only shared
+G **135** and property **30** additions gives E-attributable **−19 net lines**.
+The real gain is less runtime/duplicate code and no passive UI clutter, not a
+50% reduction concealed behind excluded tests. Harness follow-ups in pending
+PR #16 are not included until the coordinating agent merges them.
 
 ### Changed-file counts
 
@@ -67,7 +74,7 @@ The HTML script additions and status-element deletions cancel (136 total).
 Other docs only change wording, not physical line count. The UI-only commit
 `caea9bf` removes **59 net lines**: JS −45, CSS −12, HTML −2.
 
-## 2. Feature inventory at `77ac36e`
+## 2. Feature inventory at `9a636a5`
 
 ### Backend — all 35 files, 5,080 lines
 
@@ -130,12 +137,12 @@ auth, mixed tests and mobile contracts would need a separate product decision.
 | AI | backend 220 + app renderer functions 136 + actions 117 + demo AI 109 = **582** | Admin credentials/tests, shared styles, smoke; demo AI overlaps prior row | **keep**, G owns changes |
 | Share | JS 132 + CSS 59 + HTML 30 = **221** | `test/web-share.test.js` 42; dialog/shell wiring | **keep** |
 
-OIDC is another retained 1,319 backend lines. Removing half of 20,800 lines means
-10,400 lines: proven dead/duplicated cuts alone are nowhere near that target.
+OIDC is another retained 1,319 backend lines. Removing half of 20,821 lines means
+about 10,410 lines: proven dead/duplicated cuts alone are nowhere near that target.
 
 ## 3. Compatibility deletion evidence
 
-Rechecked at `77ac36e`, from this worktree:
+Rechecked at `9a636a5`, from this worktree:
 
 ```text
 git grep -n -E 'gatewaySub|ownerIds|findUserByOwnerId|auth-legacy-data' -- src web test docs README.md .trellis/spec/backend .trellis/spec/frontend
@@ -213,7 +220,7 @@ Count covered physical line indices once per file, with the final-LF-safe totals
 | Backend | 138 | 61 | 5,080 |
 | Web assets JS/CSS | 120 | 43 | 7,081 |
 | Tests | 132 | 132 | 6,667 |
-| Scripts | 0 | 0 | 1,085 |
+| Scripts | 0 | 0 | 1,106 |
 
 Remaining repetition includes SQL dialect statements, trip validation and test
 scaffolding, not proven dead code. Raw scanner misses are insufficient deletion
@@ -231,13 +238,44 @@ claimed; CI regression results are listed below.
 | `1a9778a` (tests first) | **`47910537792`**, push | **red**, both databases: only `web-slim.test.js` fails on the intended status elements; SQL migration test now passes |
 | `caea9bf` (implementation) | **`47911734572`**, push | **green**, both databases and docker-smoke, all new regressions pass |
 | `77ac36e` (docs/spec) | **`47913196883`**, push | **green**, both databases and docker-smoke |
+| `ea266fa` (checkpoint) | `47914877264` | green |
+| `71e870c` (inventory) | `47916302094` | green |
+| `92aab0e` (browser mutant) | **`47917679139`** | **red**, intentionally reverse `caea9bf`; all 12 new browser acceptance cases reject status clutter |
+| `e147042` (restore lean UI) | `47919086482` | partial: 12/16 browser cases pass; four mobile account-footer clicks fail; databases/docker green |
+| `32c5031` (dialog test first) | **`47972871111`** | **red**, six mobile cases fail; 14/20 browsers pass; databases/docker green |
+| `a0a8409` (dialog flex rules) | `47973970347` | still red: real mobile clicks fail despite separated rectangles; not a green proof |
+| `9183ee7` (merge F/main) | `47974845480` | cancelled by next push; database/docker jobs green, no overall success claim |
+| `ee1e3f1` (hit-test evidence) | `47975444725` | red: 390px project reports `innerWidth=461`, mobile visual viewport offset; direct center hit succeeds but normal click fails |
+| `6af255e` (strict width test) | **`47976617970`** | **red**, configured-viewport assertion reveals home trip-row overflow: demo 461px / remote 476px, not 390px |
+| `fdb1732` (flex item minimum) | `47977250875` | still red: the auto-minimum grid column also needs bounding |
+| `9a636a5` (bounded home grid) | **`47978030165`** | **green**, **20/20 browser tests**, **38/38 test files** + **120/120 smoke** per database, docker-smoke success |
 
 Checked with `gh run list` and `gh run view --log-failed`; no local tests or builds,
 workflow edits, forced passes or disabled tests. Old Actions-outage manual runs are
 history only; Actions has recovered.
 
-Pending: Claude's fresh-session reviews and merges of F **PR #15** and Playwright
-**PR #16**, then E merges main and pushes the prepared `e2e/slim.spec.js` (3 cases
-across 390/1280 light/dark projects). Update this inventory after those CI results
-and the final merged-tree recount. Open E's PR only once its acceptance gates pass;
-Claude coordinates fresh full-repository + diff bug review before merging.
+### Mobile regression cause and prevention
+
+- `.dlg-head/.dlg-foot` must not shrink; `.dlg-body` owns vertical scrolling and
+  `min-height: 0`. Account, create/edit, share and admin dialogs share the rule.
+- The first flex-only fix did not solve the click failure. CI geometry revealed
+  a widened mobile layout viewport and visual offset. `.row-list`'s implicit
+  `auto` grid column honored the long title/date's intrinsic width, while its
+  `.row-link` flex item was also allowed an automatic minimum. Bound the grid
+  to `minmax(0, 1fr)` and permit `min-width: 0`; do not hide document overflow.
+- Comparing `scrollWidth <= innerWidth` was a false assurance on mobile because
+  `innerWidth` expanded with overflow. The regression now compares the configured
+  Playwright width, checks separated header/body/footer, scrolls the body and
+  clicks “好的” normally. All four light/dark 390/1280 projects pass. Temporary
+  DOM/viewport dump code is removed; no force click or pointer-event bypass.
+- The authorized frontend spec records both guards. AI status/render/action and
+  demo-AI blocks have matching SHA-256 hashes against `origin/main@9a8044c`.
+
+F **PR #15** is merged (`9a8044c`) and this branch merged it in `9183ee7`.
+Playwright **PR #16** remains **open at `539ba825`**: the branch contains its old
+`4c3cfb4` harness through `ba83397`, not its later graceful-cleanup/publication
+fixes. E does not change G's harness, workflows or package files. The coordinating
+agent must review/merge #16, then E's PR can absorb main, recount shared additions
+and rerun CI. Do not merge E before that gate and a fresh Pi full-repository +
+diff bugs-only review. No main push/merge or other worktree cleanup is performed
+by E.

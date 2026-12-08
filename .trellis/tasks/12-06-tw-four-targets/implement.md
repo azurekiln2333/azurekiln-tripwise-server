@@ -60,27 +60,58 @@ read tool hits its 50 KB cap, continue with >=2000-line requests to the end.
   has zero hits (exit 1). `git grep -n -E '已连接服务|本地 JWT|运行正常' -- web`
   also has zero hits. `git ls-files test/auth-legacy-data.test.js` is empty.
   `migrate()` contains no `data.users`; live settings defaults/seeding stay.
-- [x] Prepare **uncommitted** `e2e/slim.spec.js` against
-  `origin/feat/tw-e2e@4c3cfb4`: 3 cases x 4 projects (390/1280, light/dark), remote
-  and demo login/home/create/list/detail/AI/admin/settings + offline retry/demo.
-  Wait for PR #16 to merge main before committing/pushing it. Claude explicitly
-  approved preparing this file while the harness reviews run.
-- [ ] Merge main after F #15 and Playwright #16 land; read all incoming source,
-  tests, docs/contracts before changing any dependent code.
-- [ ] Push Playwright spec and use CI, not a local browser. Preserve the shared
-  harness (`e2e/account.js`, `ai-stub.js`, `server.js`, `smoke.spec.js`,
-  `playwright.config.js`), CI and package files. Fix only E-owned issues.
-- [ ] Re-measure `slim-inventory.md` with final git blobs; compare against current
-  main to exclude F/B/G additions from deletion claims. Current pre-harness
-  `d4b90ac` -> `77ac36e`: src 5207->5080, web JS 6036->5997, CSS 1124->1084,
-  HTML 136->136, tests 6530->6667, scripts 1085 unchanged, docs 682->643.
-  Source-area total 20800->20692 (-108); runtime 12503->12297 (-206).
-  README separately 308->270 (-38). Tests grew +137, including shared +30.
-- [ ] Remove old untracked analysis scripts without deleting unrelated files;
-  no data/logs/test artifacts or drafts left. Recheck whitespace and ownership.
-- [ ] Open PR to main once all acceptance gates pass; fresh Pi session review
-  (whole repository + diff, bugs only file:line) is coordinated by Claude.
-  Do not archive the parent multi-line task or clean up other branches/worktrees.
+- [x] Commit `e2e/slim.spec.js` with an intentional reversal of `caea9bf` in
+  `92aab0e`: CI **47917679139 red**, all 12 status-clutter cases reject the mutant.
+  `e147042` restores the lean UI with the spec unchanged: **47919086482** passes
+  both SQL dialects, docker-smoke and 12/16 browser cases; four mobile core flows
+  fail because account-dialog content intercepts the footer click.
+- [x] `32c5031` adds a short-viewport scroll/real-click regression first:
+  **47972871111 red**, 14/20 browser cases pass and six mobile cases fail;
+  both database jobs and docker-smoke pass. No force click or disabled test.
+- [x] `a0a8409` makes dialog head/foot non-shrinking and body flexible with
+  `min-height: 0`; CI **47973970347 still red** at the same mobile clicks.
+  This is only a partial fix, NOT a green proof. Layout rectangles and scrolling
+  assertions pass, but the actual mobile hit target is wrong. Investigate the
+  viewport/scroll hit test before claiming the flex change solves the problem.
+- [x] Merge F `origin/main@9a8044c` as `9183ee7`; its recursive test collector and
+  timing table are read and retained unchanged. Run **47974845480** has green
+  database/docker jobs but was cancelled by the next push; do not call it green.
+- [x] `ee1e3f1`: CI **47975444725 red** confirms the rectangle-center DOM hit test
+  succeeds but Playwright's real click still fails. Browser evidence shows a
+  390px project with `innerWidth=461` and `visualViewport.offsetTop=66`.
+- [x] `6af255e`: compare `scrollWidth` to `page.viewportSize().width`, not
+  `innerWidth`. CI **47976617970 red** exposes homepage `.row-item/.row-link`
+  overflow to 461px (demo) / 476px (remote); previous self-comparison hid it.
+- [x] `fdb1732` adds the flex item's `min-width: 0` (insufficient alone,
+  **47977250875 red**); `9a636a5` also bounds `.row-list` with
+  `grid-template-columns: minmax(0, 1fr)`. CI **47978030165 green**: **20/20**
+  browsers, **38/38** test files and **120/120** smoke assertions per SQL dialect,
+  docker-smoke success. This proves the real mobile clicks and short dialog
+  body scrolling without force clicks; no G AI/chat code changed.
+- [x] Remove temporary DOM/viewport diagnostic dump, retain strict configured
+  width, header/body/footer separation, scroll and normal click regressions.
+  Record both flex-dialog and intrinsic-grid gotchas in the authorized frontend
+  spec; final CI pending on this cleanup/documentation commit.
+- [ ] PR #16 is STILL OPEN at `539ba825` (green **47971174151/47971180966**), not
+  merged. This branch currently carries only its older `4c3cfb4` foundation via
+  `ba83397`. Claude owns review/main merge; after #16 lands, fetch/merge main and
+  read the incoming fixture cleanup/tests/publication-gate fixes. Do not edit
+  G-owned harness/config/workflow/package files, cherry-pick them as E work, or
+  merge main yourself. E progress was posted to #16 comment 7503887399.
+- [x] Resolve the mobile click issue and get all browser cases green; final
+  cleanup/PR CI still required.
+- [ ] Re-measure `slim-inventory.md` after the final merge. At `9183ee7`, vs
+  `origin/main@9a8044c`: src 5207->5080, Web JS 6036->5997, CSS 1124->1084,
+  HTML 136 unchanged, tests 6530->6667, scripts 1106 unchanged, docs 682->643.
+  Source total 20821->20713 (-108); runtime 12503->12297 (-206).
+  README 308->270 separately. Shared prop test adds 30, not E-authored.
+  Browser spec at `32c5031` is 151 lines, tracked separately from that denominator.
+- [x] Old untracked analysis scripts are already absent at session handoff;
+  status/diff/grep and file listing show no data/logs/test artifacts or drafts.
+- [ ] Update spec with the proven root cause/guard, open E PR with complete
+  red/green and grep/count evidence only after acceptance is green; Claude
+  coordinates a fresh Pi whole-repository + diff review. Do not archive the
+  multi-line parent task or clean up other branches/worktrees.
 
 Key contracts: settings live in SQL and all mutations mark dirty; response after
 transaction, fail-stop on exhausted writes; exact-id ownership; createUser sets
