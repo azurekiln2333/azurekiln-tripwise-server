@@ -27,6 +27,17 @@ function compare(t, before, after) {
   });
 }
 
+test('bench workflow compares explicit before_ref and after_ref revisions with one script set', () => {
+  const workflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/bench.yml'), 'utf8');
+  assert.match(workflow, /before_ref:/);
+  assert.match(workflow, /after_ref:/);
+  assert.doesNotMatch(workflow, /baseline_ref:/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.before_ref \}\}[\s\S]*path: before/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.after_ref \}\}[\s\S]*path: after/);
+  assert.match(workflow, /after\/scripts\/bench\/run\.js[\s\S]*before[\s\S]*bench-before\.txt/);
+  assert.match(workflow, /after\/scripts\/bench\/run\.js[\s\S]*after[\s\S]*bench-after\.txt/);
+});
+
 test('benchmark summary reports latency and throughput factors in the correct directions', (t) => {
   const result = compare(t, [
     metric('health.login_storm.p50', 100, { workers: 16, samples: 50 }),
