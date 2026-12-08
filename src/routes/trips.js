@@ -163,6 +163,9 @@ function updateTrip(ctx) {
   if (tripTooLarge(ctx, trip)) return;
   const parsed = parseTripBody(ctx.body || {}, true);
   if (parsed.error) return badRequest(ctx, parsed.error);
+  const start = parsed.value.startDate || new Date(trip.startDate);
+  const end = parsed.value.endDate || new Date(trip.endDate);
+  if (end < start) return badRequest(ctx, '返回日期不能早于出发日期');
   for (const key of ['startDate', 'endDate']) {
     if (parsed.value[key]) parsed.value[key] = parsed.value[key].toISOString().slice(0, 10);
   }
