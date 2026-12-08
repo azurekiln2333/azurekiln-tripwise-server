@@ -78,7 +78,13 @@ for (const failures of [[], ['db'], ['fixture'], ['drop'], ['db', 'fixture', 'dr
       assert.equal(world.database, database, 'use the real workspace and isolated database');
       assert.equal(adapters.length, firstAdapter + 2, 'db adapter plus independent fixture reader');
       fixture = adapters.at(-1);
-      closeFixture = fixture.close.bind(fixture);
+      const realFixtureClose = fixture.close.bind(fixture);
+      let fixtureClosed = false;
+      closeFixture = async () => {
+        if (fixtureClosed) return;
+        fixtureClosed = true;
+        await realFixtureClose();
+      };
       fixture.close = async () => {
         calls.push('fixture');
         await closeFixture();
