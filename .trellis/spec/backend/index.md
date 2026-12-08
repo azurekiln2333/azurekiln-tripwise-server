@@ -78,6 +78,7 @@ module.exports = { registerRoutes };
 - Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
 - Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
 - 管理 API、审计、本地会话吊销、初始管理员、登录方式与 OIDC：[platform-auth-admin.md](./platform-auth-admin.md)。
+- 异步哈希后的实时身份、令牌与权限复核：[async-auth.md](./async-auth.md)。
 
 - `npm test` = `node --test "test/**/*.test.js"` then `node scripts/smoke.js`, and needs `TEST_DATABASE_URL` (an admin connection string for PostgreSQL or MySQL; each test creates and drops its own database). Without it, database tests are skipped with a loud message; with `CI=true` a missing value is an error. CI runs the suite against both `postgres:17-alpine` and `mysql:8.4`.
 - 用户要求（2026-12-07）：测试与构建只在 CI 上跑，不在本机跑；提交后用 `gh run list` / `gh run view --log-failed` 看分支 CI 结果。项目目录与 worktree 不得留下测试产物（`.test-runtime/`、`data/` 等）。

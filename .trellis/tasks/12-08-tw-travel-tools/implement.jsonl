@@ -1,0 +1,8 @@
+{"file":".trellis/spec/backend/index.md","reason":"SQL persistence, additive contracts, CI-only execution and dependency limits"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Owner authorization and encrypted admin provider settings"}
+{"file":".trellis/spec/backend/static-hosting.md","reason":"Same-origin API, CSP, static delivery and fixture lifecycle"}
+{"file":".trellis/spec/frontend/index.md","reason":"Existing vanilla UI, feature preservation and visual rules"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Demo/server parity and account/connection isolation"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/roadmap.md","reason":"Ten child outcomes, dependencies and independent acceptance"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/design.md","reason":"Cross-child data, provider and integration boundaries"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/research.md","reason":"Audited existing functionality and official source evidence"}
