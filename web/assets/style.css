@@ -479,7 +479,7 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .row-item { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .row-item:first-child { border-top: 0; }
 .row-link {
-  display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; margin: 0 -12px; width: calc(100% + 24px);
+  display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px; margin: 0 -12px; width: calc(100% + 24px);
   border: 0; border-radius: var(--r-md); background: none; text-align: left;
 }
 .row-link:hover { background: var(--surface-2); }
