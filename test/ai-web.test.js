@@ -115,6 +115,59 @@ test('demo plan chat bounds catalogue-derived counts and text without changing t
   }
 });
 
+test('demo plan chat fills legal empty catalogue days without changing legacy output or day order', async (t) => {
+  for (const fixture of [
+    { name: '首日留空城', dailyPlan: [[], ['次日景点']] },
+    { name: '中日留空城', dailyPlan: [['首日景点'], [], ['末日景点']] },
+    { name: '全日留空城', dailyPlan: Array.from({ length: 14 }, () => []) },
+    { name: '空白归一城', dailyPlan: [[' ', '\t'], [' 次日景点 ', ' '], ['\r\n']] },
+    { name: '边界留空城', dailyPlan: Array.from({ length: 14 }, (_, day) => [0, 6, 13].includes(day)
+      ? [] : Array.from({ length: 9 }, (_, index) => day + '日景点' + index)) },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const { TW, context, requests } = await demo();
+      vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../web/assets/admin-api.js'), 'utf8'), context);
+      const normalized = fixture.dailyPlan.map((day) => day.map((title) => title.trim()).filter(Boolean));
+      const created = await TW.admin.destinations.create({ id: 'empty-day-catalogue', name: fixture.name,
+        region: '测试地区', summary: '目录介绍', suggestedDays: fixture.dailyPlan.length,
+        tags: [], bestSeason: '', highlights: [], dailyPlan: fixture.dailyPlan, published: true });
+      assert.equal(created.destination.published, true);
+      assert.deepEqual(copy(created.destination.dailyPlan), normalized, 'management accepts and normalizes empty days');
+      const before = copy(TW.demoAdmin.snapshot().destinations);
+      for (const locale of ['zh-CN', 'en']) {
+        const legacy = copy((await TW.post('/api/ai/itinerary', { prompt: fixture.name, locale })).itinerary);
+        assert.equal(legacy.days.length, normalized.length);
+        for (const [index, titles] of normalized.entries()) {
+          assert.equal(legacy.days[index].dayIndex, index);
+          assert.deepEqual(legacy.days[index].activities.map((activity) => activity.title), titles,
+            'legacy succeeds and keeps every original empty day and following activity');
+        }
+        await assert.rejects(TW.post('/api/ai/plan-chat', { message: '继续', itinerary: legacy, locale }),
+          { status: 400, code: 'invalid_request' }, 'a submitted empty current plan remains invalid');
+        const generated = await TW.post('/api/ai/plan-chat', { message: fixture.name, locale }).catch((error) => {
+          assert.fail('first plan-chat turn rejected a legal empty catalogue day: ' + JSON.stringify({ status: error.status, code: error.code }));
+        });
+        const itinerary = copy(generated.itinerary);
+        assertPlanBounds(itinerary);
+        assert.equal(itinerary.days.length, normalized.length, 'never drop or move an empty day');
+        for (const [index, titles] of normalized.entries()) {
+          if (titles.length) {
+            assert.deepEqual(itinerary.days[index].activities, legacy.days[index].activities.slice(0, itinerary.days[index].activities.length),
+              'keep the retained activities on their original day');
+          } else {
+            assert.deepEqual(itinerary.days[index].activities, [{ title: locale === 'en' ? 'Free time' : '自由活动',
+              time: null, type: 'free', note: null }], 'derive one bounded neutral activity for this day only');
+          }
+        }
+        if (fixture.name === '边界留空城') assert.equal(itinerary.days.flatMap((day) => day.activities).length, 60);
+        assert.deepEqual(copy((await TW.post('/api/ai/itinerary', { prompt: fixture.name, locale })).itinerary), legacy);
+        assert.deepEqual(copy(TW.demoAdmin.snapshot().destinations), before, 'generation never rewrites the catalogue');
+      }
+      assert.equal(requests.length, 0);
+    });
+  }
+});
+
 test('demo plan chat keeps derived revision and added-day titles inside the plan limit', async (t) => {
   const { TW } = await demo();
   const first = await TW.post('/api/ai/plan-chat', { message: '京都三天' });

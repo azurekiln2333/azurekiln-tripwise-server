@@ -115,6 +115,72 @@ for (const fixture of [
   });
 }
 
+test('offline demo accepts a published empty day from the normal admin form through chat, edit and save', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/admin?demo=1#destinations');
+  await page.getByLabel('账号', { exact: true }).fill('13800138000');
+  await page.getByLabel('密码', { exact: true }).fill('tripwise');
+  await page.locator('[data-action="login-submit"]').click();
+  await expect(page.locator('#admin-shell')).toBeVisible();
+  await page.locator('[data-action="new"][data-kind="destinations"]').click();
+  await expect(page.locator('#admin-dialog')).toBeVisible();
+  await page.locator('#edit-id').fill('empty-day-form');
+  await page.locator('#edit-name').fill('空日表单城');
+  await page.locator('#edit-region').fill('测试地区');
+  await page.locator('#edit-summary').fill('普通表单保存的合法空日目录。');
+  await page.locator('#edit-days').fill('2');
+  await page.locator('#edit-plan').fill('；\n次日景点');
+  await page.locator('#edit-published').check();
+  await page.locator('[data-action="save-destination"]').click();
+  await expect(page.locator('#admin-dialog')).not.toBeVisible();
+  await expect(page.locator('#admin-records')).toContainText('空日表单城');
+  const before = await page.evaluate(() => window.TW.demoAdmin.snapshot().destinations.find((entry) => entry.id === 'empty-day-form'));
+  expect(before.published).toBe(true);
+  expect(before.dailyPlan).toEqual([[], ['次日景点']]);
+
+  await page.goto('/?demo=1#/ai');
+  await expect(page.locator('#chat-msg')).toBeVisible();
+  const legacy = await page.evaluate(async () => (await window.TW.post('/api/ai/itinerary', { prompt: '空日表单城', locale: 'zh-CN' })).itinerary);
+  expect(legacy.days.map((day) => day.dayIndex)).toEqual([0, 1]);
+  expect(legacy.days[0].activities).toEqual([]);
+  expect(legacy.days[1].activities.map((activity) => activity.title)).toEqual(['次日景点']);
+  await send(page, '空日表单城');
+  await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(1);
+  await expect(page.locator('#chat-log .chat-error')).toHaveCount(0);
+  await pane(page, 'plan');
+  await expect(page.locator('#ai-out .itin-day')).toHaveCount(2);
+  await expect(page.locator('#ai-out .itin-day').first().locator('.itin-act')).toHaveCount(1);
+  await expect(page.locator('#ai-out .itin-day').first()).toContainText('自由活动');
+  await expect(page.locator('#ai-out .itin-day').nth(1)).toContainText('次日景点');
+  await page.locator('[data-act="ai-edit"]').click();
+  await page.locator('#ar-1-0-title').fill('手动保留的次日景点');
+  await page.locator('[data-act="ai-edit"]').click();
+  await pane(page, 'chat');
+  await send(page, '第一天改成去咖啡馆');
+  await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(2);
+  await expect(page.locator('#chat-log .chat-error')).toHaveCount(0);
+  await pane(page, 'plan');
+  await expect(page.locator('#ai-out .itin-day').first()).toContainText('咖啡馆');
+  await expect(page.locator('#ai-out .itin-day').nth(1)).toContainText('手动保留的次日景点');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await save(page);
+  await expect(page.locator('#trip-panel')).toContainText('咖啡馆');
+  await page.locator('[data-act="day"][data-day="1"]').click();
+  await expect(page.locator('#trip-panel')).toContainText('手动保留的次日景点');
+  const saved = await page.evaluate(async () => ({
+    trip: (await window.TW.get('/api/trips/' + location.hash.split('/').at(-1))).trip,
+    catalogue: window.TW.demoAdmin.snapshot().destinations.find((entry) => entry.id === 'empty-day-form'),
+    legacy: (await window.TW.post('/api/ai/itinerary', { prompt: '空日表单城', locale: 'zh-CN' })).itinerary,
+  }));
+  expect(saved.trip.activities.map((activity) => activity.dayIndex)).toEqual([0, 1]);
+  expect(saved.trip.activities[0].title).toContain('咖啡馆');
+  expect(saved.trip.activities[1].title).toBe('手动保留的次日景点');
+  expect(saved.catalogue).toEqual(before);
+  expect(saved.legacy).toEqual(legacy);
+  expect(errors).toEqual([]);
+});
+
 test('upstream errors and malformed plans keep the last valid plan and allow retry', async ({ page }) => {
   await login(page);
   await send(page, '京都三天');
