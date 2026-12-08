@@ -97,11 +97,13 @@ test('demo trip forms retain created and edited data when database storage rejec
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/?demo=1');
+  await page.bringToFront();
   await page.getByLabel('账号', { exact: true }).fill('13800138000');
   await page.getByLabel('密码', { exact: true }).fill('tripwise');
   await page.locator('[data-act="auth-submit"]').click();
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.getByRole('heading', { name: /林夏/ })).toBeVisible();
+  await expect(page.locator('#main')).not.toHaveAttribute('aria-busy', 'true');
   await page.evaluate(() => {
     const key = 'tw.demo.db.v1';
     const persisted = localStorage.getItem(key);
@@ -117,14 +119,20 @@ test('demo trip forms retain created and edited data when database storage rejec
       return setItem.call(this, name, value);
     };
   });
-  await page.getByRole('button', { name: '创建行程', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: /手动创建/ }).click();
+  const trigger = page.getByRole('button', { name: '创建行程', exact: true }).first();
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  const manual = page.getByRole('menuitem', { name: /手动创建/ });
+  await expect(manual).toBeVisible();
+  await expect(manual).toBeFocused();
+  await page.keyboard.press('Enter');
   const create = page.getByRole('dialog', { name: '手动创建行程', exact: true });
   await create.getByLabel(/^行程名称/).fill(title);
   await create.getByLabel(/^目的地/).fill('京都');
   await create.getByLabel(/^出发日期/).fill('2026-12-20');
   await create.getByLabel(/^返回日期/).fill('2026-12-22');
-  await create.getByRole('button', { name: '创建行程', exact: true }).click();
+  await create.getByLabel(/^行程名称/).press('Enter');
   await expect(create).toBeHidden();
   const fault = await page.evaluate(() => ({
     failures: window.demoDatabaseWriteFault.failures,
@@ -139,7 +147,7 @@ test('demo trip forms retain created and edited data when database storage rejec
   const edit = page.getByRole('dialog', { name: '编辑行程', exact: true });
   await edit.getByLabel(/^行程名称/).fill(updated);
   await edit.getByLabel(/^备注/).fill(note);
-  await edit.getByRole('button', { name: '保存修改', exact: true }).click();
+  await edit.getByLabel(/^行程名称/).press('Enter');
   await expect(edit).toBeHidden();
   await expect(page.getByRole('heading', { name: updated, exact: true })).toBeVisible();
   await page.locator('#main .hero-top [data-go="trips"]').click();

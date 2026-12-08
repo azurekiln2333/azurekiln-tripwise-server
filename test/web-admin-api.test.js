@@ -803,3 +803,63 @@ for (const [state, pauseAt] of [['cached request', 1], ['initial database load',
     assert.equal((await manager.TW.me()).id, adminSession.user.id);
   });
 }
+
+async function warmSharedDemoClients() {
+  const { api: manager, user, sessions } = await demoRenameFixture();
+  const old = sessions[0];
+  const member = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+    storage: { ...manager.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(old) } });
+  for (const method of ['getItem', 'setItem', 'removeItem']) member.localStorage[method] = manager.localStorage[method];
+  assert.equal((await member.TW.me()).id, user.id);
+  return { manager, member, user, old };
+}
+
+test('explicit demo reset still replaces a newer snapshot saved by another client', async () => {
+  const { manager, member, user } = await warmSharedDemoClients();
+  manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+  assert.equal(JSON.parse(manager.localStorage.getItem('tw.demo.db.v1')).users.find((item) => item.id === user.id).account, 'renamed@example.com');
+  member.TW.resetDemo();
+  const saved = JSON.parse(manager.localStorage.getItem('tw.demo.db.v1'));
+  assert.equal(saved.users.length, 1);
+  assert.equal(saved.users[0].account, member.TW.DEMO_ACCOUNT.account);
+  assert.equal(saved.users.some((item) => item.id === user.id), false);
+  assert.equal(Object.keys(saved.tokens).length, 0);
+  assert.equal(member.TW.session(), null);
+  const signedIn = await member.TW.login(member.TW.DEMO_ACCOUNT.account, member.TW.DEMO_ACCOUNT.password);
+  assert.equal(signedIn.id, saved.users[0].id);
+  assert.equal((await member.TW.me()).id, signedIn.id);
+});
+
+test('pending demo memory cannot overwrite an observed rename when storage becomes writable', async () => {
+  const { manager, member, user, old } = await warmSharedDemoClients();
+  const setItem = member.localStorage.setItem;
+  const fault = rejectDemoDatabaseWrites(member);
+  assert.deepEqual(JSON.parse(JSON.stringify(await member.TW.put('/api/favorites', { ids: ['kyoto'] }))), { ids: ['kyoto'] });
+  assert.ok(fault.failures() > 0);
+  assert.equal(member.localStorage.getItem(fault.key) === fault.persisted, true);
+  member.localStorage.setItem = setItem;
+  const getItem = manager.localStorage.getItem;
+  let triggered = false;
+  member.localStorage.getItem = (name) => {
+    const snapshot = getItem(name);
+    if (name === fault.key && !triggered) {
+      triggered = true;
+      manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+      const saved = JSON.parse(getItem(fault.key));
+      assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+      assert.equal(Boolean(saved.tokens[old.access_token]), false);
+      assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+    }
+    return snapshot;
+  };
+  // 首个读取仍返回 S0，待保存的 S1 必须在重试前检查已可见的 S2。
+  await member.TW.post('/api/introspect', { token: old.access_token });
+  assert.equal(triggered, true);
+  const saved = JSON.parse(getItem(fault.key));
+  assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+  assert.equal(Boolean(saved.tokens[old.access_token]), false);
+  assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+  await assert.rejects(() => member.TW.me(), { status: 401, code: 'session_expired' });
+  assert.equal((await member.TW.login('renamed@example.com', 'secret1')).id, user.id);
+  assert.equal((await member.TW.me()).id, user.id);
+});
