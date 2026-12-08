@@ -720,6 +720,7 @@
       if (d.users.some((u) => u.account === account && u.id !== input.id)) throw new Error('该账号已存在');
       const role = input.role === undefined ? (existing && existing.role) || 'user' : input.role;
       if (!['admin', 'user'].includes(role)) throw new Error('角色无效');
+      const accountChanged = existing && existing.account !== account;
       const user = existing || { id: uid(), source: 'local', createdAt: nowIso(), favorites: [] };
       Object.assign(user, {
         account, nickname: str(pick('nickname', existing && existing.nickname)), role,
@@ -728,7 +729,7 @@
       if (!existing || input.password !== undefined) user.password = String(input.password);
       if (!existing) { d.users.push(user); d.favorites[user.id] = []; }
       // 改密码、改账号或停用都使已有会话失效（与服务端 invalidateSessions 一致）。
-      if (input.password !== undefined || user.disabled || (existing && existing.account !== account)) {
+      if (input.password !== undefined || user.disabled || accountChanged) {
         for (const [key, token] of Object.entries(d.tokens)) if (token.sub === user.id) delete d.tokens[key];
       }
       managementEvent((existing ? '更新用户：' : '添加用户：') + user.nickname);
