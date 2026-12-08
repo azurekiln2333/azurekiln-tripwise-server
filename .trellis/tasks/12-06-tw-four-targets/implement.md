@@ -79,3 +79,17 @@ Boundary: no main checkout/push, no PR comments, no baseline trips-date fix, no 
 - [x] Send progress and red/green implementation evidence to coordinator `wA8:p9`; send the final documentary head/runs when verified. **A different fresh Pi session must independently review before integration; this implementation session does not approve review.**
 
 Quality/spec judgment: the CLI already documents `[repo=.]`; this repair implements that existing contract rather than designing a new interface. Keep the executable signature/default and real-CLI regression together; no spec or cross-layer/product changes are needed or authorized. All test/build/install/benchmark/package execution remains CI-only. No reset, checkout overwrite, main merge/push or PR comment.
+
+## Demo account rename and request cache repair — PR #24 (2026-12-09)
+
+- [x] Reproduce the accepted baseline rename defect with the real management adapter: existing/user alias the same object, so comparing their accounts after Object.assign cannot detect rename.
+- [x] Tests-only 3d0c156870651d1c58490b725139c226dad4b595: push48146106461 / PR48146292120 both fail the new access/refresh assertions and all four new browser scenarios. Twelve baseline browser scenarios and actual cleanup pass.
+- [x] Minimal f7ffc1cb65fca4c98986b1f92b58be73feb49675 captures accountChanged before mutation. Push48147550420 succeeds, but PR48147565784 fails desktop-dark member expiry; this is not dual-green evidence. Safe diagnostics da3acb6 show a visible/focused old page restoring the old account and both credentials. Its runs48150222654/48150235792 were cancelled and are not acceptance evidence.
+- [x] Additional tests-only fe32303e025907e98c33fcc816f5dffa905c255d uses two real VM adapters with shared localStorage and separate module caches. Push48150739459 / PR48150752066 both fail only the two new open-client assertions in both databases; browser15/16 and cleanup success. This independently exposes stale cache writeback after administrator revocation.
+- [x] User explicitly authorized only demo request cache refresh. Minimal 888ccf6882dc7c8515943588c430bc1e836253e5 changes demoHandle from loadDb() to reloadDemo() after simulated latency and before the synchronous auth/handler/save sequence. Existing assertions remain unchanged.
+- [x] Exact cache-fix push48154688086 / PR48154700938 both completed success: PostgreSQL/MySQL each44 test files and smoke120/0; Chromium16/16 at390/1280 light/dark; independent fixture cleanup; Compose8/8 and both SQL Docker runtime/restart/lock checks. Feature image/release skipped.
+- [x] Controls retain nickname-only/unchanged-account sessions, rejected duplicate data/tokens, unrelated administrator credentials, password/disabled revocation and login using the renamed account. Existing open clients and saved-data reload both observe revocation.
+- [ ] Verify exact final documentary-head push and PR CI externally; no self-referential extra documentation commit.
+- [ ] Obtain a separate fresh Pi full-repository/final-diff bugs-only review before main integration.
+
+Boundary: demoAdmin.saveUser plus the explicitly authorized demoHandle cache refresh, existing web-admin API tests, focused demo-session browser spec, matching client contract and own task/journal records. No local tests/build/install/browser execution. Existing PR body/comments unchanged.
