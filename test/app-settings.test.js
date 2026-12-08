@@ -216,7 +216,7 @@ test('save persists encrypted fields, sanitizes responses and audits only safe l
 });
 
 async function integration(t, extraEnv = {}) {
-  const passwordHash = require('../src/passwords').hashPassword('dummy-password');
+  const passwordHash = await require('../src/passwords').hashPassword('dummy-password');
   const server = await startServer({ SETTINGS_ENCRYPTION_KEY: 'ab'.repeat(32), ...extraEnv }, {
     users: [
       { id: 'fixture-admin', account: 'admin@example.test', nickname: '测试管理员', passwordHash, source: 'local', role: 'admin' },

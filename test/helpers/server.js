@@ -28,17 +28,17 @@ function validateSso(input, env) {
   return JSON.parse(result.stdout);
 }
 
-function initialRows(seed, initialData, env) {
+async function initialRows(seed, initialData, env) {
   const initial = initialData ? structuredClone(initialData) : {};
   if (!seed) return initial;
   const { hashPassword } = require('../../src/passwords');
-  initial.users = [...(initial.users || []), ...(seed.admins || []).map((admin) => ({
+  initial.users = [...(initial.users || []), ...(await Promise.all((seed.admins || []).map(async (admin) => ({
     id: admin.id || `seed-admin-${admin.account}`,
     account: String(admin.account).trim().toLowerCase(),
     nickname: admin.nickname || '管理员',
-    passwordHash: hashPassword(admin.password),
+    passwordHash: await hashPassword(admin.password),
     source: 'local', role: 'admin', disabled: false,
-  }))];
+  }))))];
   if (seed.sso) initial.settings = { ...(initial.settings || {}), sso: validateSso(seed.sso, env) };
   return initial;
 }
@@ -127,7 +127,7 @@ async function startServer(extraEnv = {}, initialData = null, options = {}) {
       ...env,
     };
     // 只在调用方给了数据时写库：重启、复用库时绝不重复播种。
-    if (seed || initialData) await databases.seedDatabase(database.url, initialRows(seed, initialData, childEnv));
+    if (seed || initialData) await databases.seedDatabase(database.url, await initialRows(seed, initialData, childEnv));
     await spawnServer();
   } catch (err) {
     await halt();
