@@ -22,6 +22,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 - `.env.example` leaves `APP_VERSION` commented out. Compose `env_file: .env` injects empty values too, so an uncommented empty `APP_VERSION` would override the version baked into the image. Override only with an explicit value; the template path is asserted in the smoke test and the published image.
 - `.dockerignore` is allowlist-based. The image includes only app files and the explicitly approved scripts; runtime `data/`, `.env`, `.trellis/`, reference material, and test-only scripts must not enter the image.
 - On `main` pushes, explicitly publish `latest`, `main`, and `sha-<7>` tags. `docker/metadata-action` automatic latest generation stays disabled so version tags do not acquire an unintended latest alias. The `sha-<7>` tag is restricted to the default branch (`enable={{is_default_branch}}`) so no version release can rewrite a tag used for rollback. Version tags publish semver tags only and do not publish latest or sha tags.
+- Image publication depends on both `docker-smoke` and `e2e` (`needs: [docker-smoke, e2e]` in `.github/workflows/ci.yml`). `docker-smoke` already depends on both database test jobs. A browser or browser-fixture cleanup failure must block publication, including on main and version tags.
 - The source repository and GHCR package are public. The earlier private constraint was a planner assumption and was revoked by the user's December 4, 2026 correction. Obtain user consent before changing visibility, adding collaborators or adding a Deploy Key. Publication verification is read-only: use the workflow token to verify the repository is public, that package visibility is exactly `public` (any other value, including `private` or empty, fails the job without being "fixed"), tags attached to the just-built digest, amd64+arm64 manifests, the image file allowlist and an exact `APP_VERSION`; emit only non-sensitive conclusions to the Actions summary. The job also proves anonymous access with an empty `DOCKER_CONFIG`. Release CLI calls must pass the repository explicitly because that job does not check out the repository.
 
 ## 4. Validation & error matrix
@@ -39,6 +40,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 | Published package is not public, expected tag missing from digest, or either architecture missing | Fail the publication check; do not attempt to change visibility |
 | Package is public | Default pull deployment and Watchtower update anonymously; publication check pulls with an empty Docker credential config |
 | Release target already exists | Skip creation; otherwise create it using explicit `--repo` and `--verify-tag` |
+| Browser test or browser-fixture cleanup fails | Fail `e2e`; skip dependent image publication |
 
 ## 5. Good / base / bad cases
 
@@ -53,6 +55,7 @@ Applies to Tripwise's single-port Docker runtime, both Compose variants, GHCR pu
 ## 6. Tests required
 
 - Branch CI is green before merge (tests and builds run in CI only, not on the developer machine).
+- The `e2e` job runs `npx --no-install playwright test`, then `node e2e/verify-cleanup.js` with `if: always()`. Its isolated PostgreSQL service must have no `tw_t_%` database left; system temp must have no `tripwise-e2e-*` data directory; fixture listeners on ports 17652/17653 must be stopped. See [browser quality contracts](../frontend/quality-guidelines.md#browser-ci-contract).
 - `docker compose config` omits services whose profile is not active: a check for a profiled service (for example Watchtower in the build overlay) must accept “absent” as well as “present with that profile”.
 - `bash -n scripts/ci-docker-smoke.sh`; parse `.github/workflows/ci.yml` as YAML and statically verify the image conditions, explicit latest flavor, default-branch-only sha tag, explicit GH repo, and email test fixture.
 - GitHub Actions `docker-smoke`: build image; assert image and script allowlist; verify root and non-root entrypoint behavior, application PID 1 UID, persistent directory and DB ownership, healthcheck, HTML/API routes; resolve both Compose files with no `.env`, with the template, and with a custom `.env` (defaults, `APP_VERSION` absent unless set, port/mount/env following `PORT`/`DATA_DIR`, Watchtower mounting only the Docker socket); then `compose up` the built image with no `.env` and with a custom `PORT` until healthy.
