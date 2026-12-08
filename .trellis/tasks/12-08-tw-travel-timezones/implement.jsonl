@@ -1,0 +1,8 @@
+{"file":".trellis/spec/backend/index.md","reason":"SQL contracts and validation"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Owner authorization and secret handling"}
+{"file":".trellis/spec/frontend/index.md","reason":"Vanilla UI and preserved features"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Server demo parity and session isolation"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/design.md","reason":"Parent architecture and additive contracts"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/roadmap.md","reason":"Acceptance for T03"}
+{"file":".trellis/tasks/12-08-tw-travel-tools/research.md","reason":"Current repository and source evidence"}
+{"file":".trellis/tasks/12-08-tw-travel-timezones/research.md","reason":"Named-zone validation, gap/fold semantics and resolver capability gate"}

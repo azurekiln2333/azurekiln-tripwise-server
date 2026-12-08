@@ -20,10 +20,12 @@ function hasActiveAdmin() {
 }
 
 /** 已有可用管理员时返回 null；否则返回 { account, password } 供启动日志打印。 */
-function ensureAdmin() {
+async function ensureAdmin() {
   if (hasActiveAdmin()) return null;
   const password = crypto.randomBytes(12).toString('base64url');
-  const passwordHash = passwords.hashPassword(password);
+  const passwordHash = await passwords.hashPassword(password);
+  // 异步哈希等待期间不得出现新的可用管理员（单实例锁下不会，仍按 98daf8f 规则复核）。
+  if (hasActiveAdmin()) return null;
   let user = db.findUserByAccount(ADMIN_ACCOUNT);
   if (user) {
     Object.assign(user, { role: 'admin', disabled: false, passwordHash });
