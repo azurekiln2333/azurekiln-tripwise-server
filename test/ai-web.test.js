@@ -53,6 +53,95 @@ test('demo plan chat reports unsupported edits honestly and rejects invalid cont
     { code: 'ai_context_too_large', status: 413 });
 });
 
+function assertPlanBounds(itinerary) {
+  assert.deepEqual(Object.keys(itinerary).sort(), ['days', 'destination', 'overview', 'title']);
+  for (const [key, maximum] of [['destination', 120], ['title', 120], ['overview', 1000]]) {
+    assert.equal(typeof itinerary[key], 'string');
+    assert.ok(itinerary[key].trim() && itinerary[key].length <= maximum, key);
+  }
+  assert.ok(itinerary.days.length >= 1 && itinerary.days.length <= 14);
+  let total = 0;
+  for (const [index, day] of itinerary.days.entries()) {
+    assert.deepEqual(Object.keys(day).sort(), ['activities', 'dayIndex']);
+    assert.equal(day.dayIndex, index);
+    assert.ok(day.activities.length >= 1 && day.activities.length <= 8);
+    total += day.activities.length;
+    for (const activity of day.activities) {
+      assert.deepEqual(Object.keys(activity).sort(), ['note', 'time', 'title', 'type']);
+      assert.ok(activity.title.trim() && activity.title.length <= 120);
+      assert.ok(activity.note === null || typeof activity.note === 'string' && activity.note.length <= 300);
+      assert.ok(activity.time === null || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(activity.time));
+      assert.ok(['sightseeing', 'transport', 'food', 'hotel', 'shopping', 'free'].includes(activity.type));
+    }
+  }
+  assert.ok(total <= 60, 'total activity cap');
+}
+
+test('demo plan chat bounds catalogue-derived counts and text without changing the legacy generator', async (t) => {
+  for (const fixture of [
+    { name: '九项城市', suggestedDays: 2, dailyPlan: [Array.from({ length: 9 }, (_, index) => '景点' + index), ['次日景点']] },
+    { name: '长程城市', suggestedDays: 14, dailyPlan: Array.from({ length: 14 }, (_, day) => Array.from({ length: 8 }, (_, index) => day + '日景点' + index)) },
+    { name: '长文城市', suggestedDays: 2, summary: '介'.repeat(1001), tags: ['慢'.repeat(120), '游'.repeat(120)],
+      bestSeason: '季'.repeat(301), highlights: ['亮'.repeat(121)], dailyPlan: [['景'.repeat(121)]] },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const { TW, requests } = await demo();
+      TW.demoAdmin.saveDestination({ id: 'bounded-catalogue', region: '测试地区', summary: '目录介绍', tags: [],
+        bestSeason: '', highlights: [], published: true, ...fixture });
+      const before = copy(TW.demoAdmin.snapshot().destinations);
+      for (const locale of ['zh-CN', 'en']) {
+        const legacy = await TW.post('/api/ai/itinerary', { prompt: fixture.name, locale });
+        const generated = await TW.post('/api/ai/plan-chat', { message: fixture.name, locale });
+        const itinerary = copy(generated.itinerary);
+        assertPlanBounds(itinerary);
+        assert.equal(itinerary.days.length, fixture.suggestedDays, 'keep every requested day nonempty');
+        assert.equal(itinerary.days[0].activities[0].title, fixture.dailyPlan[0][0].slice(0, 120));
+        const continued = await TW.post('/api/ai/plan-chat', { message: '第二天改成去博物馆', itinerary });
+        assertPlanBounds(copy(continued.itinerary));
+        assert.deepEqual(copy(continued.itinerary.days[0]), itinerary.days[0]);
+        assert.match(continued.itinerary.days[1].activities[0].title, /博物馆$/);
+        assert.deepEqual(copy((await TW.post('/api/ai/itinerary', { prompt: fixture.name, locale })).itinerary), copy(legacy.itinerary));
+        if (fixture.name === '九项城市') assert.equal(legacy.itinerary.days[0].activities.length, 9);
+        if (fixture.name === '长程城市') assert.equal(legacy.itinerary.days.flatMap((day) => day.activities).length, 112);
+        if (fixture.name === '长文城市') {
+          assert.equal(legacy.itinerary.overview.length, 1001);
+          assert.equal(legacy.itinerary.days[0].activities[0].title.length, 121);
+          assert.ok(legacy.itinerary.days[0].activities[0].note.length > 300);
+        }
+      }
+      assert.deepEqual(copy(TW.demoAdmin.snapshot().destinations), before, 'do not rewrite the catalogue');
+      assert.equal(requests.length, 0);
+    });
+  }
+});
+
+test('demo plan chat keeps derived revision and added-day titles inside the plan limit', async (t) => {
+  const { TW } = await demo();
+  const first = await TW.post('/api/ai/plan-chat', { message: '京都三天' });
+  const current = { ...copy(first.itinerary), destination: '地'.repeat(120) };
+  const before = copy(current);
+  for (const [message, day, title] of [
+    ['第二天改成去博物馆', 1, current.destination.slice(0, 117) + '博物馆'],
+    ['第一天改成去咖啡馆', 0, current.destination.slice(0, 117) + '咖啡馆'],
+    ['加一天', 3, '自由探索' + current.destination.slice(0, 116)],
+  ]) {
+    await t.test(message, async () => {
+      const result = copy((await TW.post('/api/ai/plan-chat', { message, itinerary: current })).itinerary);
+      assertPlanBounds(result);
+      assert.equal(result.destination, current.destination);
+      assert.equal(result.days[day].activities[0].title, title);
+      assert.equal(result.days.length, day === 3 ? 4 : 3);
+      for (let index = 0; index < current.days.length; index += 1) {
+        if (index !== day) assert.deepEqual(result.days[index], current.days[index]);
+      }
+      assert.deepEqual(current, before, 'do not mutate the submitted plan');
+    });
+  }
+  const invalid = copy(current);
+  invalid.days[0].activities[0].title = 'x'.repeat(121);
+  await assert.rejects(TW.post('/api/ai/plan-chat', { message: '加一天', itinerary: invalid }), { status: 400, code: 'invalid_request' });
+});
+
 function views() {
   const api = loadApi({ href: 'https://trip.example.test/' });
   const source = fs.readFileSync(path.resolve(__dirname, '../web/assets/app.js'), 'utf8').replace(/\r\n/g, '\n');

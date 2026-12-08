@@ -60,6 +60,61 @@ for (const demo of [false, true]) {
   });
 }
 
+for (const fixture of [
+  { label: 'nine daily activities', name: '九项演示城', dailyPlan: [Array.from({ length: 9 }, (_, index) => '目录景点' + index), ['次日景点']], firstDayCount: 8 },
+  { label: 'long catalogue text', name: '长文演示城', summary: '介'.repeat(1001), tags: ['慢'.repeat(120), '游'.repeat(120)],
+    bestSeason: '季'.repeat(301), highlights: ['亮'.repeat(121)], dailyPlan: [['景'.repeat(121)]], firstDayCount: 1 },
+]) {
+  test('offline demo bounds ' + fixture.label + ' before continued chat, manual editing and save', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await login(page, true);
+    const catalogue = { id: 'bounded-demo', region: '测试地区', summary: '目录介绍', suggestedDays: 2,
+      tags: [], bestSeason: '', highlights: [], published: true, ...fixture };
+    delete catalogue.label;
+    delete catalogue.firstDayCount;
+    const stored = await page.evaluate((destination) => {
+      window.TW.demoAdmin.saveDestination(destination);
+      return window.TW.demoAdmin.snapshot().destinations.find((entry) => entry.id === destination.id);
+    }, catalogue);
+    expect(stored.dailyPlan).toEqual(catalogue.dailyPlan);
+    expect(stored.summary).toBe(catalogue.summary);
+    await send(page, fixture.name);
+    await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(1);
+    await expect(page.locator('#chat-log .chat-error')).toHaveCount(0);
+    await pane(page, 'plan');
+    await expect(page.locator('#ai-out .itin-day')).toHaveCount(2);
+    await expect(page.locator('#ai-out .itin-day').first().locator('.itin-act')).toHaveCount(fixture.firstDayCount);
+    expect((await page.locator('#ai-out .itin-head h2').innerText()).length).toBeLessThanOrEqual(120);
+    expect((await page.locator('#ai-out .itin-head p').innerText()).length).toBeLessThanOrEqual(1000);
+    for (const text of await page.locator('#ai-out .itin-act b').allTextContents()) expect(text.length).toBeLessThanOrEqual(120);
+    for (const text of await page.locator('#ai-out .itin-act p').allTextContents()) expect(text.length).toBeLessThanOrEqual(300);
+    await page.locator('[data-act="ai-edit"]').click();
+    await page.locator('#ar-0-0-title').fill('手动保留的目录活动');
+    await page.locator('[data-act="ai-edit"]').click();
+    await pane(page, 'chat');
+    await send(page, '第二天改成去博物馆');
+    await expect(page.locator('#chat-log .chat-assistant')).toHaveCount(2);
+    await expect(page.locator('#chat-log .chat-error')).toHaveCount(0);
+    await pane(page, 'plan');
+    await expect(page.locator('#ai-out .itin-day').first()).toContainText('手动保留的目录活动');
+    await expect(page.locator('#ai-out .itin-day').nth(1)).toContainText('博物馆');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await save(page);
+    await expect(page.locator('#trip-panel')).toContainText('手动保留的目录活动');
+    await page.locator('[data-act="day"][data-day="1"]').click();
+    await expect(page.locator('#trip-panel')).toContainText('博物馆');
+    const trip = await page.evaluate(async () => (await window.TW.get('/api/trips/' + location.hash.split('/').at(-1))).trip);
+    expect(trip.activities.length).toBeGreaterThanOrEqual(2);
+    expect(trip.activities.length).toBeLessThanOrEqual(60);
+    for (const activity of trip.activities) {
+      expect(activity.title.length).toBeLessThanOrEqual(120);
+      if (activity.note !== null) expect(activity.note.length).toBeLessThanOrEqual(300);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test('upstream errors and malformed plans keep the last valid plan and allow retry', async ({ page }) => {
   await login(page);
   await send(page, '京都三天');
