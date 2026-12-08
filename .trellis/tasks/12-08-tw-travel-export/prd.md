@@ -20,4 +20,4 @@ Tests-only genuine CI red followed by the smallest scoped fix/feature green; Pos
 
 ## Planning status
 
-This child has requirements and acceptance, not an implementation approval receipt or completed design. Before task start, finalize precise wire/data contracts and child design/implementation checklist against the then-current main. Parent design/roadmap/research apply.
+The calendar/print contracts and execution checklist are recorded in `design.md` and `implement.md`. Implementation remains pending the integrated baseline and T03's reviewed civil-time resolver signature. Bind that dependency and recheck source ownership before dispatch; no product delivery or CI approval is claimed. Parent design/roadmap/research apply.
