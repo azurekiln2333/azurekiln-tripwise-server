@@ -52,11 +52,11 @@ const MAX_TRIP_BYTES = 4 * 1024 * 1024;
 
 /**
  * 往行程里追加/改内容前的字节数检查：现有行程 + 本次请求体超过 4 MB 就回 413，不改内存。
- * 按 UTF-8 字节算（一个汉字 3 字节），不按 .length。
+ * 按 UTF-8 字节算（一个汉字 3 字节），不按 .length。完整候选记录无需重复计算请求体。
  */
-function tripTooLarge(ctx, trip) {
+function tripTooLarge(ctx, trip, includeBody = true) {
   const stored = Buffer.byteLength(JSON.stringify(trip));
-  const incoming = Buffer.byteLength(JSON.stringify(ctx.body || {}));
+  const incoming = includeBody ? Buffer.byteLength(JSON.stringify(ctx.body || {})) : 0;
   if (stored + incoming <= MAX_TRIP_BYTES) return false;
   ctx.json(413, {
     error: 'trip_too_large',
@@ -316,12 +316,14 @@ function addPacking(ctx) {
 function fillPackingTemplate(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
-  if (tripTooLarge(ctx, trip)) return;
+  const candidate = { ...trip, packing: [...trip.packing], updatedAt: new Date().toISOString() };
   const existing = new Set(trip.packing.map((p) => p.name));
   for (const name of PACKING_TEMPLATE) {
-    if (!existing.has(name)) trip.packing.push({ id: crypto.randomUUID(), name, done: false });
+    if (!existing.has(name)) candidate.packing.push({ id: crypto.randomUUID(), name, done: false });
   }
-  trip.updatedAt = new Date().toISOString();
+  if (tripTooLarge(ctx, candidate, false)) return;
+  trip.packing = candidate.packing;
+  trip.updatedAt = candidate.updatedAt;
   db.saveTrip(trip);
   ctx.json(200, { trip });
 }
