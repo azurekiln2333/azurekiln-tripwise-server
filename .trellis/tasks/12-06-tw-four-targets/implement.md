@@ -93,3 +93,18 @@ Quality/spec judgment: the CLI already documents `[repo=.]`; this repair impleme
 - [ ] Obtain a separate fresh Pi full-repository/final-diff bugs-only review before main integration.
 
 Boundary: demoAdmin.saveUser plus the explicitly authorized demoHandle cache refresh, existing web-admin API tests, focused demo-session browser spec, matching client contract and own task/journal records. No local tests/build/install/browser execution. Existing PR body/comments unchanged.
+
+### PR #24 cache fallback and stale-read follow-up (2026-12-09)
+
+This checkpoint supersedes the initial cache-fix delivery above; initial documentation `1762411` passed push48156802835/PR48156813036, but subsequent findings required the following repair before final review.
+
+- [x] Quota regressions `1f0d71f178e58da789e07e94cf1c89bd21d790dc` fail in push48165154374/PR48165175154: real create/update/login/refresh memory changes disappear when reads still return the old persisted snapshot. The external-rename control passes. Browser failures also included interaction problems, which are not counted as product evidence for the quota defect.
+- [x] `492a35f78e9e83fa4ca42ba1bd125307ead4e3d4` retains memory while persistence stays unchanged/unreadable and confirms persisted writes by readback. Push48166497193/PR48166509530 pass both SQL jobs and Docker but fail browser scenarios; these are not final green runs. A mobile pointer event was intercepted by the existing note textarea; the cause of other menu closure was not established. No UI/layout repair is claimed.
+- [x] Real independent-client read gates in tests-only `3d18f073c3d4528c2498623e81eaa0a69b530a81` expose warm-request and cold-load stale writeback. Push48167978047/PR48167989966 both fail the two expected account assertions after a real administrator rename and revocation.
+- [x] Tests-only `15fb06447463c0bd50d05ac8c5953da55d821cf8` adds explicit reset and pending-memory recovery controls. The quota browser case uses the existing keyboard create menu and title-input Enter submit, retaining all data, persistence, error and overflow assertions. Exact push48169337649/PR48169358409 both fail only three intended stale-writeback assertions in each SQL job; reset passes, Chromium20/20 and actual cleanup succeed in both, Docker is skipped behind SQL failure. No forced clicks, sleeps, retry extensions or substituted handlers.
+- [x] Minimal production `9d0859f08deaff98139453e68705b5f6e80992ca` adds six lines only in api.js: avoid writing unchanged snapshots, reject pending writes over a visible external snapshot change, and refresh before intentional reset. Existing tests remain unchanged. This is not a cross-tab atomic write protocol.
+- [x] Exact code-head push48170778474 and PR48170791596 completed success. Each event passes PostgreSQL/MySQL44 test files and smoke120/0, Chromium20/20 at390/1280 light/dark, independent database/temp/listener cleanup, Compose8/8, image allowlist/non-root entrypoint and both SQL runtime/restart/instance-lock checks. Feature image/release are skipped. Full metadata and raw logs are retained externally under demo-rename/.
+- [ ] Verify final documentary-head push and PR CI, then supply its immutable SHA/runs externally without a self-referential extra documentation commit.
+- [ ] Obtain another fresh Pi full-repository/final-diff independent review before merge. Native scoped checks are implementation assistance only.
+
+Scope remains the authorized demo cache repair and its regressions/contracts. Remote requests, shared session store, UI/layout and unrelated product behavior are unchanged. No local tests/build/install/package/browser were run; no PR body/comment edits.
