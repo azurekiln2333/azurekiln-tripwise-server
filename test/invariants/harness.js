@@ -126,11 +126,21 @@ async function workspace(t) {
   return { database, snapshot, restore, readAll: () => fixture.readAll() };
 }
 
-/** 输出可复核的状态数；CI runner 会丢弃成功文件的 stdout，所以同时写 job summary。 */
+/** 在 CI 日志和 job summary 中输出可复核的状态数与反例结果。 */
 function evidence(t, name, result) {
   const output = JSON.stringify({ name, ...result });
   t.diagnostic(output);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\`invariants\` ${output}\n`);
+}
+
+/** TODO 的真实断言结果也进入 CI 日志；失败仍交给 node:test，不吞掉或替换原错误。 */
+async function counterexample(t, id, check) {
+  try { await check(); }
+  catch (error) {
+    evidence(t, 'TODO outcome', { id, passed: false, errorCode: error.code || error.name });
+    throw error;
+  }
+  evidence(t, 'TODO outcome', { id, passed: true });
 }
 
 async function search(t, world, { key, ops, invariants, maxDepth = 3, maxStates = 1000 }) {
@@ -179,6 +189,6 @@ async function reached(pause, pending) {
 }
 
 module.exports = {
-  db, auth, call, workspace, search, evidence, records, recordKey, deferred, gate, reached,
+  db, auth, call, workspace, search, evidence, counterexample, records, recordKey, deferred, gate, reached,
   adapter: () => activeAdapter,
 };

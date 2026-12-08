@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const databases = require('../helpers/db');
 if (databases.bailWithoutDatabase()) return;
 
-const { db, auth, call, workspace, search } = require('./harness');
+const { db, auth, call, workspace, search, counterexample } = require('./harness');
 const passwords = require('../../src/passwords');
 const settings = require('../../src/settings');
 const apps = require('../../src/app-settings');
@@ -75,7 +75,7 @@ test('CE-ISSUER: explore changing issuer while password login is off', async (t)
   assert.deepEqual(Object.keys(result.violations).filter((key) => key !== 'usable administrator login'), []);
   await t.test('a current-issuer administrator remains able to log in', {
     todo: 'CE-ISSUER: product fix assigned to coordinator; source inspection predicts a lockout',
-  }, () => assert.deepEqual(result.violations, {}, JSON.stringify(result.violations)));
+  }, () => counterexample(t, 'CE-ISSUER', () => assert.deepEqual(result.violations, {}, JSON.stringify(result.violations))));
 });
 
 test('session invalidation: reset/disable/enable/delete cannot revive old tokens', async (t) => {

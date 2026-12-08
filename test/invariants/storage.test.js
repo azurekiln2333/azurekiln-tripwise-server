@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const databases = require('../helpers/db');
 if (databases.bailWithoutDatabase()) return;
 
-const { db, workspace, search, records, recordKey, evidence } = require('./harness');
+const { db, workspace, search, records, recordKey, evidence, counterexample } = require('./harness');
 const { startServer } = require('../helpers/server');
 const { openStore } = require('../../src/store');
 
@@ -118,10 +118,10 @@ test('CE-DELETE-OWNER: rejected repository deletion cannot delete another owner 
   // TODO 内是真正的期望行为断言，不把损坏结果当作正确行为硬编码。
   await t.test('flush of a rejected delete preserves the owner row', {
     todo: 'CE-DELETE-OWNER: db.deleteTrip unconditionally marks a deletion; coordinator owns product fix',
-  }, async () => {
+  }, () => counterexample(t, 'CE-DELETE-OWNER', async () => {
     await db.flush();
     assert.deepEqual(canonical(await world.readAll()), canonical(db.load()));
-  });
+  }));
 });
 
 test('store verify detects a mutation that was not marked dirty', async (t) => {

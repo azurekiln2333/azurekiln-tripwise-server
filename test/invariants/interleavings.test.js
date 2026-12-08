@@ -7,7 +7,7 @@ if (databases.bailWithoutDatabase()) return;
 
 // config 按模块加载读取本地 OIDC 开关；必须在 harness 加载前设置。
 process.env.OIDC_ALLOW_INSECURE_HTTP = '1';
-const { db, call, workspace, gate, reached, deferred, evidence, adapter } = require('./harness');
+const { db, call, workspace, gate, reached, deferred, evidence, counterexample, adapter } = require('./harness');
 const { startMockIdp } = require('../helpers/mock-idp');
 const oidc = require('../../src/oidc');
 const oidcRoutes = require('../../src/routes/oidc');
@@ -91,7 +91,7 @@ for (const primitive of awaits) {
       if (conflict === 'disable') await check();
       else await t.test('current issuer and policy control the resumed callback', {
         todo: `CE-OIDC-CONFIG: ${primitive}/${conflict}; coordinator assigns product fix`,
-      }, check);
+      }, () => counterexample(t, `CE-OIDC-CONFIG:${primitive}/${conflict}`, check));
       evidence(t, 'OIDC gate', { primitive, conflict, issuedCode: Boolean(codeOf(response)) });
     });
   }
