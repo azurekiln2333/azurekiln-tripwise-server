@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 
-const [covDir, repo] = process.argv.slice(2);
+const [covDir, repo = '.'] = process.argv.slice(2);
 const root = path.resolve(repo).toLowerCase();
 const files = new Map(); // file -> Map(funcKey -> {name, start, end, hit})
 let skipped = 0;
