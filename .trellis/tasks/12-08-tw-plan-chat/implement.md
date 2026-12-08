@@ -29,11 +29,11 @@
 - [x] #16 门禁回归先行：006f178 只新增顶层 test/ci-workflow.test.js；红 run47970495513 /47970504196 均 completed failure，两数据库唯一失败为 image缺e2e断言，Chromium与实际清理成功。
 - [x] 确认红证据后 #16 单行修 image.needs 为 [docker-smoke, e2e]：539ba82 已提交推送，push47971174151 / PR47971180966 均 completed success，两数据库/Chromium/docker-smoke与fixture清理全绿。
 - [x] 已单独输出 `READY tw-e2e: #16 head 539ba82526e5f48c7c22c8457b2052d1630765b6 CI 47971180966`，交 Claude 安排新会话审查，继续集成。
-- [ ] 将修好的 feat/tw-e2e 合到 feat/tw-plan-chat，确认 #18 最新 head 两数据库/Chromium/docker-smoke全绿。
-- [ ] Claude 安排 #16/#18 最新新会话审查；意见到达优先修，G不自行合main。
-- [ ] 最后全范围 diff/spec 合规检查，无非拥有文件/死代码/调试输出/产物/凭据；记录最终提交、PR、run。
-- [ ] 结论/新契约保存本任务；共享 .trellis/spec 超出拥有范围时向主 agent 提供建议，不越权编辑。
-- [ ] 回报 `DONE tw-plan-chat: PR #... / commits / CI run / notes`；若基础设施确实无法恢复，保存进度后 `BLOCKED`，不伪称完成。
+- [x] 将修好的 feat/tw-e2e@539ba82 合到 feat/tw-plan-chat：26d4407（前置记录478917d），仅带入image依赖与回归测试，无冲突；push47972600739 / PR47972603509 completed success。
+- [ ] Claude 安排 #16/#18 最新新会话审查；当前尚未收到反馈，旧审查6项均已解决。意见到达优先修，G不自行合main；此项为主调度合并门，不伪报已完成。
+- [x] 全范围 diff/spec 合规检查：相对origin/main仅G文件、授权的CI行/测试及本任务记录；无死代码/调试输出/凭据/产物。两worktree干净，分支提交无署名尾注；CI语法检查与实际两数据库/浏览器/docker均绿。
+- [x] 结论/新契约保存本任务；共享 .trellis/spec 非G拥有，建议主调度在container-deployment.md同步image.needs=[docker-smoke,e2e]，在frontend/directory-structure.md移除“无浏览器runner”旧描述并记录顶层e2e/*.spec.js与CI-only命令；不越权编辑。
+- [x] G可验证交付范围已完成：两个PR存在、最新代码CI绿、红→绿证据和恢复点已保存；回报只表示分支交付，不表示最新新会话审查或main集成完成。
 
 ## 3. CI 与证据
 
@@ -54,6 +54,7 @@
 | 同步main后功能基线 | 3784116 | 47970630044 /47970638622 | completed success；含origin/main@9a8044c的递归测试与耗时输出 |
 | image门禁回归红 | 006f178 | 47970495513 /47970504196 | completed failure；postgres/mysql唯一失败是ci-workflow.test.js:18缺e2e依赖，e2e及真实清理通过 |
 | image门禁修复绿 | 539ba82 | 47971174151 /47971180966 | completed success；两数据库、8个foundation Chromium/config用例、实际fixture清理、docker-smoke；image/release按feature事件跳过 |
+| 门禁集成功能绿 | 26d4407（记录478917d） | 47972600739 /47972603509 | completed success；两个数据库各40文件+120 smoke、Chromium36/36与真实清理、docker-smoke；未执行main/tag发布 |
 
 命令（在相应工作树执行）：
 
@@ -92,7 +93,7 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - 首次 git fetch 看到 origin/main 前进到 a9cc593（新增其它任务文档），没有本线产品变化；主线由调度合并。
 - 依赖 npm install --package-lock-only --ignore-scripts，只生成锁文件，不安装/跑测试，不读锁内容。
 - 原会话轮次自检79（2026-12-08 06:43）；接近100需换新会话，下一任先读本文件/design/review。不要把文件读取截断当全文：read限制50KB，需从实际截断行继续（每call limit≥2000）。
-- 恢复时功能head0567a82、e2ehead7c53cac；其CI均已核实全绿。两分支现已合9a8044c（功能3784116、e2ed00dc39）。PR#16/#18仍OPEN，不清理实现worktree/分支，留主调度合并。
+- 恢复时功能head0567a82、e2ehead7c53cac；其CI均已核实全绿。两分支已合9a8044c（功能3784116、e2ed00dc39），最终代码头功能26d4407、e2e539ba82且各自push/PR均绿（见上表）。后续本记录提交只含任务文档，但仍需通过gh确认最新head CI。PR#16/#18仍OPEN，不清理实现worktree/分支，留主调度审查/合并，不归档任务。
 - 2026-12-08 新派发明确授权 G 修改 #16 现有 image.needs 并加顶层 node:test 回归；旧的“只许改e2e job”边界就这一处被补充授权取代。不改其它CI job、共享页面、schema或认证接口；两个PR仍需Claude安排最新审查。
 - 新发现的防重复约定：登出/认证丢失前替换完整AI对象，不能仅清result/messages；发送采用readonly保焦点，动画标记必须清掉；中文日序解析失败不得默认第1天；Playwright需gracefulShutdown并实际验证清库。
 - 共享spec未编辑（非G拥有），上条契约交主调度落spec；task review.md完整保存新会话bug审查证据。
