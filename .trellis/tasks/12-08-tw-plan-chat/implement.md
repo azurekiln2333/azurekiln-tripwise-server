@@ -98,3 +98,20 @@ CI 执行命令（**不可本机运行**）：`bash scripts/ci-backend.sh`（两
 - 新发现的防重复约定：登出/认证丢失前替换完整AI对象，不能仅清result/messages；发送采用readonly保焦点，动画标记必须清掉；中文日序解析失败不得默认第1天；Playwright需gracefulShutdown并实际验证清库。
 - 共享spec未编辑（非G拥有），上条契约交主调度落spec；task review.md完整保存新会话bug审查证据。
 - 新轮换规则（用户2026-12-08）：上下文接近约700k tokens时，先将进度与关键约定保存到本implement.md并提交推送，再单独输出 `ROTATE tw-plan-chat: <进度>`，由Claude开新会话；100轮/断流/429等原规则继续适用，不等到网关524或CPU过载后才保存。
+
+## 6. PR #18 新独立审查 P2 修复（2026-12-08）
+
+本节覆盖旧 Claude 调度快照：协调者现为 Codex `wA8:p9`，Claude 已关闭。本次为实现修复，不是独立复审；仍不得合并或推送 main。本节与本任务 journal 由本次 owner 更新，其它任务/共享 spec 不主动编辑。
+
+- [x] 新 Pi 会话 `01a25453-4d49-7054-aa05-1897ed654994` 实测 `newapi/gpt-6.1-sol` / max；指定 worktree、分支与起点 `9d3c4d3b42c6ce4af742cb04272c7ce53352dfc6` 干净。
+- [x] 本会话重新读完 AGENTS、两 manifest 引用→PRD→design→implement、三个活跃任务及所有相关归档契约、全部应用 src/web/scripts/config/docs/test/e2e、15 份 specs 和完整 PR 非 lock diff。初始逐文件报告 202 路径，127 个当前应用/spec/docs 必需路径无缺口；大文件按范围续读。报告（含实际 read 范围与 SHA256）：`E:/MyNewProjects/Temp/azurekiln-tripwise-server-handoff-20261208/fix18/reading-inventory.md`。合 main 后新增/变更两份 spec 与父 handoff 亦已完整读。
+- [x] 用 gh 核实获批 main `3f8bb7c68bd558d72f5e1ec867bae755d417c111` 的 CI `47987778976` completed success；两库/Chromium/docker-smoke/image success，release 非 tag 跳过。只合该 SHA：`fc6964af4ae5ba1504e7605db68b1c6ffb7225c8`，无冲突、无共享 harness 变化。
+- [x] tests-only `0d2c711d7a73b60e91311fd96d88921c1aa60392` 先推：仅 `test/ai-web.test.js`、`e2e/ai-plan-chat.spec.js`。实际红 push `48005729719` / PR `48005737679`：两个数据库唯一失败文件 ai-web，9项/天、14天112项、超长文本与博物馆/咖啡馆/加一天派生标题六个反例失败；新8个浏览器用例在首轮无法生成失败，旧36个通过，实际清理通过。docker-smoke 因双库失败跳过，不伪报已跑。
+- [x] 确认红后独立产品 fix `30253c15a4e9bc08a08591e62ca4c5182fd7052a`：仅 api.js 的 plan-chat 专用派生路径，新增 demoPlanItinerary，限制 title/overview/activity title/note；每天最多8、总量60，并为后续每天保留至少一项；续聊新增标题留出固定文字空间。严格输入/结果校验不放宽；共用 demoItinerary、旧 itinerary/chat API、管理目录、后台/schema、页面布局/文案/入口与手动编辑均不改。
+- [x] 代码绿 push `48008547322` / PR `48008556913` 均 completed success、精确 head 为上述 fix：两库各40测试文件及120 smoke全过，Chromium44/44（390/1280、light/dark）、实际fixture清理、docker-smoke success；feature image/release skipped。原tests-only回归原样保留，未用force点击、跳过或禁用测试。
+- [x] trellis-before-dev 与静态 trellis-check：全范围契约/复用/鉴权/逃逸/大小上限/错误保留/旧功能检查；`git diff --check`、自有文件暂存、提交无尾注与产物检查通过；本机未跑测试、构建、安装、打包或浏览器。
+- [x] Spec 更新判断：目录与方案不是同一约束；转换必须在专用生成边界限长限量，不能放宽输入验证或改共用生成器。共享 spec 非授权文件，契约保存在本节，交协调者按需落入 frontend/connection-auth-admin.md；本轮不越权改 spec。
+- [ ] 本节/本任务 journal 的最终记录提交推送后，核实该最终 full SHA 的 push 与 PR 两库/Chromium/docker-smoke 全绿，再回报 DONE（最终 run 写临时 handoff，避免文档追逐 SHA）。
+- [ ] Codex 安排 fresh Pi 全仓+最终 PR diff 独立复审；本轮修复/静态自检不代替复审，不自行合 main、归档或清理其它分支/worktree。
+
+防重复契约：只对初次目录派生新对象裁剪，文本上限按既有 UTF-16 单元；总量裁剪须预留每一天至少一项、连续 dayIndex；修改当前方案时只限制新构造标题，不裁剪其它手动编辑字段；120 单元目的地仍合法，但派生活动标题必须包含“博物馆/咖啡馆”或“自由探索”且不超过120。旧 `/api/ai/itinerary` 的9项、112总量和长文本结果保留既有行为，由同一回归断言。非法输入仍400，不用输出规范化掩盖错误。
