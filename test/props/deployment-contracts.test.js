@@ -7,45 +7,67 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { check, gen } = require('../helpers/prop');
-const { rejectMutant, throwMutant } = require('./mutants');
+const { rejectMutant, throwMutant, invalidMutant, replaceUnique } = require('./mutants');
 const repo = path.resolve(__dirname, '../..');
 const source = (name) => fs.readFileSync(path.join(repo, name), 'utf8').replace(/\r\n/g, '\n');
 
+// 外围锚点不包含被变异的判断/断言；提取失败是建场错误，不是行为反例。
+function enclosingBlock(workflow, start, end, id) {
+  if (workflow.split(start).length !== 2 || workflow.split(end).length !== 2) throw invalidMutant(id);
+  const from = workflow.indexOf(start) + start.length;
+  const to = workflow.indexOf(end, from);
+  if (to < from) throw invalidMutant(id);
+  return workflow.slice(from, to);
+}
+
 function visibilityRule(workflow) {
-  const block = /          if \[\[ "\$visibility" != public \]\]; then[\s\S]*?          fi/.exec(workflow);
-  assert.ok(block, 'publication must require an explicitly public package');
-  for (const visibility of ['public', 'private', 'internal', 'unknown', '']) {
-    const run = spawnSync('bash', ['-c', `visibility=${JSON.stringify(visibility)}\n${block[0]}`], { encoding: 'utf8', timeout: 5000 });
+  const block = enclosingBlock(workflow,
+    '          visibility=$(gh api "$package_api" --jq \'.visibility\')\n',
+    '          echo \'GHCR package is public; anonymous pull must succeed without docker login.\'', 'visibility-block');
+  const results = ['public', 'private', 'internal', 'unknown', ''].map((visibility) => {
+    const run = spawnSync('bash', ['-c', `visibility=${JSON.stringify(visibility)}\n${block}`], { encoding: 'utf8', timeout: 5000 });
     assert.ifError(run.error);
-    assert.equal(run.status, visibility === 'public' ? 0 : 1, 'only public visibility may pass publication');
-  }
+    assert.ok([0, 1].includes(run.status), 'visibility shell must complete without syntax or runtime setup errors');
+    return run.status;
+  });
+  assert.deepEqual(results, [0, 1, 1, 1, 1], 'only public visibility may pass publication');
 }
 
 test('property: the real publication shell rejects every visibility except public without changing it', async () => {
   const workflow = source('.github/workflows/ci.yml');
   visibilityRule(workflow);
   assert.doesNotMatch(workflow, /gh api[^\n]*(?:-X|--method)\s+(?:PATCH|PUT|POST)/);
-  await throwMutant('b3872db', () => visibilityRule(workflow.replace('"$visibility" != public', '"$visibility" == private')), /must require/);
+  await throwMutant('b3872db', () => visibilityRule(replaceUnique(workflow, { id: 'b3872db',
+    before: '"$visibility" != public', after: '"$visibility" == private' })), /only public visibility may pass publication/);
   console.log('mutant killed: b3872db allowing unknown package visibility');
 });
 
 async function versionRule(workflow) {
-  const statement = /assert\.strictEqual\(process\.env\.APP_VERSION, process\.env\.EXPECTED_APP_VERSION\);/.exec(workflow);
-  assert.ok(statement, 'published image version must use strict equality to the expected build version');
-  await check('published version equality', gen.oneOf('main-abcdef0', '1.0.0', '1.0.0-rc.1', '2.12.4-rc.21'), async (expected) => {
+  const block = enclosingBlock(workflow,
+    '            -e EXPECTED_APP_VERSION "$published_image" -e \'\n', "\n          '\n", 'version-block');
+  // 整个真实 Node 块仍执行；文件清单夹具在同一个 VM realm 创建，避免跨 realm 数组误报。
+  const imageFiles = { '/app': ['docker-entrypoint.sh', 'node_modules', 'package-lock.json', 'package.json', 'scripts', 'src', 'web'],
+    '/app/scripts': ['ci-backend.sh', 'grant-admin.js'] };
+  const prefix = `const require = (name) => name === 'node:fs' ? { readdirSync: (directory) => (${JSON.stringify(imageFiles)})[directory] } : realRequire(name);\nrequire.resolve = realRequire.resolve;\n`;
+  const results = [];
+  for (const expected of ['main-abcdef0', '1.0.0', '1.0.0-rc.1', '2.12.4-rc.21']) {
     for (const actual of [expected, `${expected}-wrong`, '', 'main-wrong']) {
-      const execute = () => vm.runInNewContext(statement[0], { assert, process: { env: { APP_VERSION: actual, EXPECTED_APP_VERSION: expected } } });
-      if (actual === expected) execute();
-      else assert.throws(execute, { code: 'ERR_ASSERTION' });
+      let accepted = true;
+      try { vm.runInNewContext(prefix + block, { realRequire: require, process: { env: { APP_VERSION: actual, EXPECTED_APP_VERSION: expected } } }); }
+      catch (error) { if (error.code !== 'ERR_ASSERTION') throw error; accepted = false; }
+      results.push({ expected, actual, accepted });
     }
-  }, { runs: 8 });
+  }
+  assert.deepEqual(results.map((run) => run.accepted), results.map((run) => run.actual === run.expected),
+    'only expected version may pass publication');
 }
 
 test('property: published main, release and prerelease image versions must match exactly', async () => {
   const workflow = source('.github/workflows/ci.yml');
   await versionRule(workflow);
-  await rejectMutant('bd82e60', () => versionRule(workflow.replace('assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
-    'assert.match(process.env.APP_VERSION, /^\\d+\\.\\d+\\.\\d+/);')), /strict equality/);
+  await rejectMutant('bd82e60', () => versionRule(replaceUnique(workflow, { id: 'bd82e60',
+    before: 'assert.strictEqual(process.env.APP_VERSION, process.env.EXPECTED_APP_VERSION);',
+    after: 'assert.match(process.env.APP_VERSION, /^\\d+\\.\\d+\\.\\d+/);' })), /only expected version may pass publication/);
   console.log('mutant killed: bd82e60 version prefix/format check instead of equality');
 });
 
@@ -139,6 +161,7 @@ function deploymentProbe() {
     } };
     return require(name);
   };
+  imports.resolve = require.resolve;
   const load = vm.runInNewContext(`(function (require, __dirname, __filename) {\n${fs.readFileSync(__filename, 'utf8')}\nreturn { visibilityRule, versionRule };\n})`, { console });
   return { ...load(imports, __dirname, __filename), shell, node };
 }
@@ -181,5 +204,22 @@ test('regression: broken enclosing anchors are invalid mutations even with a per
   for (const run of [() => probe.visibilityRule(''), () => probe.versionRule('')]) {
     await assert.rejects(() => rejectMutant('missing-deployment-block', run, () => true), { code: 'invalid_mutant' });
   }
+  const workflow = source('.github/workflows/ci.yml');
+  for (const [start, run] of [
+    ['          visibility=$(gh api "$package_api" --jq \'.visibility\')\n', (text) => probe.visibilityRule(text)],
+    ['            -e EXPECTED_APP_VERSION "$published_image" -e \'\n', (text) => probe.versionRule(text)],
+  ]) {
+    for (const broken of [workflow.replace(start, ''), workflow + start, workflow.replace(start, 'changed-anchor\n')]) {
+      await assert.rejects(() => rejectMutant('broken-deployment-block', () => run(broken), () => true), { code: 'invalid_mutant' });
+    }
+  }
   assert.equal(probe.shell.length + probe.node.length, 0, 'extraction failures provide no execution evidence');
+});
+
+test('regression: missing, duplicate or changed mutation targets are never kill evidence', async () => {
+  const { replaceUnique } = require('./mutants');
+  for (const text of ['missing', 'target target', 'changed-target']) {
+    const change = { id: 'bad-deployment-target', before: text === 'changed-target' ? 'original-target' : 'target', after: 'unsafe' };
+    await assert.rejects(() => rejectMutant(change.id, () => replaceUnique(text, change), () => true), { code: 'invalid_mutant' });
+  }
 });

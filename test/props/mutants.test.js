@@ -33,5 +33,5 @@ test('regression: a surviving mutant or unrelated error is not regression eviden
   }), { code: 'ERR_ASSERTION' });
   await assert.rejects(() => rejectMutant('bad-anchor', async () => {
     assert.fail('unique browser mutant anchor: bad-anchor');
-  }), { code: 'ERR_ASSERTION' });
+  }), { code: 'invalid_mutant' });
 });
