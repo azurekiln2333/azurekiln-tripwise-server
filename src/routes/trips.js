@@ -163,6 +163,9 @@ function updateTrip(ctx) {
   if (tripTooLarge(ctx, trip)) return;
   const parsed = parseTripBody(ctx.body || {}, true);
   if (parsed.error) return badRequest(ctx, parsed.error);
+  for (const key of ['startDate', 'endDate']) {
+    if (parsed.value[key]) parsed.value[key] = parsed.value[key].toISOString().slice(0, 10);
+  }
   Object.assign(trip, parsed.value);
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
