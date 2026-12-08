@@ -798,12 +798,12 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 }
 .dlg[open] { display: flex; flex-direction: column; animation: pop .2s var(--ease); }
 .dlg::backdrop { background: var(--scrim); }
-.dlg-head { display: flex; align-items: flex-start; gap: 12px; padding: 22px 24px 8px; }
+.dlg-head { display: flex; flex: 0 0 auto; align-items: flex-start; gap: 12px; padding: 22px 24px 8px; }
 .dlg-head .od-fill h2 { font-size: 20px; font-weight: 800; line-height: 1.35; }
 .dlg-head .od-fill p { margin-top: 4px; font-size: 14px; color: var(--muted); }
 .dlg-head .icon-btn { margin: -8px -10px 0 0; }
-.dlg-body { padding: 12px 24px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
-.dlg-foot { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; padding: 16px 24px 22px; }
+.dlg-body { flex: 1 1 auto; min-height: 0; padding: 12px 24px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.dlg-foot { display: flex; flex: 0 0 auto; gap: 10px; justify-content: flex-end; flex-wrap: wrap; padding: 16px 24px 22px; }
 .dlg-sm { width: min(420px, calc(100vw - 24px)); }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 16px; font-size: 14px; }
 .kv dt { color: var(--muted); }
