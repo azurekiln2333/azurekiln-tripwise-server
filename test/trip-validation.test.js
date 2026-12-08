@@ -8,9 +8,9 @@ const { openStore } = require('../src/store');
 
 if (bailWithoutDatabase()) return;
 
-async function setup(t) {
+async function setup(t, initialData = null) {
   const account = 'trip-validation@example.com';
-  const server = await startServer({ seed: { admins: [{ account, password: '123456' }] } });
+  const server = await startServer({ seed: { admins: [{ account, password: '123456' }] } }, initialData);
   t.after(() => server.stop());
   let token;
   async function api(method, pathname, body) {
@@ -92,4 +92,68 @@ for (const [field, value] of [['startDate', '2090-01-11'], ['endDate', '2089-12-
     assert.equal(sameDay.status, 200);
     assert.equal(sameDay.body.trip.startDate, sameDay.body.trip.endDate);
   });
+}
+
+const PACKING_NAMES = [
+  '身份证 / 护照', '充电器与充电宝', '换洗衣物', '舒适步行鞋', '洗漱包',
+  '常用药', '防晒霜', '雨伞', '水杯', '相机 / 存储卡',
+];
+const TRIP_BYTE_LIMIT = 4 * 1024 * 1024;
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+
+function packingFixture(character, expandedBytes) {
+  const trip = {
+    id: 'packing-boundary', userId: 'seed-admin-trip-validation@example.com',
+    title: '行李边界', destination: '京都', startDate: '2090-01-01', endDate: '2090-01-10',
+    note: '', budget: null, activities: [], todos: [],
+    packing: [{ id: 'existing-passport', name: PACKING_NAMES[0], done: true },
+      { id: 'custom-item', name: '手绘地图', done: true }],
+    expenses: [], bookings: [], journal: [], members: [],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  // UUID 与 ISO 时间长度固定；按完整最终记录分配字节，不把请求体当作新增行李。
+  const expanded = { ...trip, packing: [...trip.packing, ...PACKING_NAMES.slice(1).map((name) => ({
+    id: '00000000-0000-4000-8000-000000000000', name, done: false,
+  }))] };
+  const remaining = expandedBytes - bytes(expanded);
+  const width = Buffer.byteLength(character);
+  trip.note = character.repeat(Math.floor(remaining / width)) + 'x'.repeat(remaining % width);
+  assert.equal(bytes({ ...expanded, note: trip.note }), expandedBytes);
+  assert.ok(bytes(trip) < TRIP_BYTE_LIMIT);
+  return trip;
+}
+
+for (const character of ['x', '字']) {
+  for (const offset of [-1, 0, 1]) {
+    test(`packing template checks complete UTF-8 record at cap ${offset} with ${character}`, async (t) => {
+      const trip = packingFixture(character, TRIP_BYTE_LIMIT + offset);
+      const { server, api, persisted } = await setup(t, { trips: [trip] });
+      assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, trip);
+      const result = await api('POST', `/api/trips/${trip.id}/packing/template`, {});
+      let expected = trip;
+      if (offset > 0) {
+        assert.equal(result.status, 413);
+        assert.equal(result.body.error, 'trip_too_large');
+        assert.match(result.body.error_description, /4 MB/);
+      } else {
+        assert.equal(result.status, 200);
+        expected = result.body.trip;
+        assert.equal(bytes(expected), TRIP_BYTE_LIMIT + offset);
+        assert.deepEqual(expected.packing.slice(0, 2), trip.packing);
+        assert.deepEqual(expected.packing.slice(2).map((item) => item.name), PACKING_NAMES.slice(1));
+        assert.ok(expected.packing.slice(2).every((item) => item.done === false && /^[0-9a-f-]{36}$/.test(item.id)));
+        assert.equal(new Set(expected.packing.map((item) => item.id)).size, expected.packing.length);
+        const repeated = await api('POST', `/api/trips/${trip.id}/packing/template`, {});
+        assert.equal(repeated.status, 200);
+        assert.deepEqual(repeated.body.trip.packing, expected.packing);
+        expected = repeated.body.trip;
+        assert.equal(bytes(expected), TRIP_BYTE_LIMIT + offset);
+      }
+      assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, expected);
+      assert.deepEqual(await persisted(trip.id), expected);
+      await server.restart();
+      assert.deepEqual((await api('GET', `/api/trips/${trip.id}`)).body.trip, expected);
+      assert.equal((await api('GET', '/api/health')).status, 200);
+    });
+  }
 }
