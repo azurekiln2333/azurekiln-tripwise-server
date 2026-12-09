@@ -119,12 +119,12 @@ test('SSO navigation only accepts the two server-whitelisted destinations', asyn
   assert.equal(api.assignments[1], 'https://trip.example.com/api/auth/oidc/login?next=%2F');
 });
 
-test('auth config caches, supports force and reconnect, and only 404 uses legacy methods', async () => {
+test('auth config caches, supports force and reconnect, and never falls back to hidden methods', async () => {
   let calls = 0;
   const api = loadApi({ href: 'https://trip.example.com/', fetchImpl: (url) => {
     if (url.endsWith('/health')) return healthy();
     calls++;
-    return response(404, { error: 'not_found' });
+    return response(200, { authMode: 'local', methods: { password: true, register: false, huawei: true, sso: false }, sso: null });
   } });
   await api.TW.connect();
   assert.equal((await api.TW.authConfig()).methods.huawei, true);
@@ -135,6 +135,8 @@ test('auth config caches, supports force and reconnect, and only 404 uses legacy
   await api.TW.connect();
   await api.TW.authConfig();
   assert.equal(calls, 3);
+  api.context.fetch = async () => response(404, { error: 'not_found' });
+  await assert.rejects(api.TW.authConfig({ force: true }), { code: 'not_found' });
   api.context.fetch = async () => response(503, { error: 'unavailable' });
   await assert.rejects(api.TW.authConfig({ force: true }), { code: 'unavailable' });
   await api.TW.useDemo();

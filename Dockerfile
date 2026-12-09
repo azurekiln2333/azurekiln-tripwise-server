@@ -24,6 +24,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY src/ ./src/
 COPY web/ ./web/
 # C2 提供 grant-admin.js；白名单中的 ci-backend.sh 保证 C2 合并前目录非空。
+# src/catalog.js 读取 web/assets/destinations.js，所以 web/ 必须随镜像发布。
 COPY scripts/ ./scripts/
 COPY --chmod=0755 docker-entrypoint.sh ./docker-entrypoint.sh
 RUN command -v setpriv
