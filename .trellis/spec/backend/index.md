@@ -58,7 +58,7 @@ module.exports = { registerRoutes };
 - Request handlers do not call `db.flush()`: `server.js` holds the response, commits all dirty rows in one transaction, then sends it. Code outside a request (startup, timers, scripts) must `await db.flush()` itself.
 - A commit that still fails after retries returns `503 storage_unavailable` and the process exits non-zero (fail-stop); the restart reloads from the database. Never reload or roll back memory in-process: other requests share it.
 - Only one instance may use a database: `db.init()` takes a PostgreSQL advisory lock / MySQL `GET_LOCK`. Plain `openStore(url).connect()` + `readAll()` takes no lock and is safe for read-only checks while the service runs.
-- Startup migrations are additive and idempotent (`migrate()` in `db.js` fills missing keys/fields; `src/store/schema.js` holds versioned DDL). Never remove or rename existing record fields — the Flutter / HarmonyOS clients read them. List order is insertion order (`seq` column); do not depend on primary-key order.
+- Startup initialization is idempotent: `db.js` `migrate()` initializes settings defaults and the one-time destination seed marker; user fields are initialized by `createUser()`, not backfilled from an undeployed format. `src/store/schema.js` holds versioned DDL. Never remove or rename live record fields — the Flutter / HarmonyOS clients read them. List order is insertion order (`seq` column); do not depend on primary-key order.
 - Column type for documents is `TEXT` / `LONGTEXT`, not `jsonb` / `JSON` (NUL characters). MySQL tables use `utf8mb4_0900_bin` so uniqueness matches JS `===`.
 
 ## Security rules
@@ -77,7 +77,7 @@ module.exports = { registerRoutes };
 
 - Static serving, environment and reusable test-server contracts: [static-hosting.md](./static-hosting.md).
 - Docker, Compose, Watchtower, publication and deployment safety: [container-deployment.md](./container-deployment.md).
-- 管理 API、审计、本地会话吊销、初始化码、登录方式与 OIDC：[platform-auth-admin.md](./platform-auth-admin.md)。
+- 管理 API、审计、本地会话吊销、初始管理员、登录方式与 OIDC：[platform-auth-admin.md](./platform-auth-admin.md)。
 - 异步哈希后的实时身份、令牌与权限复核：[async-auth.md](./async-auth.md)。
 - 属性变异的真实执行、SQL 夹具清理与错误分类：[property-fixtures.md](./property-fixtures.md)。
 

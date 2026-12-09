@@ -21,6 +21,7 @@ web/
 ├── admin.html              Admin shell: sidebar, crumb, theme select; loads api.js → admin-api.js → admin.js
 ├── share.html              Read-only shared trip page (snapshot in URL fragment, noindex)
 └── assets/
+    ├── destinations.js     Sole catalog data copy: CommonJS for src/catalog.js, TW_CORE for browser demo
     ├── api.js              window.TW: connection state, session, fetch wrapper, auth (password / Huawei / SSO), demo backend
     ├── app.js              User app views and hash router
     ├── admin-api.js        window.TW.admin: /api/admin/* client + demo adapter over TW.demoAdmin
@@ -49,7 +50,7 @@ docs/
 - **One owner per file.** `api.js`, `app.js`, `index.html`, `share.*` and `style.css` belong to the user app. `admin.*` and `admin-api.js` belong to the admin panel. A change that needs both sides touches the API client first, then the views.
 - **New page-level feature:** add a view function and a route entry in the page's script; add styles to that page's stylesheet; promote a style to `style.css` only when both apps use it.
 - **New admin endpoint:** add the method to both the `remote` and `demo` objects in `admin-api.js`. If demo can't support it, reject with `demo_unsupported`. Then cover the request shape in `test/web-admin-api.test.js`.
-- **Exports:** only what other files use is attached to `window.TW` / `window.TW.admin`. Test-only internals go on a clearly named object (e.g. `window.TWAdminInternals`) and are never used by views.
+- **Exports:** attach only surfaces used by other files to `window.TW` / `window.TW.admin`. Expose test-only internals by source replacement inside the Node vm tests, never through a global shipped to the page.
 - **Assets:** images go in `assets/stock/` with an entry in `credits.json`. Don't hotlink remote images; the CSP allows `img-src 'self' data: blob:` only. URL paths in CSS `url(...)` are resolved relative to the stylesheet (e.g. `url("stock/login.jpg")` in `assets/style.css`); avoid repeating the `assets/` prefix.
 
 ---
@@ -57,7 +58,7 @@ docs/
 ## Naming Conventions
 
 - Files: lowercase, hyphenated (`admin-api.js`). Stylesheet names match their page (`admin.css` ↔ `admin.html`).
-- Globals: `window.TW` (user API), `window.TW.admin` (admin API). Nothing else on `window` except test internals.
+- Globals: `window.TW` (user API), `window.TW.admin` (admin API), `window.TW_CORE.kDestinations` (shared seed catalog), `window.TripShare` (share dialog). Tests may expose view functions only by rewriting the source inside their vm sandbox; do not ship test-only globals.
 - Storage keys: `tw.` prefix plus a dotted name (`tw.session.remote@<base>`, `tw.theme`). Demo-only keys contain `demo`.
 - DOM hooks: `data-act` (user app), `data-action` (admin), `data-nav` (navigation). IDs only for landmarks (`#app`, `#admin-main`).
 - CSS: design tokens are `--kebab-case` on `:root`. Layout primitives use the `od-` prefix. Page-scoped classes use the page prefix (`.admin-*`, `.share-*`).

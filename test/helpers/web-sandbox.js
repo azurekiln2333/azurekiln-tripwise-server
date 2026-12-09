@@ -22,6 +22,11 @@ function response(status, data) {
   return { ok: status >= 200 && status < 300, status, json: async () => data };
 }
 
+// 资产按文件名执行；destinations.js 只挂数据到 window.TW_CORE，api.js 之后按需读取。
+function runAsset(context, name) {
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../../web/assets', name), 'utf8'), context, { filename: name });
+}
+
 function loadApi({ href = 'http://localhost:17652/', fetchImpl, storage = {}, sessionStorage: tabStorage = {} } = {}) {
   const requests = [];
   const replacements = [];
@@ -42,7 +47,8 @@ function loadApi({ href = 'http://localhost:17652/', fetchImpl, storage = {}, se
     crypto: { randomUUID }, console,
   });
   context.window = context;
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../../web/assets/api.js'), 'utf8'), context, { filename: 'api.js' });
+  runAsset(context, 'destinations.js');
+  runAsset(context, 'api.js');
   return { TW: context.TW, context, location, requests, replacements, assignments, localStorage, sessionStorage };
 }
 
