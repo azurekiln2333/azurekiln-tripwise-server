@@ -284,6 +284,23 @@ Boundary: no main checkout/push, no PR comments, no baseline trips-date fix, no 
 
 Quality/spec judgment: the CLI already documents `[repo=.]`; this repair implements that existing contract rather than designing a new interface. Keep the executable signature/default and real-CLI regression together; no spec or cross-layer/product changes are needed or authorized. All test/build/install/benchmark/package execution remains CI-only. No reset, checkout overwrite, main merge/push or PR comment.
 
+## C / PR #19 review repair — 2026-12-08
+
+Scope: only the two independent-review P2 test/oracle findings at frozen `f1b46e2`. Runtime `newapi/gpt-6.1-sol`, thinking `max`; owned worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-bug-props-20261206`, branch `feat/tw-bug-props`. No local tests, builds, installation or browser runs; CI-only instructions above supersede historical local validation commands.
+
+- [x] Read AGENTS first, manifests/references, task PRD/design/implement/rebase-sql/bug-map, all backend/frontend/guides specs, three active tasks and related archived contracts, all src/web/interfaces/schema/scripts/config/tests and complete PR diff in this new session. Per-file ledger: external `fix19/read-ledger.md`; no inherited-read claim.
+- [x] Verify approved main `3f8bb7c68bd558d72f5e1ec867bae755d417c111` / CI 47987778976 completed success; merge only that main as `46721ae`, no conflicts. Preserve formal #16/F behavior, SIGTERM10000, always cleanup and image e2e dependency.
+- [x] P2(1) tests-only commit `c1c3c73` → push47999957637 / PR47999965782 real red on both databases; inspected exact extraction-assertion failures, not syntax/import failures.
+- [x] P2(1) minimal fix `a881e35` → push48001785456 / PR48001796901 all required jobs green. Stable enclosing blocks execute the same5/16 matrices, independent of mutated predicate/assertion; invalid anchors cannot count kills. Delegating interpreter probes prove actual unsafe outcomes.
+- [x] P2(2) tests-only commit `20ee2b0` → push48002642603 / PR48002653091 real red on both databases. Exactly **five** new lifecycle registrations, all target failures confirmed in PR log.
+- [x] P2(2) minimal fix `e910454` → push48004267194 / PR48004274156 all required jobs green. Cache same close Promise, attempt all cleanup stages, retain original/error chain, restore managed env independently, bypass kill matcher for fixture cleanup failures (even alongside mutant flush mismatch).
+- [x] Static trellis-check: repair paths remain test/props plus task records/own journal; no product/web/workflow/package/shared-harness edits. `git diff --check` clean, existing16props and4TODO retained, no runtime outputs or attribution trailers. Baseline demo rename left unchanged.
+- [x] Update bug-map evidence; supersede original invalid `b3872db`/`bd82e60` red claims with R4. Preserve concrete oracle/cleanup contracts for spec owner (spec files outside repair ownership).
+- [ ] Push documentation checkpoint and verify exact final SHA's push+PR PostgreSQL/MySQL/Chromium/docker-smoke all success; image/release explicitly skipped. Final freeze SHA/run IDs go to external handoff and coordinator to avoid self-referential documentation commits.
+- [ ] Fresh Pi independent review of repaired frozen head — coordinator gate, not this implementation session. Do not self-approve, merge main, archive parent or clean unrelated branches/worktrees.
+
+Code-head evidence at `e910454`:55files per database, all16property files, smoke120/0 each, Chromium8passed + cleanup verifier, Compose8/8 and both Docker database runtime/restart/instance-lock checks. External handoff: `E:/MyNewProjects/Temp/azurekiln-tripwise-server-handoff-20261208/fix19/implementation-handoff.md`.
+
 ## E approved B/main integration delivery — 2026-12-08
 
 - [x] Preserve E `5b11f1f` and merge only approved B/main `2805d371` after exact
