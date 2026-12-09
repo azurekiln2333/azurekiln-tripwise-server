@@ -313,6 +313,102 @@ test('demo user writes keep roles and make password and account changes real', a
   assert.equal(renamed.id, created.user.id, '改账号保留同一用户');
 });
 
+async function demoRenameFixture() {
+  const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
+  await api.TW.login('13800138000', 'tripwise');
+  const created = await api.TW.admin.users.create({
+    account: 'member@example.com', nickname: '会话成员', password: 'secret1', role: 'user',
+  });
+  const sessions = [];
+  for (let i = 0; i < 2; i += 1) {
+    await api.TW.login('member@example.com', 'secret1');
+    sessions.push(api.TW.session());
+  }
+  await api.TW.login('13800138000', 'tripwise');
+  return { api, user: created.user, sessions, adminSession: api.TW.session() };
+}
+
+for (const kind of ['access_token', 'refresh_token']) {
+  test('demo account rename revokes every old ' + kind + ' through the real adapter', async () => {
+    const { api, user, sessions, adminSession } = await demoRenameFixture();
+    const updated = (await api.TW.admin.users.update(user.id, { account: ' RENAMED@EXAMPLE.COM ' })).user;
+    assert.equal(updated.account, 'renamed@example.com');
+    for (const key of ['id', 'nickname', 'role', 'disabled']) assert.equal(updated[key], user[key]);
+    assert.equal((await api.TW.me()).id, adminSession.user.id);
+    assert.equal(api.TW.session().access_token, adminSession.access_token);
+    for (const session of sessions) {
+      assert.equal((await api.TW.post('/api/introspect', { token: session[kind] })).active, false);
+    }
+    // 新客户端读取已保存的 demo 数据，并恢复改名前真正签发的会话。
+    const restored = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...api.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(sessions[0]) } });
+    if (kind === 'access_token') {
+      const lost = [];
+      restored.TW.onAuthLost((error) => lost.push(error.code));
+      await assert.rejects(() => restored.TW.me(), { status: 401, code: 'session_expired' });
+      assert.equal(restored.TW.session(), null);
+      assert.deepEqual(lost, ['session_expired']);
+    } else {
+      await assert.rejects(() => restored.TW.post('/api/auth/refresh', { refresh_token: sessions[0].refresh_token }),
+        { status: 401, code: 'invalid_grant' });
+    }
+    await assert.rejects(() => api.TW.login('member@example.com', 'secret1'), { status: 401, code: 'invalid_grant' });
+    assert.equal((await api.TW.login('renamed@example.com', 'secret1')).id, user.id);
+    assert.equal((await api.TW.me()).account, 'renamed@example.com');
+  });
+}
+
+for (const [label, body, active] of [
+  ['nickname only', { nickname: '保留会话' }, true],
+  ['same normalized account', { account: ' MEMBER@EXAMPLE.COM ' }, true],
+  ['password reset', { password: 'secret2' }, false],
+  ['disabled account', { disabled: true }, false],
+]) {
+  test('demo ' + label + ' preserves its established session behavior', async () => {
+    const { api, user, sessions, adminSession } = await demoRenameFixture();
+    await api.TW.admin.users.update(user.id, body);
+    for (const kind of ['access_token', 'refresh_token']) {
+      assert.equal((await api.TW.post('/api/introspect', { token: sessions[0][kind] })).active, active);
+    }
+    assert.equal((await api.TW.me()).id, adminSession.user.id);
+    const stored = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...api.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(sessions[0]) } });
+    assert.equal((await stored.TW.introspect()).active, active);
+  });
+}
+
+for (const kind of ['access_token', 'refresh_token']) {
+  test('an already open demo client observes renamed ' + kind + ' revocation', async () => {
+    const { api: member, user } = await demoRenameFixture();
+    await member.TW.login('member@example.com', 'secret1');
+    const old = member.TW.session();
+    const manager = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1',
+      storage: member.localStorage.snapshot() });
+    // 两个真实 adapter VM 共用同一 localStorage；各自保留已有的模块内 demo 缓存。
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      manager.localStorage[method] = member.localStorage[method];
+    }
+    await manager.TW.login('13800138000', 'tripwise');
+    const adminSession = manager.TW.session();
+    await manager.TW.admin.users.update(user.id, { account: 'renamed@example.com' });
+    assert.equal((await member.TW.post('/api/introspect', { token: old[kind] })).active, false);
+    const saved = JSON.parse(member.localStorage.getItem('tw.demo.db.v1'));
+    assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+    assert.equal(Boolean(saved.tokens[old.access_token]), false);
+    assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+    assert.equal((await manager.TW.post('/api/introspect', { token: adminSession.access_token })).active, true);
+  });
+}
+
+test('rejected duplicate demo rename preserves the account and issued credentials', async () => {
+  const { api, user, sessions } = await demoRenameFixture();
+  await assert.rejects(async () => api.TW.admin.users.update(user.id, { account: '13800138000' }), /该账号已存在/);
+  assert.equal((await api.TW.admin.users.list({ q: 'member@example.com' })).items[0].id, user.id);
+  for (const kind of ['access_token', 'refresh_token']) {
+    assert.equal((await api.TW.post('/api/introspect', { token: sessions[0][kind] })).active, true);
+  }
+});
+
 test('demo destination writes keep drafts, custom ids and daily plan', async () => {
   const api = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1' });
   await api.TW.login('13800138000', 'tripwise');
@@ -572,4 +668,198 @@ test('the admin client stays dependency free and parses as a single IIFE', () =>
   assert.match(adminSource, /^\/\* 行程有谱 · 管理 API 客户端/);
   assert.equal(adminSource.includes('require('), false);
   assert.equal(adminSource.includes('import '), false);
+});
+
+function rejectDemoDatabaseWrites(api) {
+  const key = 'tw.demo.db.v1';
+  const persisted = api.localStorage.getItem(key);
+  const setItem = api.localStorage.setItem;
+  let failures = 0;
+  assert.ok(persisted, 'the demo database was persisted before the write failure');
+  // 只拒绝初始化后的演示库写入，读取仍返回真实旧值，会话存储继续正常工作。
+  api.localStorage.setItem = (name, value) => {
+    if (name === key) { failures++; throw new Error('demo database write rejected'); }
+    return setItem(name, value);
+  };
+  return { key, persisted, failures: () => failures };
+}
+
+for (const operation of ['create', 'update']) {
+  test('demo trip ' + operation + ' survives subsequent requests when database writes fail', async () => {
+    const api = await loadAdmin({ href: 'https://trip.example.com/?demo=1' });
+    await api.TW.login('13800138000', 'tripwise');
+    const before = (await api.TW.get('/api/trips')).trips[0];
+    const fault = rejectDemoDatabaseWrites(api);
+    const body = { title: '保留内存行程', destination: '京都', startDate: '2026-12-20', endDate: '2026-12-22', note: '写入失败后保留备注' };
+    const { trip } = operation === 'create'
+      ? await api.TW.post('/api/trips', body)
+      : await api.TW.put('/api/trips/' + before.id, body);
+    assert.equal(trip.title, body.title, 'the real mutation returned the updated trip');
+    assert.ok(fault.failures() > 0);
+    assert.equal(api.localStorage.getItem(fault.key) === fault.persisted, true, 'persistent reads still return the old snapshot');
+    const listed = (await api.TW.get('/api/trips')).trips.find((item) => item.id === trip.id);
+    assert.equal(listed && listed.title, body.title, 'a subsequent list must retain the successful mutation');
+    const detail = (await api.TW.get('/api/trips/' + trip.id)).trip;
+    assert.equal(detail.title, body.title);
+    assert.equal(detail.note, body.note);
+    assert.equal(api.localStorage.getItem(fault.key) === fault.persisted, true);
+  });
+}
+
+for (const operation of ['login', 'refresh']) {
+  test('new demo ' + operation + ' credentials remain usable when database writes fail', async () => {
+    const api = await loadAdmin({ href: 'https://trip.example.com/?demo=1' });
+    await api.TW.login('13800138000', 'tripwise');
+    const old = api.TW.session();
+    const fault = rejectDemoDatabaseWrites(api);
+    let issued;
+    if (operation === 'login') {
+      await api.TW.login('13800138000', 'tripwise');
+      issued = api.TW.session();
+    } else {
+      issued = await api.TW.post('/api/auth/refresh', { refresh_token: old.refresh_token });
+    }
+    assert.ok(fault.failures() > 0);
+    assert.equal(api.localStorage.getItem(fault.key) === fault.persisted, true);
+    assert.equal(issued.access_token !== old.access_token, true);
+    assert.equal(issued.refresh_token !== old.refresh_token, true);
+    for (const kind of ['access_token', 'refresh_token']) {
+      assert.equal((await api.TW.post('/api/introspect', { token: issued[kind] })).active, true);
+    }
+    assert.equal((await api.TW.me()).id, old.user.id);
+    const rotated = await api.TW.post('/api/auth/refresh', { refresh_token: issued.refresh_token });
+    assert.equal((await api.TW.post('/api/introspect', { token: rotated.access_token })).active, true);
+    assert.equal((await api.TW.post('/api/introspect', { token: rotated.refresh_token })).active, true);
+    assert.equal(api.localStorage.getItem(fault.key) === fault.persisted, true);
+  });
+}
+
+test('demo write fallback still observes a later rename and revocation from another open client', async () => {
+  const { api: member, user } = await demoRenameFixture();
+  await member.TW.login('member@example.com', 'secret1');
+  const old = member.TW.session();
+  const manager = await loadAdmin({ href: 'https://trip.example.com/admin?demo=1', storage: member.localStorage.snapshot() });
+  for (const method of ['getItem', 'setItem', 'removeItem']) manager.localStorage[method] = member.localStorage[method];
+  await manager.TW.login('13800138000', 'tripwise');
+  const adminSession = manager.TW.session();
+  const fault = rejectDemoDatabaseWrites(member);
+  assert.deepEqual(JSON.parse(JSON.stringify(await member.TW.put('/api/favorites', { ids: ['kyoto'] }))), { ids: ['kyoto'] });
+  assert.ok(fault.failures() > 0);
+  assert.equal(member.localStorage.getItem(fault.key) === fault.persisted, true);
+  // 管理员页面仍能写共享存储；一次失败不能永久关闭另一页面的实时刷新。
+  await manager.TW.admin.users.update(user.id, { account: 'renamed@example.com' });
+  const changed = member.localStorage.getItem(fault.key);
+  assert.equal(changed !== fault.persisted, true);
+  for (const kind of ['access_token', 'refresh_token']) {
+    assert.equal((await member.TW.post('/api/introspect', { token: old[kind] })).active, false);
+  }
+  assert.equal(member.localStorage.getItem(fault.key) === changed, true, 'the old page must not restore its pending snapshot over the rename');
+  assert.equal((await manager.TW.post('/api/introspect', { token: adminSession.access_token })).active, true);
+});
+
+for (const [state, pauseAt] of [['cached request', 1], ['initial database load', 2]]) {
+  test('a demo ' + state + ' cannot write back a snapshot captured before another client renamed its user', async () => {
+    const { api: manager, user, sessions } = await demoRenameFixture();
+    const old = sessions[0];
+    const adminSession = manager.TW.session();
+    const member = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+      storage: { ...manager.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(old) } });
+    for (const method of ['getItem', 'setItem', 'removeItem']) member.localStorage[method] = manager.localStorage[method];
+    // 热客户端先真正读完当前 S0；新客户端保持 db 尚未加载。两者均没有写入故障。
+    if (state === 'cached request') assert.equal((await member.TW.me()).id, user.id);
+    const getItem = manager.localStorage.getItem;
+    const key = 'tw.demo.db.v1';
+    const before = JSON.parse(getItem(key));
+    assert.equal(before.users.find((item) => item.id === user.id).account, 'member@example.com');
+    for (const kind of ['access_token', 'refresh_token']) assert.equal(Boolean(before.tokens[old[kind]]), true);
+    let reads = 0;
+    let triggered = 0;
+    let renamed;
+    member.localStorage.getItem = (name) => {
+      const snapshot = getItem(name);
+      if (name === key && ++reads === pauseAt) {
+        triggered++;
+        // admin.users.update 实际调用的同步入口；在旧读取返回前真实保存改名及吊销。
+        const result = manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+        const saved = JSON.parse(getItem(key));
+        renamed = { id: result.id, account: saved.users.find((item) => item.id === user.id).account,
+          accessPresent: Boolean(saved.tokens[old.access_token]), refreshPresent: Boolean(saved.tokens[old.refresh_token]) };
+      }
+      return snapshot;
+    };
+    // 热缓存停在 reloadDemo 的读取；首次加载停在 loadDb 的第二次读取，避免前次重读绕过窗口。
+    await member.TW.post('/api/introspect', { token: old.access_token });
+    assert.equal(triggered, 1, 'the shared storage read must actually interleave with a real rename');
+    assert.deepEqual(renamed, { id: user.id, account: 'renamed@example.com', accessPresent: false, refreshPresent: false });
+    const after = JSON.parse(getItem(key));
+    assert.equal(after.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+    assert.equal(Boolean(after.tokens[old.access_token]), false);
+    assert.equal(Boolean(after.tokens[old.refresh_token]), false);
+    for (const kind of ['access_token', 'refresh_token']) {
+      assert.equal((await member.TW.post('/api/introspect', { token: old[kind] })).active, false);
+    }
+    await assert.rejects(() => member.TW.me(), { status: 401, code: 'session_expired' });
+    assert.equal(member.TW.session(), null);
+    assert.equal((await manager.TW.me()).id, adminSession.user.id);
+  });
+}
+
+async function warmSharedDemoClients() {
+  const { api: manager, user, sessions } = await demoRenameFixture();
+  const old = sessions[0];
+  const member = await loadAdmin({ href: 'https://trip.example.com/?demo=1',
+    storage: { ...manager.localStorage.snapshot(), 'tw.session.demo': JSON.stringify(old) } });
+  for (const method of ['getItem', 'setItem', 'removeItem']) member.localStorage[method] = manager.localStorage[method];
+  assert.equal((await member.TW.me()).id, user.id);
+  return { manager, member, user, old };
+}
+
+test('explicit demo reset still replaces a newer snapshot saved by another client', async () => {
+  const { manager, member, user } = await warmSharedDemoClients();
+  manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+  assert.equal(JSON.parse(manager.localStorage.getItem('tw.demo.db.v1')).users.find((item) => item.id === user.id).account, 'renamed@example.com');
+  member.TW.resetDemo();
+  const saved = JSON.parse(manager.localStorage.getItem('tw.demo.db.v1'));
+  assert.equal(saved.users.length, 1);
+  assert.equal(saved.users[0].account, member.TW.DEMO_ACCOUNT.account);
+  assert.equal(saved.users.some((item) => item.id === user.id), false);
+  assert.equal(Object.keys(saved.tokens).length, 0);
+  assert.equal(member.TW.session(), null);
+  const signedIn = await member.TW.login(member.TW.DEMO_ACCOUNT.account, member.TW.DEMO_ACCOUNT.password);
+  assert.equal(signedIn.id, saved.users[0].id);
+  assert.equal((await member.TW.me()).id, signedIn.id);
+});
+
+test('pending demo memory cannot overwrite an observed rename when storage becomes writable', async () => {
+  const { manager, member, user, old } = await warmSharedDemoClients();
+  const setItem = member.localStorage.setItem;
+  const fault = rejectDemoDatabaseWrites(member);
+  assert.deepEqual(JSON.parse(JSON.stringify(await member.TW.put('/api/favorites', { ids: ['kyoto'] }))), { ids: ['kyoto'] });
+  assert.ok(fault.failures() > 0);
+  assert.equal(member.localStorage.getItem(fault.key) === fault.persisted, true);
+  member.localStorage.setItem = setItem;
+  const getItem = manager.localStorage.getItem;
+  let triggered = false;
+  member.localStorage.getItem = (name) => {
+    const snapshot = getItem(name);
+    if (name === fault.key && !triggered) {
+      triggered = true;
+      manager.TW.demoAdmin.saveUser({ id: user.id, account: 'renamed@example.com' });
+      const saved = JSON.parse(getItem(fault.key));
+      assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+      assert.equal(Boolean(saved.tokens[old.access_token]), false);
+      assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+    }
+    return snapshot;
+  };
+  // 首个读取仍返回 S0，待保存的 S1 必须在重试前检查已可见的 S2。
+  await member.TW.post('/api/introspect', { token: old.access_token });
+  assert.equal(triggered, true);
+  const saved = JSON.parse(getItem(fault.key));
+  assert.equal(saved.users.find((item) => item.id === user.id).account, 'renamed@example.com');
+  assert.equal(Boolean(saved.tokens[old.access_token]), false);
+  assert.equal(Boolean(saved.tokens[old.refresh_token]), false);
+  await assert.rejects(() => member.TW.me(), { status: 401, code: 'session_expired' });
+  assert.equal((await member.TW.login('renamed@example.com', 'secret1')).id, user.id);
+  assert.equal((await member.TW.me()).id, user.id);
 });
