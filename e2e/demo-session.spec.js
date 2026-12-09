@@ -54,10 +54,12 @@ test('demo admin account rename expires the member session and keeps the admin s
       const bounds = save && save.getBoundingClientRect();
       timeline.push({
         kind, at: Math.round(performance.now()), target: target && target.tagName,
+        targetId: target && target.id, focusedId: document.activeElement?.id,
         action: target && target.closest('[data-action]')?.dataset.action,
         dialogTarget: target === dialog, open: dialog.open,
         title: dialog.querySelector('h2')?.textContent,
         accountInput: dialog.querySelector('#edit-account')?.value,
+        nicknameInput: dialog.querySelector('#edit-nickname')?.value,
         account: user && user.account,
         oldAccessPresent: Boolean(stored.tokens[session.access_token]),
         oldRefreshPresent: Boolean(stored.tokens[session.refresh_token]),
@@ -66,7 +68,7 @@ test('demo admin account rename expires the member session and keeps the admin s
         saveBounds: bounds && [bounds.x, bounds.y, bounds.width, bounds.height],
       });
     };
-    for (const name of ['pointerdown', 'pointerup', 'click', 'keydown', 'submit', 'cancel', 'close']) {
+    for (const name of ['pointerdown', 'pointerup', 'click', 'keydown', 'beforeinput', 'input', 'focusin', 'focusout', 'submit', 'cancel', 'close']) {
       document.addEventListener(name, (event) => record(name, event), true);
     }
     const setItem = Storage.prototype.setItem;
