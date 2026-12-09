@@ -1275,6 +1275,91 @@
     return reply(200, { itinerary: demoItinerary(p.text, p.locale), model: 'demo-sample' });
   });
 
+  function validDemoPlan(value) {
+    const exact = (object, required, optional = []) => object && typeof object === 'object' && !Array.isArray(object)
+      && required.every((key) => Object.hasOwn(object, key)) && Object.keys(object).every((key) => required.includes(key) || optional.includes(key));
+    const text = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && (min === 0 || v.trim());
+    if (!exact(value, ['destination', 'title', 'overview', 'days']) || !text(value.destination, 1, 120)
+      || !text(value.title, 1, 120) || !text(value.overview, 1, 1000) || !Array.isArray(value.days)
+      || value.days.length < 1 || value.days.length > 14) return false;
+    let total = 0;
+    return value.days.every((day, index) => {
+      if (!exact(day, ['dayIndex', 'activities']) || day.dayIndex !== index || !Array.isArray(day.activities)
+        || !day.activities.length || day.activities.length > 8) return false;
+      total += day.activities.length;
+      return total <= 60 && day.activities.every((a) => exact(a, ['title', 'time', 'type'], ['note'])
+        && text(a.title, 1, 120) && ACTIVITY_TYPES.includes(a.type)
+        && (a.time === null || typeof a.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(a.time))
+        && (a.note == null || text(a.note, 0, 300)));
+    });
+  }
+
+  function demoPlanItinerary(message, locale) {
+    const itinerary = demoItinerary(message, locale);
+    itinerary.title = itinerary.title.slice(0, 120).trim();
+    itinerary.overview = itinerary.overview.slice(0, 1000).trim();
+    let remaining = 60;
+    // 目录比方案的限制宽；只裁剪本接口的派生结果，并为后续每天预留一项。
+    itinerary.days = itinerary.days.slice(0, 14).map((day, index, days) => {
+      const limit = Math.min(8, remaining - (days.length - index - 1));
+      const activities = day.activities.slice(0, limit).map((activity) => ({
+        ...activity, title: activity.title.slice(0, 120).trim(),
+        note: activity.note === null ? null : activity.note.slice(0, 300).trim(),
+      }));
+      // 合法目录允许空日；仅为新方案补活动，保留目录和旧生成接口的原样结果。
+      if (!activities.length) activities.push({
+        title: /^en/i.test(locale || '') ? 'Free time' : '自由活动', time: null, type: 'free', note: null,
+      });
+      remaining -= activities.length;
+      return { dayIndex: index, activities };
+    });
+    return itinerary;
+  }
+
+  function demoPlanChat(message, current, locale) {
+    if (!current) return { reply: '已用本地目录生成演示方案。可以继续修改第二天的活动或加一天。', itinerary: demoPlanItinerary(message, locale) };
+    const next = clone(current);
+    const dayMatch = /第\s*([^\s，,。；;]+)\s*天/.exec(message);
+    const numeral = dayMatch && dayMatch[1];
+    const requestedDay = numeral && (/^\d{1,2}$/.test(numeral) ? Number(numeral)
+      : numeral === '十' ? 10 : /^十[一二三四]$/.test(numeral) ? 10 + CN_NUM[numeral[1]] : CN_NUM[numeral]);
+    if (dayMatch && (!Number.isInteger(requestedDay) || requestedDay < 1 || requestedDay > next.days.length)) {
+      return { reply: '演示方案无法识别这个天数或超出当前方案范围，原方案未改动。', itinerary: next };
+    }
+    const day = dayMatch ? requestedDay - 1 : 0;
+    const title = /博物馆/.test(message) ? '博物馆' : /咖啡馆/.test(message) ? '咖啡馆' : null;
+    if (title && next.days[day]) {
+      // 只替换指定天的首项，其余活动（包括手工编辑）原样保留。
+      Object.assign(next.days[day].activities[0], { title: next.destination.slice(0, 120 - title.length) + title, type: title === '咖啡馆' ? 'food' : 'sightseeing', note: '离线演示示例，请自行确认开放时间。' });
+      return { reply: '演示方案已把第 ' + (day + 1) + ' 天首项改为' + title + '，其它安排保留。', itinerary: next };
+    }
+    const total = next.days.reduce((sum, entry) => sum + entry.activities.length, 0);
+    if (/加一天|增加一天/.test(message) && next.days.length < 14 && total < 60) {
+      next.days.push({ dayIndex: next.days.length, activities: [{ title: ('自由探索' + next.destination).slice(0, 120), time: null, type: 'free', note: '离线演示新增的一天。' }] });
+      return { reply: '演示方案已增加一天，其它安排保留。', itinerary: next };
+    }
+    return { reply: '离线演示仅支持指定某天改去博物馆、咖啡馆，或加一天；当前方案未改动。', itinerary: next };
+  }
+
+  on('POST', '/api/ai/plan-chat', ({ body }) => {
+    const bytes = (v) => encodeURIComponent(JSON.stringify(v).toWellFormed()).replace(/%[0-9A-F]{2}|[^%]/g, 'x').length;
+    const tooLarge = () => reply(413, { error: 'ai_context_too_large', error_description: '对话上下文或当前方案过大，请精简后重试' });
+    if (bytes(body) > 256 * 1024 || body.itinerary != null && bytes(body.itinerary) > 128 * 1024) return tooLarge();
+    const p = validatePrompt(body, 'message');
+    if (!p || Array.isArray(body) || Object.keys(body).some((key) => !['message', 'locale', 'history', 'itinerary'].includes(key))) return reply(400, AI_BAD);
+    const history = body.history === undefined ? [] : body.history;
+    if (!Array.isArray(history)) return reply(400, AI_BAD);
+    if (history.length > 20 || bytes(history) > 24 * 1024) return tooLarge();
+    if (history.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry)
+      || Object.keys(entry).length !== 2 || !['user', 'assistant'].includes(entry.role)
+      || !validatePrompt({ message: entry.content }, 'message'))) return reply(400, AI_BAD);
+    if (body.itinerary != null && !validDemoPlan(body.itinerary)) return reply(400, AI_BAD);
+    if (!demoDestinations().length) return reply(503, { error: 'ai_unavailable', error_description: '暂无已发布的演示目的地，请先发布目的地' });
+    const result = demoPlanChat(p.text, body.itinerary, p.locale);
+    if (!validDemoPlan(result.itinerary)) return reply(502, { error: 'ai_upstream_error', error_description: '演示目录无法生成合法方案，请检查目的地内容' });
+    return reply(200, { ...result, model: 'demo-sample' });
+  });
+
   // ---------- 导出 ----------
   window.TW = {
     connect,
