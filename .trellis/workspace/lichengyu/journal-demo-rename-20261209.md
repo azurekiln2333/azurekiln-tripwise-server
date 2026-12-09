@@ -11,3 +11,14 @@ Raw evidence lives externally under the task handoff demo-rename directory. Fina
 Follow-up supersedes that initial final-code checkpoint. Quota tests `1f0d71f` exposed discarded in-memory mutations; `492a35f` preserves memory and confirms persistence by readback. Its SQL/Docker greens did not establish browser acceptance. Tests `3d18f07` then exposed actual warm/cold stale reads restoring old accounts and tokens, and `15fb064` added pending-memory recovery plus reset controls. The exact tests-only runs48169337649/48169358409 failed only three target SQL assertions per database while Chromium20/20 and cleanup passed. Existing keyboard menu/form submission replaced the quota test's pointer interaction; pointer-layout behavior is not claimed fixed.
 
 Six-line product `9d0859f08deaff98139453e68705b5f6e80992ca` avoids unchanged snapshot writeback and retries over visible external changes, and reloads before explicit reset. Exact push48170778474/PR48170791596 are both completed success:44files per database, smoke120/0,20browser cases, actual cleanup,Compose8/8 and both Docker dialects/restart/lock. Image/release skipped. This preserves demo memory fallback without claiming atomic concurrent writes. Final documentary dual-CI and a separate fresh Pi full review remain integration gates.
+
+Final integration exposed a distinct browser input race. Real events in
+`8f0618d`/`48243788015` and `cb42551`/`48245343338` show deferred nickname
+focus interrupting account fill. Tests-only `19ff5e349780dc1a4a6ec84ad5c6b583899eca83`
+waits for that initial focus, verifies actual form and persisted values, and
+retains token expiry/relogin assertions. Push `48246359733` passes 36/36;
+PR `48246367013` passes rename but fails eight inherited obsolete selectors.
+Merge `83c6422a41c2ebc8185b9c20bc9b7f78cfdd2659` brings exact green main
+`ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`/`48253374110`, including the separate
+selector repair. Final documentation-head dual CI and fresh review remain
+required; external evidence records those exact runs without SHA chasing.

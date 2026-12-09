@@ -313,6 +313,17 @@ This checkpoint supersedes the initial cache-fix delivery above; initial documen
 
 Scope remains the authorized demo cache repair and its regressions/contracts. Remote requests, shared session store, UI/layout and unrelated product behavior are unchanged. No local tests/build/install/package/browser were run; no PR body/comment edits.
 
+### PR #24 final integrated browser repair (2026-12-09)
+
+- [x] Diagnose the integrated mobile rename failure with real form events and persisted data. `8f0618d` push `48243788015` fails 2/36 browser cases: Save executes and writes, but the account stays unchanged and account input text is inserted into the nickname. This is not evidence of a cache regression.
+- [x] `cb42551` push `48245343338` records the existing deferred `showDialog` nickname focus arriving after account fill. Its instrumentation changes timing and passes 36/36; that diagnostic run alone is not repair acceptance.
+- [x] Tests-only `19ff5e349780dc1a4a6ec84ad5c6b583899eca83` waits for the existing nickname focus before filling the account, checks both field values, uses normal Save, and independently checks persisted account/nickname and removal of both old tokens before the retained expiry/relogin assertions. Temporary focus instrumentation is removed; production and shared harness are unchanged.
+- [x] Push `48246359733` succeeds with Chromium 36/36, both SQL/smoke jobs, cleanup and Docker. PR `48246367013` passes all four rename scenarios but fails eight inherited slim tests using the retired selector; it is not dual-green evidence.
+- [x] Integrate exact independently reviewed main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`, whose push `48253374110` passes both SQL, Chromium 68/68, cleanup, Docker and image. Merge `83c6422a41c2ebc8185b9c20bc9b7f78cfdd2659` retains both task histories; product code auto-merges without manual resolution and includes the separate selector repair.
+- [ ] Verify the immutable final documentation head's push/PR CI and fresh independent Pi whole-repository/final-diff review. Exact final SHA and runs are attached externally after completion without another documentation commit.
+
+All original behavior assertions remain. This record adds no product, browser interaction or CI change.
+
 ## C / PR #19 review repair — 2026-12-08
 
 Scope: only the two independent-review P2 test/oracle findings at frozen `f1b46e2`. Runtime `newapi/gpt-6.1-sol`, thinking `max`; owned worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-bug-props-20261206`, branch `feat/tw-bug-props`. No local tests, builds, installation or browser runs; CI-only instructions above supersede historical local validation commands.
