@@ -77,7 +77,7 @@ for (const demo of [false, true]) {
 
     await page.goto((demo ? '/?demo=1' : '/') + '#/ai');
     await expect(page.locator('#main h1')).toBeVisible();
-    await expect(page.locator('#ai-prompt')).toBeVisible();
+    await expect(page.getByLabel('旅行想法或修改要求', { exact: true })).toBeVisible();
     await leanPage(page);
 
     await page.goto((demo ? '/admin?demo=1' : '/admin') + '#overview');
