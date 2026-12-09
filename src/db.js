@@ -421,8 +421,9 @@ function deleteTrip(userId, tripId) {
   const data = load();
   const before = data.trips.length;
   data.trips = data.trips.filter((t) => !(t.userId === userId && t.id === tripId));
+  if (data.trips.length === before) return false;
   markDelete('trips', tripId);
-  return data.trips.length < before;
+  return true;
 }
 
 // ---------- favorites ----------
