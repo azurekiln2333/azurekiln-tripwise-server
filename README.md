@@ -157,44 +157,6 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 恢复入口时设置 `FORCE_PASSWORD_LOGIN=1` 并重启，使用已有密码账号登录。要停用 SSO，先在设置页保存开启密码登录，再关闭 SSO，最后移除应急变量。需要给已有账号授予管理员权限时，先停止服务，再按[离线恢复步骤](docs/admin.md)使用同一 `DATABASE_URL` 运行 `scripts/grant-admin.js`；该脚本启用并提权已有账号、撤销旧会话，不创建用户或重置密码。完整设置与错误码见 [SSO 文档](docs/sso.md)。
 
-## 升级说明
-
-升级前按[部署文档](docs/deploy.md#数据备份与恢复)备份数据库、`.env` 与自动生成的密钥。下列旧环境变量已移除：**不会自动导入旧 `.env`，也不再从环境变量读取这些值**。升级后请用管理员账号打开 `/admin` → 设置，按表重新填写并保存；已经保存在数据库中的面板设置会保留，无需重复录入。确认完成后从旧 `.env` 删除这些变量。
-
-| 旧变量 | 升级后的配置位置或处理方式 |
-|---|---|
-| `LLM_API_BASE_URL` | 设置 → AI 行程助手 → API 根地址 |
-| `LLM_API_KEY` | 设置 → AI 行程助手 → API Key |
-| `LLM_MODEL` | 设置 → AI 行程助手 → 模型 |
-| `LLM_TIMEOUT_MS` | 设置 → AI 行程助手 → 超时（毫秒） |
-| `HUAWEI_CLIENT_ID` | 设置 → 华为账号 → Client ID |
-| `HUAWEI_CLIENT_SECRET` | 设置 → 华为账号 → Client Secret |
-| `HUAWEI_ACCOUNT_TOKEN_URL` | 设置 → 华为账号 → 高级设置 → 授权码兑换端点 |
-| `HUAWEI_ACCOUNT_USERINFO_URL` | 设置 → 华为账号 → 高级设置 → 用户信息端点 |
-| `CORS_ORIGINS` | 设置 → 跨域与连接 → API 跨域白名单，每行一个来源 |
-| `WEB_API_ORIGINS` | 设置 → 跨域与连接 → 页面额外 API 来源，每行一个来源 |
-| `ACCESS_TOKEN_TTL` | 设置 → 登录会话 → 访问令牌有效期（秒） |
-| `REFRESH_TOKEN_TTL` | 设置 → 登录会话 → 刷新令牌有效期（秒） |
-| `ADMIN_ACCOUNTS` | 不再按账号自动提权；首次启动自动创建初始管理员（密码见启动日志），已有账号应急提权使用离线 `scripts/grant-admin.js` |
-| `SSO_ENABLED` | 设置 → SSO 提供方 → 开启 SSO |
-| `SSO_PROVIDER_NAME` | 设置 → SSO 提供方 → 显示名称 |
-| `OIDC_ISSUER` | 设置 → SSO 提供方 → Issuer |
-| `OIDC_CLIENT_ID` | 设置 → SSO 提供方 → Client ID |
-| `OIDC_CLIENT_SECRET` | 设置 → SSO 提供方 → Client Secret |
-| `OIDC_SCOPES` | 设置 → SSO 提供方 → Scope |
-| `OIDC_ADMIN_SUBJECTS` | 设置 → SSO 提供方 → 管理员 Subject |
-| `OIDC_ADMIN_EMAILS` | 设置 → SSO 提供方 → 管理员邮箱；仍须由 IdP 返回已验证邮箱 |
-| `OAUTH2_TOKEN_URL` | 已删除，无对应设置；统一认证请改用设置 → SSO 提供方 |
-| `OAUTH2_REGISTER_URL` | 已删除，无对应设置 |
-| `OAUTH2_REVOCATION_URL` | 已删除，无对应设置 |
-| `OAUTH2_INTROSPECTION_URL` | 已删除，无对应设置 |
-| `OAUTH2_CLIENT_ID` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client ID |
-| `OAUTH2_CLIENT_SECRET` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client Secret |
-| `OAUTH2_ISSUER` | 已删除；改接 SSO 时在 SSO 提供方填写 IdP 的 Issuer |
-| `INTROSPECTION_CACHE_MS` | 已删除，无对应设置 |
-
-原 OAuth2 网关模式已删除，不能继续使用原登录链路；请按 [SSO 配置](docs/sso.md)接入 OIDC。旧数据库仍可加载，历史账号与字段不会被删除，但原外部认证令牌不再接受认证。未保存业务设置时采用默认值：AI、华为与 SSO 不可用，API 允许任意跨域来源，页面只允许同源连接，令牌有效期回到上述默认值。升级后应逐项核对并测试登录、AI 与跨域连接；若只能使用 SSO，先确认面板配置可用，再关闭密码登录。
-
 ## Web 与移动端兼容
 
 HTTP(S) 网页默认连接同源 API；服务不可达时显示“未连接服务”。离线演示仅通过 `?demo=1`、本地 `file://` 或用户明确选择启用。分享页读取链接中明确选择的行程快照，不包含预订确认号、费用明细、日记、同行人或账号会话。详见 [Web 连接与登录](docs/web.md)。

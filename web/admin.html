@@ -28,13 +28,12 @@
       <nav class="admin-nav" id="admin-nav" aria-label="管理导航"></nav>
       <div class="admin-side-foot">
         <label class="field" for="admin-theme"><span class="label">外观</span><select class="select" id="admin-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
-        <p id="admin-side-note"></p>
       </div>
     </aside>
     <div class="admin-content">
       <header class="admin-topbar">
         <div class="admin-crumb"><span>管理后台</span><span aria-hidden="true">/</span><strong id="admin-crumb">工作概览</strong><span id="admin-me" data-role="me"></span></div>
-        <div class="admin-top-actions"><span class="badge" id="admin-mode-badge" hidden>本地演示</span><button type="button" class="btn btn-quiet" id="admin-sign-out" data-action="sign-out" hidden>退出登录</button><a class="btn btn-ghost" href="index.html">返回前台<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+        <div class="admin-top-actions"><button type="button" class="btn btn-quiet" id="admin-sign-out" data-action="sign-out" hidden>退出登录</button><a class="btn btn-ghost" href="index.html">返回前台<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
       </header>
       <main class="admin-main" id="admin-main" tabindex="-1"><p role="status">正在连接服务…</p></main>
     </div>
@@ -42,6 +41,7 @@
   <dialog class="dlg admin-dialog" id="admin-dialog" aria-labelledby="admin-dialog-title"></dialog>
   <div class="toast" id="admin-toast" role="status" aria-live="polite"></div>
   <noscript>管理面板需要启用 JavaScript 才能登录和管理数据。</noscript>
+  <script src="assets/destinations.js"></script>
   <script src="assets/api.js"></script>
   <script src="assets/admin-api.js"></script>
   <script src="assets/admin.js"></script>

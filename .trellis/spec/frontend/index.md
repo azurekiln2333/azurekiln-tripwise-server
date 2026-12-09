@@ -16,6 +16,7 @@ Full layout, ownership and naming rules: [directory-structure.md](./directory-st
 web/index.html        User app shell (topbar, tab bar, <dialog>, toast)
 web/admin.html        Admin shell (sidebar, crumb, theme select)
 web/share.html        Read-only shared trip page (snapshot encoded in URL, robots noindex)
+web/assets/destinations.js Shared seed catalog (browser TW_CORE and CommonJS); load before api.js
 web/assets/api.js     window.TW API client (+ optional offline demo backend)
 web/assets/app.js     User app views
 web/assets/admin-api.js  window.TW.admin (/api/admin/* client + demo adapter)
@@ -37,6 +38,7 @@ web/assets/stock/     Destination photos + credits.json (keep credits in sync)
 - Hash routing (`#/home`, `#/trip/<id>`, admin `#overview` etc.). SSO returns `#sso_code=…` which must be consumed and removed with `history.replaceState`.
 - Accessibility: native `<dialog>` with focus return, `aria-live` toasts/status, labels on every input, 44px touch targets (`.od-touch`), `prefers-reduced-motion` respected.
 - All UI copy in Simplified Chinese; use full-width punctuation in prose.
+- 不展示纯连接成功文字/圆点/chip、认证模式/令牌状态及配置完成/实际生效/进度徽标。设置当前值用表单控件表达；主动测试结果、操作反馈、可行动错误和业务筛选状态保留。
 
 ## Visual rules (user's explicit preference — do not violate)
 
