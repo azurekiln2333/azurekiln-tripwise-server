@@ -25,3 +25,25 @@ documentation CI is recorded externally against the resulting SHA. Approved
 D integration, CE-DELETE-OWNER activation and a fresh independent whole-repo
 review remain required. No local tests/build/install/browser/benchmark runs
 or existing PR body/comment changes occurred.
+
+## Final D integration and regression activation
+
+The coordinator verified approved main
+`5ac8e79069df829a0a6d14e25a8b7fe53d0ab635` at run `48285197749`: PostgreSQL,
+MySQL, Chromium, Docker and image all passed; release was conditionally skipped.
+Ordinary merge `41634d7f67f18448de62203ffef1efd88ede7bd4` integrated that exact
+main without conflicts or manual product changes. It retains the approved trip
+validation, SSO diagnostics, C properties and D fixture cleanup contracts.
+
+`a2f102d8f0661cb42ae10eec287e22b70bd20a02` removes only the existing
+CE-DELETE-OWNER TODO declaration and updates its explanatory comment. The original
+flush and memory/SQL equality assertions remain byte-for-byte unchanged. They
+now fail the suite if rejected owner-scoped deletion ever damages persistence.
+The inherited diagnostic name `TODO outcome` remains unchanged; for this ordinary
+regression, `passed:true` means the assertion passed, not an unexpected TODO pass.
+The separate issuer and OIDC repair declarations remain outside this change.
+
+Static diff/scope checks passed. Exact final push/PR CI and the separate fresh
+Pi review are recorded externally against the resulting documentation head;
+this implementation record is not an independent approval. No local tests,
+builds, installs, browser runs or benchmark execution occurred.
