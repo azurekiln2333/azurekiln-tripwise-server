@@ -304,6 +304,64 @@ Boundary: no main checkout/push, no PR comments, no baseline trips-date fix, no 
 
 Quality/spec judgment: the CLI already documents `[repo=.]`; this repair implements that existing contract rather than designing a new interface. Keep the executable signature/default and real-CLI regression together; no spec or cross-layer/product changes are needed or authorized. All test/build/install/benchmark/package execution remains CI-only. No reset, checkout overwrite, main merge/push or PR comment.
 
+## PR #22 persisted trip validation repair (2026-12-09 CST)
+
+Owner: coordinator; branch `fix/tw-trip-validation`, based on approved main
+`ef199466720b06330c765e146b32615ee67c3ab0` (CI `48117255452`).
+Scope: `src/routes/trips.js`, `test/trip-validation.test.js`, this record and an
+owner journal. These are baseline repairs, not new findings against PR #17.
+
+- [x] Add real HTTP/isolated SQL date regressions in `7e52324a988da15929d3420c9a878dea17cf9d95`.
+  Push `48132589297` / PR `48132603226` fail on both SQL dialects: Date objects
+  reach storage verification and produce 503. Normalization `e168997f4b1fb2681cff0283eb00610963df3a7d`
+  fixes those cases; push `48134536938` / PR `48134552085` then fail only the two
+  partial-range assertions (200 instead of 400). Fix `7b0c2f88cfc3e451ddab3e197a5d33e42c980318`
+  compares the proposed date with the stored opposite date before mutation;
+  push `48136456829` / PR `48136471000` are green.
+- [x] Add six packing boundary regressions in `5e155723a50472561c97b8520a72c5f245e32b75`.
+  Push `48138722037` / PR `48138738264` fail on both databases: overflow returns
+  200 instead of 413 and repeated filling at/near the cap returns 413 instead of
+  200. Fix `67b453622842a20446529f1fdbf2ab9c09135aab` checks the complete expanded
+  UTF-8 record before mutation; push `48139689481` / PR `48139709286` are green.
+  ASCII and multibyte fixtures cover cap minus one, cap and cap plus one; existing
+  item IDs, done flags, custom items and repeated-call behavior are preserved.
+- [x] Add booking regressions in `0941c4d81465c9cdabcbc648ea2920ad51a42cda`.
+  Push `48140704524` / PR `48140725492` fail on both databases for invalid start,
+  end, both and non-string date values (500 instead of 400). Fix
+  `48c416f1f84feaf2aaf68918145561c989e5a3ba` checks parsed dates before ISO
+  serialization or mutation. Omitted/null/empty/falsy dates, valid dates,
+  field trimming, sorting and existing reversed-range acceptance are retained.
+- [x] Independently inspect exact code-head `48c416f` push `48141604739` / PR
+  `48141621524`: both completed success; PostgreSQL/MySQL each pass 45 test
+  files and smoke 120/120, Chromium 12/12 with actual database/temp/listener
+  cleanup, Compose 8/8 and Docker both dialects/restart/lock. Feature image and
+  release are skipped. The new file registers 15 cases (four date, six packing,
+  four invalid-booking and one valid-booking matrix); SQL/restart and rejected
+  state preservation are checked through real helpers, not a replacement store.
+- [x] Keep all raw red/green logs and metadata outside the repository in
+  `azurekiln-tripwise-server-handoff-20261208/trip-validation/`.
+- [ ] Verify this documentary head's exact push and PR CI before freezing it.
+- [x] Integrate C and exact main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`
+  after CI `48253374110` passed SQL/Chromium/Docker/image. Merge `d82165c`
+  retains both task histories. Push `48254604608` / PR `48254612254` then fail
+  only `sql-limits.test.js` with `invalid mutation setup: afff836` on both SQL
+  dialects: its target still uses the old signature. Chromium 68/cleanup pass.
+- [x] Tests-only `4fbcd40006e3289dd549373c0f794edea491928b` changes only the
+  mutant target/replacement signature, retaining `includeBody = true` and every
+  behavior assertion. Push `48260071601` / PR `48260078904` pass SQL/smoke,
+  Chromium 68/cleanup and Docker. An invalid anchor is never a mutant kill.
+- [x] Activate only the existing packing/booking TODO declarations; all original
+  bodies/assertions remain unchanged. Issuer stays TODO, Huawei stays ordinary.
+  Final activation-head dual CI is recorded externally without a SHA-chasing commit.
+- [ ] Obtain a different fresh Pi whole-repository/final-diff bugs-only review,
+  then integrate through main CI and cleanup. This implementation record grants
+  no independent review or merge approval.
+
+No local tests/builds/install/browser/benchmark were run. Shared helpers,
+workflow, frontend and existing PR body/comments are unchanged. Final head/run
+IDs belong in the external coordinator receipt after CI, avoiding a commit just
+to record its own SHA.
+
 ## C / PR #19 review repair — 2026-12-08
 
 Scope: only the two independent-review P2 test/oracle findings at frozen `f1b46e2`. Runtime `newapi/gpt-6.1-sol`, thinking `max`; owned worktree `E:/MyNewProjects/Temp/azurekiln-tripwise-server-wt-tw-bug-props-20261206`, branch `feat/tw-bug-props`. No local tests, builds, installation or browser runs; CI-only instructions above supersede historical local validation commands.

@@ -98,8 +98,8 @@ async function tripRule(w) {
 
 test('property: every trip append refuses the UTF-8 cap without modifying memory or SQL', async () => {
   await replay({ users: [OWNER] }, tripRule);
-  const change = { id: 'afff836', file: 'src/routes/trips.js', before: 'function tripTooLarge(ctx, trip) {',
-    after: 'function tripTooLarge(ctx, trip) { return false;\n' };
+  const change = { id: 'afff836', file: 'src/routes/trips.js', before: 'function tripTooLarge(ctx, trip, includeBody = true) {',
+    after: 'function tripTooLarge(ctx, trip, includeBody = true) { return false;\n' };
   await rejectMutant('afff836', () => replay({ users: [OWNER] }, tripRule, { mutant: change }), /oversized mutation must return 413/);
   console.log('mutant killed: afff836 missing trip byte cap');
 });
