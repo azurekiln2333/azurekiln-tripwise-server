@@ -72,7 +72,8 @@ test('property: an SSO switch changed during upstream await prevents user creati
   for (const clearIssuer of [false, true]) await awaitRule(idp, clearIssuer);
   await rejectMutant('42b1d12', () => awaitRule(idp, false, { mutant: {
     id: '42b1d12', file: 'src/routes/oidc.js',
-    before: "  if (!current.enabled || !current.configured) return failure(ctx, next, 'sso_disabled', secure);", after: '',
+    before: "  if (!current.enabled || !current.configured) return failure(ctx, next, 'sso_disabled', secure);\n  const policy = store.getStored();",
+    after: '  const policy = store.getStored();',
   } }));
 });
 
