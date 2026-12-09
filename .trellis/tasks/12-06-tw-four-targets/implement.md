@@ -1,5 +1,40 @@
 # Implement: four targets
 
+## Rejected trip deletion repair — 2026-12-09, PR #27
+
+- [x] Start `fix/tw-owner-delete` from approved E-containing main
+  `d2abc45ba05882d8d27ef216718e02aaae37cffb`; exact main CI `48195608856`
+  completed success. Keep this repair in its own Temp worktree.
+- [x] Confirm CE-DELETE-OWNER at the mutation boundary: the old helper returned
+  `false` for a wrong owner but still queued SQL deletion and discarded any
+  pending upsert. The route guard did not make the storage helper correct.
+- [x] Commit tests only as `e12e2557dd18f2fecf9a193d03388d28a6f53300`.
+  Push `48199420253` and PR `48199430083` failed on both databases only in
+  `test/store-owner-delete.test.js`: committed-row loss with verification off,
+  verifier mismatch with verification on, and pending insert/update loss.
+  The valid/missing/repeated/transferred-owner control passed; Chromium 28
+  and actual cleanup passed, while Docker was skipped behind database failure.
+- [x] Commit the minimal production guard as
+  `257c60db0698d8efcaa09879cc8897d6808fadd7`: return `false` before `markDelete`
+  if no owned trip was removed, otherwise enqueue and return `true`. Only
+  `src/db.js` changed; all five test registrations remain unchanged.
+- [x] Exact push `48199930266` and PR `48199941713` completed success. Each
+  database passed 45 test files and smoke 120/120, including the real SQL
+  flush/restart cases. Chromium passed 28/28 with independent fixture cleanup.
+  Docker passed Compose 8/8, both SQL runtimes, restart persistence and lock.
+  Feature image/release jobs were conditionally skipped.
+- [x] Record the helper contract in the backend index and this owner's journal.
+  Raw red/green evidence remains in the external `owner-delete/` handoff.
+- [ ] Verify this documentation commit's exact push and PR CI. Report its SHA
+  and runs externally without another self-referential evidence commit.
+- [ ] Integrate approved D, turn CE-DELETE-OWNER into a normal passing invariant,
+  verify final dual CI and obtain a fresh full-repository independent Pi review
+  before main merge. This implementation record does not approve the PR.
+
+Scope remains storage rejection semantics, its regressions and relevant records.
+No route, shared fixture, CI, frontend or dependency changes. No local application
+tests/builds/installations or benchmark runs; no PR text/comments changed.
+
 > 2026-12-08: main moved to SQL storage. `rebase-sql.md` overrides the steps below where they conflict (line A dropped, line F added, no local tests, new owners). The checkboxes here track the original plan only.
 
 ## Steps

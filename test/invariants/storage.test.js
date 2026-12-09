@@ -115,10 +115,8 @@ test('CE-DELETE-OWNER: rejected repository deletion cannot delete another owner 
   await db.flush();
   assert.equal(db.deleteTrip(other.id, 'protected-trip'), false);
   assert.ok(db.getTrip(owner.id, 'protected-trip'));
-  // TODO 内是真正的期望行为断言，不把损坏结果当作正确行为硬编码。
-  await t.test('flush of a rejected delete preserves the owner row', {
-    todo: 'CE-DELETE-OWNER: db.deleteTrip unconditionally marks a deletion; coordinator owns product fix',
-  }, () => counterexample(t, 'CE-DELETE-OWNER', async () => {
+  // 保留真实的期望行为断言，拒绝删除后 SQL 与内存必须一致。
+  await t.test('flush of a rejected delete preserves the owner row', () => counterexample(t, 'CE-DELETE-OWNER', async () => {
     await db.flush();
     assert.deepEqual(canonical(await world.readAll()), canonical(db.load()));
   }));
