@@ -43,6 +43,11 @@ for (const file of files) {
   const ok = !timedOut && result.status === 0;
   timings.push({ file, ms, ok });
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${file} ${(ms / 1000).toFixed(1)}s${timedOut ? ' (超时)' : ''}`);
+  if (ok && file.startsWith('test/invariants/')) {
+    for (const line of (result.stdout || '').split('\n').filter((value) => /^\s*ℹ \{"name":/.test(value))) {
+      console.log(`  | ${line.trim()}`);
+    }
+  }
   if (ok) continue;
   failed.push({ file, timedOut });
   // 打印失败文件的关键行，方便在 CI 日志里直接定位。
