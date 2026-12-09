@@ -574,17 +574,38 @@
 
   const DB_KEY = 'tw.demo.db.v1';
   let db = null;
+  let persistedDemo;
+  function readDemoSnapshot() {
+    try { return ls ? ls.getItem(DB_KEY) : undefined; }
+    catch (e) { return undefined; }
+  }
   function loadDb() {
     if (db) return db;
-    const saved = store.get(DB_KEY);
+    const snapshot = readDemoSnapshot();
+    let saved = snapshot === undefined ? store.get(DB_KEY) : null;
+    if (typeof snapshot === 'string') {
+      try { saved = JSON.parse(snapshot); } catch (e) { /* 损坏快照仍按原规则播种。 */ }
+    }
+    persistedDemo = snapshot;
     db = saved && saved.version === 1 ? saved : seed();
     if (!Array.isArray(db.destinations)) db.destinations = clone(kDestinations);
     if (!Array.isArray(db.adminEvents)) db.adminEvents = [];
-    store.set(DB_KEY, db);
+    saveDb();
     return db;
   }
-  const saveDb = () => store.set(DB_KEY, db);
+  function saveDb() {
+    const snapshot = JSON.stringify(db);
+    // 未变化的只读快照不写回，避免盖掉另一页刚保存的账号和吊销结果。
+    if (snapshot === persistedDemo) return;
+    const current = readDemoSnapshot();
+    // 内存重试不能覆盖已观察到的外部变化；下一次请求重新读取它。
+    if (current !== undefined && current !== persistedDemo) return;
+    store.set(DB_KEY, db);
+    // 只确认本次内容真正落盘；写入失败后不能把别页的新状态标成本页已保存。
+    if (readDemoSnapshot() === snapshot) persistedDemo = snapshot;
+  }
   function resetDemo() {
+    reloadDemo();
     db = seed();
     db.destinations = clone(kDestinations);
     db.adminEvents = [];
@@ -593,7 +614,13 @@
   }
 
   // Management only changes this browser's demo store, never remote admin data.
-  function reloadDemo() { db = null; const data = loadDb(); if (!Array.isArray(data.destinations) || !data.destinations.length) { db = null; return loadDb(); } return data; }
+  function reloadDemo() {
+    const snapshot = readDemoSnapshot();
+    // 持久快照未变或暂时读不到时保留内存写入，真实外部变化仍须重新读取。
+    if (db && (snapshot === undefined || snapshot === persistedDemo)) return db;
+    db = null;
+    return loadDb();
+  }
   function demoDestinations() { return loadDb().destinations.filter((d) => d.published !== false); }
   function managementEvent(label) {
     db.adminEvents.unshift({ id: uid(), label, at: nowIso() });
@@ -624,6 +651,7 @@
       if (d.users.some((u) => u.account === account && u.id !== input.id)) throw new Error('该账号已存在');
       const role = input.role === undefined ? (existing && existing.role) || 'user' : input.role;
       if (!['admin', 'user'].includes(role)) throw new Error('角色无效');
+      const accountChanged = existing && existing.account !== account;
       const user = existing || { id: uid(), source: 'local', createdAt: nowIso(), favorites: [] };
       Object.assign(user, {
         account, nickname: str(pick('nickname', existing && existing.nickname)), role,
@@ -632,7 +660,7 @@
       if (!existing || input.password !== undefined) user.password = String(input.password);
       if (!existing) { d.users.push(user); d.favorites[user.id] = []; }
       // 改密码、改账号或停用都使已有会话失效（与服务端 invalidateSessions 一致）。
-      if (input.password !== undefined || user.disabled || (existing && existing.account !== account)) {
+      if (input.password !== undefined || user.disabled || accountChanged) {
         for (const [key, token] of Object.entries(d.tokens)) if (token.sub === user.id) delete d.tokens[key];
       }
       managementEvent((existing ? '更新用户：' : '添加用户：') + user.nickname);
@@ -769,7 +797,7 @@
       if (!m) continue;
       const params = {};
       r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
-      const d = loadDb();
+      const d = reloadDemo();
       let auth = null;
       if (!r.isPublic) {
         const v = verifyToken(token, 'access');

@@ -351,6 +351,46 @@ Coordinator preparation uses `fix/tw-auth-invariants` from exact green main `ef1
 - [ ] Integrate approved prerequisites, activate the corresponding C/D issuer and callback counterexamples as ordinary tests, and verify exact final push plus PR CI.
 - [ ] Obtain a different fresh Pi whole-repository/final-diff review, then coordinator merge/main CI and worktree recycling.
 
+## Demo account rename and request cache repair — PR #24 (2026-12-09)
+
+- [x] Reproduce the accepted baseline rename defect with the real management adapter: existing/user alias the same object, so comparing their accounts after Object.assign cannot detect rename.
+- [x] Tests-only 3d0c156870651d1c58490b725139c226dad4b595: push48146106461 / PR48146292120 both fail the new access/refresh assertions and all four new browser scenarios. Twelve baseline browser scenarios and actual cleanup pass.
+- [x] Minimal f7ffc1cb65fca4c98986b1f92b58be73feb49675 captures accountChanged before mutation. Push48147550420 succeeds, but PR48147565784 fails desktop-dark member expiry; this is not dual-green evidence. Safe diagnostics da3acb6 show a visible/focused old page restoring the old account and both credentials. Its runs48150222654/48150235792 were cancelled and are not acceptance evidence.
+- [x] Additional tests-only fe32303e025907e98c33fcc816f5dffa905c255d uses two real VM adapters with shared localStorage and separate module caches. Push48150739459 / PR48150752066 both fail only the two new open-client assertions in both databases; browser15/16 and cleanup success. This independently exposes stale cache writeback after administrator revocation.
+- [x] User explicitly authorized only demo request cache refresh. Minimal 888ccf6882dc7c8515943588c430bc1e836253e5 changes demoHandle from loadDb() to reloadDemo() after simulated latency and before the synchronous auth/handler/save sequence. Existing assertions remain unchanged.
+- [x] Exact cache-fix push48154688086 / PR48154700938 both completed success: PostgreSQL/MySQL each44 test files and smoke120/0; Chromium16/16 at390/1280 light/dark; independent fixture cleanup; Compose8/8 and both SQL Docker runtime/restart/lock checks. Feature image/release skipped.
+- [x] Controls retain nickname-only/unchanged-account sessions, rejected duplicate data/tokens, unrelated administrator credentials, password/disabled revocation and login using the renamed account. Existing open clients and saved-data reload both observe revocation.
+- [ ] Verify exact final documentary-head push and PR CI externally; no self-referential extra documentation commit.
+- [ ] Obtain a separate fresh Pi full-repository/final-diff bugs-only review before main integration.
+
+Boundary: demoAdmin.saveUser plus the explicitly authorized demoHandle cache refresh, existing web-admin API tests, focused demo-session browser spec, matching client contract and own task/journal records. No local tests/build/install/browser execution. Existing PR body/comments unchanged.
+
+### PR #24 cache fallback and stale-read follow-up (2026-12-09)
+
+This checkpoint supersedes the initial cache-fix delivery above; initial documentation `1762411` passed push48156802835/PR48156813036, but subsequent findings required the following repair before final review.
+
+- [x] Quota regressions `1f0d71f178e58da789e07e94cf1c89bd21d790dc` fail in push48165154374/PR48165175154: real create/update/login/refresh memory changes disappear when reads still return the old persisted snapshot. The external-rename control passes. Browser failures also included interaction problems, which are not counted as product evidence for the quota defect.
+- [x] `492a35f78e9e83fa4ca42ba1bd125307ead4e3d4` retains memory while persistence stays unchanged/unreadable and confirms persisted writes by readback. Push48166497193/PR48166509530 pass both SQL jobs and Docker but fail browser scenarios; these are not final green runs. A mobile pointer event was intercepted by the existing note textarea; the cause of other menu closure was not established. No UI/layout repair is claimed.
+- [x] Real independent-client read gates in tests-only `3d18f073c3d4528c2498623e81eaa0a69b530a81` expose warm-request and cold-load stale writeback. Push48167978047/PR48167989966 both fail the two expected account assertions after a real administrator rename and revocation.
+- [x] Tests-only `15fb06447463c0bd50d05ac8c5953da55d821cf8` adds explicit reset and pending-memory recovery controls. The quota browser case uses the existing keyboard create menu and title-input Enter submit, retaining all data, persistence, error and overflow assertions. Exact push48169337649/PR48169358409 both fail only three intended stale-writeback assertions in each SQL job; reset passes, Chromium20/20 and actual cleanup succeed in both, Docker is skipped behind SQL failure. No forced clicks, sleeps, retry extensions or substituted handlers.
+- [x] Minimal production `9d0859f08deaff98139453e68705b5f6e80992ca` adds six lines only in api.js: avoid writing unchanged snapshots, reject pending writes over a visible external snapshot change, and refresh before intentional reset. Existing tests remain unchanged. This is not a cross-tab atomic write protocol.
+- [x] Exact code-head push48170778474 and PR48170791596 completed success. Each event passes PostgreSQL/MySQL44 test files and smoke120/0, Chromium20/20 at390/1280 light/dark, independent database/temp/listener cleanup, Compose8/8, image allowlist/non-root entrypoint and both SQL runtime/restart/instance-lock checks. Feature image/release are skipped. Full metadata and raw logs are retained externally under demo-rename/.
+- [ ] Verify final documentary-head push and PR CI, then supply its immutable SHA/runs externally without a self-referential extra documentation commit.
+- [ ] Obtain another fresh Pi full-repository/final-diff independent review before merge. Native scoped checks are implementation assistance only.
+
+Scope remains the authorized demo cache repair and its regressions/contracts. Remote requests, shared session store, UI/layout and unrelated product behavior are unchanged. No local tests/build/install/package/browser were run; no PR body/comment edits.
+
+### PR #24 final integrated browser repair (2026-12-09)
+
+- [x] Diagnose the integrated mobile rename failure with real form events and persisted data. `8f0618d` push `48243788015` fails 2/36 browser cases: Save executes and writes, but the account stays unchanged and account input text is inserted into the nickname. This is not evidence of a cache regression.
+- [x] `cb42551` push `48245343338` records the existing deferred `showDialog` nickname focus arriving after account fill. Its instrumentation changes timing and passes 36/36; that diagnostic run alone is not repair acceptance.
+- [x] Tests-only `19ff5e349780dc1a4a6ec84ad5c6b583899eca83` waits for the existing nickname focus before filling the account, checks both field values, uses normal Save, and independently checks persisted account/nickname and removal of both old tokens before the retained expiry/relogin assertions. Temporary focus instrumentation is removed; production and shared harness are unchanged.
+- [x] Push `48246359733` succeeds with Chromium 36/36, both SQL/smoke jobs, cleanup and Docker. PR `48246367013` passes all four rename scenarios but fails eight inherited slim tests using the retired selector; it is not dual-green evidence.
+- [x] Integrate exact independently reviewed main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`, whose push `48253374110` passes both SQL, Chromium 68/68, cleanup, Docker and image. Merge `83c6422a41c2ebc8185b9c20bc9b7f78cfdd2659` retains both task histories; product code auto-merges without manual resolution and includes the separate selector repair.
+- [ ] Verify the immutable final documentation head's push/PR CI and fresh independent Pi whole-repository/final-diff review. Exact final SHA and runs are attached externally after completion without another documentation commit.
+
+All original behavior assertions remain. This record adds no product, browser interaction or CI change.
+
 ## PR #22 persisted trip validation repair (2026-12-09 CST)
 
 Owner: coordinator; branch `fix/tw-trip-validation`, based on approved main
