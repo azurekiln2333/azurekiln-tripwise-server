@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const {
   OidcError,
+  errorDiagnostics,
   resetCaches,
   discover,
   loadJwks,
@@ -126,6 +127,121 @@ test('authorization code exchange uses client_secret_basic or public client_id',
   await assert.rejects(exchangeCode({ clientId: CLIENT_ID }, args, {
     fetchImpl: async () => new Response('{}', { status: 200 }),
   }), (error) => error.reason === 'token_exchange_failed');
+});
+
+test('token endpoint diagnostics preserve status and allowlisted OAuth code without provider text', async (t) => {
+  resetCaches();
+  const idp = await startMockIdp({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  t.after(() => idp.stop());
+  const cases = [
+    { name: 'invalid client', status: 401, body: JSON.stringify({ error: 'invalid_client', error_description: 'private-description' }), expected: 'invalid_client' },
+    { name: 'invalid grant', status: 400, body: JSON.stringify({ error: 'invalid_grant' }), expected: 'invalid_grant' },
+    { name: 'unknown code', status: 400, body: JSON.stringify({ error: 'custom_provider_error' }), expected: 'unknown_error' },
+    { name: 'URL', status: 400, body: JSON.stringify({ error: 'https://evil.example/?q=private-token' }), expected: 'unknown_error' },
+    { name: 'newline', status: 401, body: JSON.stringify({ error: 'invalid_client\nprivate-log-forgery' }), expected: 'unknown_error' },
+    { name: 'oversized code', status: 400, body: JSON.stringify({ error: 'invalid_grant' + 'x'.repeat(4096) }), expected: 'unknown_error' },
+    { name: 'nested error', status: 400, body: JSON.stringify({ error: { error: 'invalid_client' } }), expected: 'unknown_error' },
+    { name: 'array error', status: 400, body: JSON.stringify({ error: ['invalid_client'] }), expected: 'unknown_error' },
+    { name: 'number', status: 400, body: JSON.stringify({ error: 42 }), expected: 'unknown_error' },
+    { name: 'null error', status: 400, body: JSON.stringify({ error: null }), expected: 'unknown_error' },
+    { name: 'boolean', status: 400, body: JSON.stringify({ error: true }), expected: 'unknown_error' },
+    { name: 'missing error', status: 503, body: '{}', expected: 'unknown_error' },
+    { name: 'array body', status: 400, body: '[{"error":"invalid_client"}]', expected: 'unknown_error' },
+    { name: 'null body', status: 400, body: 'null', expected: 'unknown_error' },
+    { name: 'invalid JSON', status: 502, body: '{not-json', expected: 'invalid_response' },
+    { name: 'oversized body', status: 502, body: 'private-large-body'.repeat(70_000), expected: 'invalid_response', reason: 'response_too_large' },
+    ...['invalid_request', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope'].map((error) => ({
+      name: error, status: 400, body: JSON.stringify({ error }), expected: error,
+    })),
+  ];
+  for (const current of cases) {
+    await t.test(current.name, async () => {
+      const secrets = { clientSecret: CLIENT_SECRET, code: 'private-auth-code', codeVerifier: 'private-pkce-verifier' };
+      const rawBody = current.body;
+      idp.setTokenResponse({ status: current.status, body: rawBody });
+      await assert.rejects(exchangeCode({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }, {
+        code: secrets.code, codeVerifier: secrets.codeVerifier,
+        redirectUri: 'http://localhost/callback', tokenEndpoint: `${idp.issuer}/token`,
+      }), (error) => {
+        assert.ok(error instanceof OidcError);
+        assert.equal(error.reason, current.reason || 'provider_error');
+        assert.equal(error.httpStatus, current.status);
+        assert.equal(error.oauthError, current.expected);
+        assert.equal(error.message, current.reason || 'OIDC endpoint returned an error');
+        assert.equal(error.cause, undefined);
+        const serialized = JSON.stringify(error) + error.stack;
+        for (const secret of [...Object.values(secrets), rawBody, 'private-description', 'private-token', 'private-log-forgery']) {
+          assert.equal(serialized.includes(secret), false, 'diagnostic errors must not retain provider text or credentials');
+        }
+        return true;
+      });
+      assert.equal(idp.lastTokenRequest.form.code, secrets.code);
+      assert.equal(idp.lastTokenRequest.form.code_verifier, secrets.codeVerifier);
+    });
+  }
+});
+
+test('token diagnostics reject unverified status values and never retain network error text in metadata', async () => {
+  const config = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  const args = { code: 'private-code', codeVerifier: 'private-verifier', redirectUri: 'https://app.example/callback', tokenEndpoint: 'https://idp.example/token' };
+  for (const status of ['401', '401\nprivate-status', 99, 600, 401.5, null, undefined, NaN, Infinity]) {
+    await assert.rejects(exchangeCode(config, args, {
+      fetchImpl: async () => ({ ok: false, status, body: new Response('{"error":"invalid_client"}').body }),
+    }), (error) => {
+      assert.equal(error.reason, 'provider_error');
+      assert.equal(error.httpStatus, null);
+      assert.equal(error.oauthError, 'invalid_client');
+      assert.equal(error.message, 'OIDC endpoint returned an error');
+      assert.equal(JSON.stringify(error).includes('private-status'), false);
+      return true;
+    });
+  }
+  await assert.rejects(exchangeCode(config, args, {
+    fetchImpl: async () => { throw new Error('private-network-token-sentinel'); },
+  }), (error) => {
+    assert.equal(error.reason, 'request_failed');
+    assert.equal(error.httpStatus, undefined);
+    assert.equal(error.oauthError, undefined);
+    assert.equal(error.message, 'OIDC endpoint request failed');
+    return true;
+  });
+});
+
+test('diagnostic projection revalidates metadata without copying messages, causes or provider values', () => {
+  const malicious = 'private-cause\nhttps://provider.test/?token=private-token';
+  const empty = { httpStatus: null, oauthError: 'unknown_error' };
+  for (const error of [null, undefined, false, 42, malicious, new Error(malicious),
+    { reason: malicious, message: malicious, cause: malicious },
+    { httpStatus: '401\nprivate-status', oauthError: malicious },
+    { httpStatus: 600, oauthError: { error: 'invalid_client' } }]) {
+    assert.deepEqual(errorDiagnostics(error), empty);
+  }
+  for (const status of [100, 200, 299, 300, 400, 401, 500, 599]) {
+    const diagnostic = errorDiagnostics({ httpStatus: status, oauthError: 'invalid_client', message: malicious, cause: malicious });
+    assert.deepEqual(diagnostic, { httpStatus: status, oauthError: 'invalid_client' });
+    assert.equal(JSON.stringify(diagnostic).includes('private-'), false);
+  }
+  for (const status of ['401', true, {}, [], 99, 600, 401.5, NaN, Infinity]) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: status, oauthError: 'invalid_grant' }), {
+      httpStatus: null, oauthError: 'invalid_grant',
+    });
+  }
+  for (const code of ['INVALID_CLIENT', 'invalid_client ', 'invalid_client\n', 'custom_error',
+    'invalid_grant' + 'x'.repeat(4096), null, 42, true, {}, ['invalid_client'], new String('invalid_client')]) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: 401, oauthError: code }), {
+      httpStatus: 401, oauthError: 'unknown_error',
+    });
+  }
+  const forbiddenFields = Object.fromEntries(['reason', 'message', 'stack', 'cause'].map((key) => [key, {
+    get() { assert.fail(`diagnostic projection must not inspect ${key}`); },
+  }]));
+  assert.deepEqual(errorDiagnostics(Object.defineProperties({ httpStatus: 401, oauthError: 'invalid_client' }, forbiddenFields)), {
+    httpStatus: 401, oauthError: 'invalid_client',
+  });
+  for (const code of ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client',
+    'unsupported_grant_type', 'invalid_scope', 'unknown_error', 'invalid_response']) {
+    assert.deepEqual(errorDiagnostics({ httpStatus: 502, oauthError: code }), { httpStatus: 502, oauthError: code });
+  }
 });
 
 test('mock provider supports authorization, token exchange, PKCE and userinfo', async (t) => {
@@ -259,7 +375,9 @@ test('ID token skew permits sixty seconds and userinfo subject/email verificatio
   const now = Math.floor(Date.now() / 1000);
   const claims = { iss: 'https://issuer.example', aud: CLIENT_ID, sub: 'subject-2', iat: now, exp: now - 60, nonce: 'n' };
   const token = signToken(pair.privateKey, 'RS256', claims);
-  assert.equal(verifyIdToken(token, { issuer: claims.iss, clientId: CLIENT_ID, nonce: 'n', jwks: { keys: [jwk] } }).sub, claims.sub);
+  const options = { issuer: claims.iss, clientId: CLIENT_ID, nonce: 'n', jwks: { keys: [jwk] }, now: now * 1000 };
+  assert.equal(verifyIdToken(token, options).sub, claims.sub);
+  assert.throws(() => verifyIdToken(token, { ...options, now: (now + 1) * 1000 }), (error) => error.reason === 'invalid_id_token');
   assert.throws(() => identityFromClaims(claims, { sub: 'somebody-else', email: 'admin@example.test', email_verified: true }), (error) => error.reason === 'invalid_id_token');
   const changedEmail = identityFromClaims({ ...claims, email: 'old@example.test', email_verified: true }, { sub: claims.sub, email: 'new@example.test' });
   assert.equal(changedEmail.emailVerified, false);
