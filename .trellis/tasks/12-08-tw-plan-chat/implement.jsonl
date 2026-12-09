@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/index.md","reason":"AI route validation, safe errors, SQL and CI-only testing conventions"}
+{"file":".trellis/spec/backend/platform-auth-admin.md","reason":"Preserve authentication, existing settings and additive public contracts"}
+{"file":".trellis/spec/frontend/index.md","reason":"Vanilla JS, MD3 shapes, tokens, escaping, accessibility and no framework"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Shared TW client, demo separation and session generation race prevention"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Plan/history/provider/browser/save boundaries and single-owner validation"}
