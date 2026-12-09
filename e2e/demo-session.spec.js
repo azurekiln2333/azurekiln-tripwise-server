@@ -42,6 +42,41 @@ test('demo admin account rename expires the member session and keeps the admin s
   const old = await member.evaluate(() => window.TW.session());
 
   await page.bringToFront();
+  await page.evaluate((session) => {
+    const dialog = document.querySelector('#admin-dialog');
+    const timeline = [];
+    window.demoRenameTimeline = timeline;
+    const record = (kind, event) => {
+      const stored = JSON.parse(localStorage.getItem('tw.demo.db.v1'));
+      const user = stored.users.find((item) => item.id === session.user.id);
+      const target = event && event.target;
+      const save = dialog.querySelector('[data-action="save-user"]');
+      const bounds = save && save.getBoundingClientRect();
+      timeline.push({
+        kind, at: Math.round(performance.now()), target: target && target.tagName,
+        action: target && target.closest('[data-action]')?.dataset.action,
+        dialogTarget: target === dialog, open: dialog.open,
+        title: dialog.querySelector('h2')?.textContent,
+        accountInput: dialog.querySelector('#edit-account')?.value,
+        account: user && user.account,
+        oldAccessPresent: Boolean(stored.tokens[session.access_token]),
+        oldRefreshPresent: Boolean(stored.tokens[session.refresh_token]),
+        latestEvent: stored.adminEvents[0]?.label,
+        pointer: event && 'clientX' in event ? [event.clientX, event.clientY] : undefined,
+        saveBounds: bounds && [bounds.x, bounds.y, bounds.width, bounds.height],
+      });
+    };
+    for (const name of ['pointerdown', 'pointerup', 'click', 'keydown', 'submit', 'cancel', 'close']) {
+      document.addEventListener(name, (event) => record(name, event), true);
+    }
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const result = setItem.call(this, key, value);
+      if (this === localStorage && key === 'tw.demo.db.v1') record('database-write');
+      return result;
+    };
+    record('before-edit');
+  }, old);
   await page.getByRole('button', { name: nickname, exact: true }).click();
   await page.getByRole('dialog', { name: '用户详情', exact: true }).getByRole('button', { name: '编辑用户', exact: true }).click();
   const edit = page.getByRole('dialog', { name: '编辑用户', exact: true });
@@ -64,8 +99,10 @@ test('demo admin account rename expires the member session and keeps the admin s
       };
     }, old);
     console.log('Demo rename expiry state:', JSON.stringify(state));
+    console.log('Demo rename admin timeline:', JSON.stringify(await page.evaluate(() => window.demoRenameTimeline)));
     throw error;
   }
+  console.log('Demo rename admin timeline:', JSON.stringify(await page.evaluate(() => window.demoRenameTimeline)));
   expect(await member.evaluate(() => window.TW.session())).toBeNull();
   // 保留已签发凭证作失效断言，不注入凭证或替代登录/编辑表单。
   const credentials = await page.evaluate(async (session) => {
