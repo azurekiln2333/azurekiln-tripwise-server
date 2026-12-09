@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/index.md","reason":"Check route validation, error safety, upstream bounds and CI evidence"}
+{"file":".trellis/spec/frontend/index.md","reason":"Check scope, UI tokens, escaped strings and mobile/light/dark behavior"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Check loading/error/keyboard states and browser coverage"}
+{"file":".trellis/spec/frontend/connection-auth-admin.md","reason":"Check late completions, no auth regression and offline demo isolation"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Check reuse of itinerary schema and no duplicated provider/error paths"}

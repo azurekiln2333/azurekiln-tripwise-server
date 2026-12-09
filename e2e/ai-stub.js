@@ -33,7 +33,17 @@ async function startAiStub(port = 17653) {
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const content = body.response_format ? JSON.stringify(itinerary()) : '已为你准备旅行建议。';
+      const message = body.messages.at(-1).content;
+      if (/模拟上游错误/.test(message)) return json(res, 503, { error: 'provider_failed' });
+      const conversational = body.messages[0].content.includes('reply and itinerary');
+      let current = itinerary();
+      const snapshot = body.messages.find((entry) => entry.content.startsWith('Current itinerary JSON: '));
+      if (snapshot) current = JSON.parse(snapshot.content.slice('Current itinerary JSON: '.length));
+      if (/博物馆/.test(message)) current.days[1].activities[0].title = '京都博物馆';
+      if (/咖啡馆/.test(message)) current.days[0].activities[0].title = '河边咖啡馆';
+      if (/模拟无效方案/.test(message)) current.days = [];
+      const content = conversational ? JSON.stringify({ reply: '已更新当前方案。', itinerary: current })
+        : body.response_format ? JSON.stringify(itinerary()) : '已为你准备旅行建议。';
       return json(res, 200, { choices: [{ message: { role: 'assistant', content } }] });
     } catch (_) { return json(res, 400, { error: 'invalid_request' }); }
   });

@@ -17,7 +17,7 @@ const ssoUsers = require('../sso-users');
  *  POST /api/auth/sso/exchange   {code} -> 站内令牌（与账号密码登录同形状）
  *
  * 失败一律 302 回 `<next>?auth_error=<reason>`，原因码与前端约定一致；
- * 只有 exchange 用 JSON 状态码。日志只记 reason，不记 code/token。
+ * 只有 exchange 用 JSON 状态码。换 token 失败只记安全状态/分类，其它失败只记 reason。
  */
 
 const TX_COOKIE = 'tw_oidc';
@@ -202,7 +202,8 @@ async function callback(ctx) {
       { allowInsecureHttp: config.oidcAllowInsecureHttp },
     );
   } catch (error) {
-    console.warn('[sso] token exchange failed:', error.reason || error.message);
+    const diagnostic = oidc.errorDiagnostics(error);
+    console.warn(`[sso] token exchange failed: http_status=${diagnostic.httpStatus ?? 'unknown'} oauth_error=${diagnostic.oauthError}`);
     return failure(ctx, next, 'token_exchange_failed', secure);
   }
 

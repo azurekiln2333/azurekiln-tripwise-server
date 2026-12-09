@@ -9,6 +9,12 @@ const JWKS_TTL_MS = 10 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
 const SUPPORTED_ALGORITHMS = new Set(['RS256', 'ES256', 'PS256']);
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+// 只接受 token 端点的有限标准码，不把提供方自定义文本变成日志字段。
+const OAUTH_TOKEN_ERRORS = new Set([
+  'invalid_request', 'invalid_client', 'invalid_grant',
+  'unauthorized_client', 'unsupported_grant_type', 'invalid_scope',
+]);
+const DIAGNOSTIC_ERRORS = new Set([...OAUTH_TOKEN_ERRORS, 'unknown_error', 'invalid_response']);
 const discoveryCache = new Map();
 const jwksCache = new Map();
 
@@ -18,6 +24,20 @@ class OidcError extends Error {
     this.name = 'OidcError';
     this.reason = reason;
   }
+}
+
+function errorDiagnostics(error) {
+  const status = error?.httpStatus;
+  const code = error?.oauthError;
+  return {
+    httpStatus: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+    oauthError: DIAGNOSTIC_ERRORS.has(code) ? code : 'unknown_error',
+  };
+}
+
+function responseError(response, oauthError, reason = 'provider_error') {
+  const message = reason === 'provider_error' ? 'OIDC endpoint returned an error' : reason;
+  return Object.assign(new OidcError(reason, message), errorDiagnostics({ httpStatus: response.status, oauthError }));
 }
 
 function resetCaches() {
@@ -100,10 +120,22 @@ async function fetchJson(url, options = {}) {
   }
   let bytes;
   try { bytes = await readLimited(response, maxBytes); } catch (error) {
+    if (!response.ok) {
+      const reason = error instanceof OidcError && error.reason === 'response_too_large' ? 'response_too_large' : 'invalid_response';
+      throw responseError(response, 'invalid_response', reason);
+    }
     if (error instanceof OidcError) throw error;
     throw new OidcError('invalid_response', 'Invalid OIDC endpoint response', { cause: error });
   }
-  if (!response.ok) throw new OidcError('provider_error', `OIDC endpoint returned HTTP ${response.status}`);
+  if (!response.ok) {
+    let code = 'invalid_response';
+    try {
+      const payload = JSON.parse(bytes.toString('utf8'));
+      code = payload && typeof payload === 'object' && !Array.isArray(payload) && OAUTH_TOKEN_ERRORS.has(payload.error)
+        ? payload.error : 'unknown_error';
+    } catch (_) { /* 坏 JSON 只保留固定分类，绝不携带原文或解析错误。 */ }
+    throw responseError(response, code);
+  }
   try { return JSON.parse(bytes.toString('utf8')); } catch (error) {
     throw new OidcError('invalid_response', 'OIDC endpoint returned invalid JSON', { cause: error });
   }
@@ -318,6 +350,7 @@ function createTransaction() {
 
 module.exports = {
   OidcError,
+  errorDiagnostics,
   resetCaches,
   discover,
   loadJwks,

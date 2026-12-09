@@ -52,11 +52,11 @@ const MAX_TRIP_BYTES = 4 * 1024 * 1024;
 
 /**
  * 往行程里追加/改内容前的字节数检查：现有行程 + 本次请求体超过 4 MB 就回 413，不改内存。
- * 按 UTF-8 字节算（一个汉字 3 字节），不按 .length。
+ * 按 UTF-8 字节算（一个汉字 3 字节），不按 .length。完整候选记录无需重复计算请求体。
  */
-function tripTooLarge(ctx, trip) {
+function tripTooLarge(ctx, trip, includeBody = true) {
   const stored = Buffer.byteLength(JSON.stringify(trip));
-  const incoming = Buffer.byteLength(JSON.stringify(ctx.body || {}));
+  const incoming = includeBody ? Buffer.byteLength(JSON.stringify(ctx.body || {})) : 0;
   if (stored + incoming <= MAX_TRIP_BYTES) return false;
   ctx.json(413, {
     error: 'trip_too_large',
@@ -163,6 +163,12 @@ function updateTrip(ctx) {
   if (tripTooLarge(ctx, trip)) return;
   const parsed = parseTripBody(ctx.body || {}, true);
   if (parsed.error) return badRequest(ctx, parsed.error);
+  const start = parsed.value.startDate || new Date(trip.startDate);
+  const end = parsed.value.endDate || new Date(trip.endDate);
+  if (end < start) return badRequest(ctx, '返回日期不能早于出发日期');
+  for (const key of ['startDate', 'endDate']) {
+    if (parsed.value[key]) parsed.value[key] = parsed.value[key].toISOString().slice(0, 10);
+  }
   Object.assign(trip, parsed.value);
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
@@ -310,12 +316,14 @@ function addPacking(ctx) {
 function fillPackingTemplate(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
-  if (tripTooLarge(ctx, trip)) return;
+  const candidate = { ...trip, packing: [...trip.packing], updatedAt: new Date().toISOString() };
   const existing = new Set(trip.packing.map((p) => p.name));
   for (const name of PACKING_TEMPLATE) {
-    if (!existing.has(name)) trip.packing.push({ id: crypto.randomUUID(), name, done: false });
+    if (!existing.has(name)) candidate.packing.push({ id: crypto.randomUUID(), name, done: false });
   }
-  trip.updatedAt = new Date().toISOString();
+  if (tripTooLarge(ctx, candidate, false)) return;
+  trip.packing = candidate.packing;
+  trip.updatedAt = candidate.updatedAt;
   db.saveTrip(trip);
   ctx.json(200, { trip });
 }
@@ -383,19 +391,20 @@ function addBooking(ctx) {
   const type = str(body.type) || 'other';
   if (!title) return badRequest(ctx, '请填写预订标题');
   if (!BOOKING_TYPES.includes(type)) return badRequest(ctx, '预订类型无效');
+  const start = body.start ? new Date(body.start) : null;
+  const end = body.end ? new Date(body.end) : null;
+  if (start && Number.isNaN(start.getTime())) return badRequest(ctx, '开始日期无效');
+  if (end && Number.isNaN(end.getTime())) return badRequest(ctx, '结束日期无效');
   const booking = {
     id: crypto.randomUUID(),
     type,
     title,
     provider: str(body.provider) || null,
     confirmationNo: str(body.confirmationNo) || null,
-    start: body.start ? new Date(body.start).toISOString() : null,
-    end: body.end ? new Date(body.end).toISOString() : null,
+    start: start ? start.toISOString() : null,
+    end: end ? end.toISOString() : null,
     note: str(body.note) || null,
   };
-  if (body.start && Number.isNaN(new Date(body.start).getTime())) {
-    return badRequest(ctx, '开始日期无效');
-  }
   trip.bookings.push(booking);
   trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
   trip.updatedAt = new Date().toISOString();
