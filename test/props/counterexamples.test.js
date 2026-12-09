@@ -19,9 +19,7 @@ function trip(w, remaining = MAX) {
   return value;
 }
 
-test('counterexample: packing template expansion must stay within the trip byte cap', {
-  todo: 'src/routes/trips.js:293 checks only the empty request body, not generated template records',
-}, async () => {
+test('counterexample: packing template expansion must stay within the trip byte cap', async () => {
   await replay({ users: [USER] }, async (w) => {
     const value = trip(w, 100);
     const before = JSON.stringify(value);
@@ -34,9 +32,7 @@ test('counterexample: packing template expansion must stay within the trip byte 
   });
 });
 
-test('counterexample: malformed booking dates must return 400 rather than throw RangeError', {
-  todo: 'src/routes/trips.js:380 serializes dates before checking their validity',
-}, async () => {
+test('counterexample: malformed booking dates must return 400 rather than throw RangeError', async () => {
   await replay({ users: [USER] }, async (w) => {
     const value = trip(w);
     for (const field of ['start', 'end']) {

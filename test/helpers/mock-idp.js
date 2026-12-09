@@ -66,6 +66,7 @@ async function startMockIdp(options = {}) {
     codes: new Map(),
     lastAuthorization: null,
     lastTokenRequest: null,
+    tokenResponse: null,
     tokenGate: null,
     tokenPending: false,
   };
@@ -118,6 +119,13 @@ async function startMockIdp(options = {}) {
       if (path === `${normalizedPath}/token` && req.method === 'POST') {
         const form = new URLSearchParams(await readBody(req));
         state.lastTokenRequest = { form: Object.fromEntries(form), authorization: req.headers.authorization || '' };
+        // 诊断回归使用真实 HTTP 错误体，也允许模拟提供方回显收到的凭据。
+        if (state.tokenResponse) {
+          const { status, body } = state.tokenResponse;
+          const raw = typeof body === 'function' ? body(state.lastTokenRequest) : body;
+          res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          return res.end(raw);
+        }
         if (clientSecret) {
           const auth = /^Basic ([A-Za-z\d+/]+=*)$/.exec(req.headers.authorization || '');
           if (!auth) return json(res, 401, { error: 'invalid_client' });
@@ -198,6 +206,7 @@ async function startMockIdp(options = {}) {
         if (gate) release();
       };
     },
+    setTokenResponse(response) { state.tokenResponse = response; },
     setClaims(nextClaims) { state.claims = { ...state.claims, ...nextClaims }; },
     setTamper(tamper) { state.tamper = tamper; },
     stop() {
