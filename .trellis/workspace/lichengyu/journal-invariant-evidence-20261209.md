@@ -27,3 +27,12 @@ restores environment after db/fixture/drop failures. Its genuine red is
 updates are separately green. No local test/build/install/browser was run.
 Documentary final CI, E/C integration, fresh independent review and main cleanup
 remain. All raw logs and measured JSON remain in external Temp evidence.
+
+The subsequent dependency integration is `f28f41bb811e5a07783fb5cafd44ab8b88234860`:
+an ordinary no-conflict merge of exact main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`,
+whose CI `48253374110` passed both SQL/Chromium/Docker/image gates. C properties,
+clock, plan chat and the selector repair are now present. D's fourteen original
+TODOs and all assertions remain intact. This records integration only; final
+combined-head dual CI, actual measured diagnostics and the fresh Pi verdict
+must be checked externally before merge. No product or test edit accompanies
+this record.

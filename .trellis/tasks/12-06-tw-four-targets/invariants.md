@@ -14,7 +14,9 @@ Authoritative plan: [rebase-sql.md](./rebase-sql.md), D steps 1–6.
 - [x] Independently inspect the old PostgreSQL and MySQL CI for `e7cec161122143aa3bc2f5d3f9572004aef8c1cb`.
 - [x] Validate the authorized main synchronization, D fixture repair and evidence logging.
 - [x] Open draft PR #23 and verify exact code head `9670174216e28934bad802b0f11b402b5803e0d1`.
-- [ ] Verify the documentary head's push and PR runs, then complete dependency integration and fresh independent review.
+- [x] Verify documentary/integrated head `614b2e86a58d021a524517a154dc6090dac6f0c0` in push `48224107982` and PR `48224112912`.
+- [x] Integrate reviewed C, clock, plan chat and selector repair from exact green main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`.
+- [ ] Verify the final integration/documentation head's push and PR runs and obtain the current fresh independent review.
 
 **Old-head bookkeeping correction (2026-12-09 CST, session `01a256b5`):**
 `gh run view 47904651579` independently confirms completed success at the exact
@@ -33,7 +35,7 @@ success; release conditionally skipped). That incoming run and the old D run
 **do not validate their merged tree or the forthcoming fixture repair**. All
 execution remains CI-only; no local tests, builds or installs.
 
-### Current measured evidence (2026-12-09 CST)
+### Historical measured evidence (2026-12-09 CST)
 
 The approved main merge is `882e69e884e402f1c9dbf8837f95204dcaa4ddc0`, green
 in `48122465228`. Lifecycle tests-only `c66a71887eef42bb0a6f32f937a533abc2ce8816`
@@ -61,6 +63,27 @@ are `passed:false`: issuer plus twelve OIDC assertions have `ERR_ASSERTION`;
 wrong-owner deletion has `storage_inconsistent`. None is an unexpected TODO pass.
 Raw logs, metadata and parsed evidence are external under
 `azurekiln-tripwise-server-handoff-20261208/invariants/`.
+
+### C, clock and plan-chat integration (2026-12-09 CST)
+
+Main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b` includes independently
+reviewed C/PR #19, clock/PR #25, plan chat/PR #18 and selector repair/PR #28.
+Its exact push `48253374110` completed success for both SQL jobs, Chromium,
+Docker and image: smoke 120/0 per database, Chromium 68/68 with independent
+cleanup, Compose 8/8 and both SQL runtime/restart/lock checks. Release skipped.
+
+Ordinary no-conflict merge `f28f41bb811e5a07783fb5cafd44ab8b88234860`
+integrates that exact main into D. Product files and all incoming C properties
+retain Git's merge result; D adds no product repair. The original fourteen D
+counterexamples remain executable TODOs pending the separate auth and owner
+repair branches. The eight measured searches above remain historical evidence
+until the final combined-head runs are inspected; their values are not inferred
+from a merge or a green predecessor.
+
+This documentation commit is the final review candidate. Its immutable SHA,
+push/PR run IDs, actual combined-suite counts and fresh independent review are
+recorded in the external coordinator handoff after completion, avoiding another
+self-referential documentation commit. No local test/build/install was run.
 
 ## Interpretation of results
 
@@ -197,8 +220,9 @@ every possible dependency, await schedule or external provider is enumerated.
 No product fixes are made by D. Coordinator wA8:p9 owns the remaining issuer,
 stale OIDC configuration and wrong-owner deletion repair queue. These actual
 failures are reported before integration; a green TODO-bearing suite is not a
-claim that they are fixed. E/C integration and a fresh independent combined-head
-review remain mandatory before merging D into main.
+claim that they are fixed. E/C integration is complete as recorded above; final
+combined-head CI and a fresh independent review remain mandatory before merging
+D into main.
 
 ## TLA+ / TLC
 
