@@ -25,7 +25,6 @@ TW.admin.destinations.list(query) / create(body) / update(id, body) / remove(id)
 TW.admin.settings.get() / updateLoginMethods(body) / updateSso(body) / testSso(body?)
 TW.admin.settings.updateAi(body) / testAi(body?) / updateHuawei(body)
 TW.admin.settings.updateAccess(body) / updateSessions(body)
-TW.admin.bootstrap({ code })
 TW.admin.events.list(query)
 
 loadApi({ href, fetchImpl, storage, sessionStorage } = {})
@@ -35,7 +34,7 @@ loadApi({ href, fetchImpl, storage, sessionStorage } = {})
 
 `loadApi` is exported by `test/helpers/web-sandbox.js`, with `memoryStorage` and `response`. It loads the real api.js into a Node vm; it does not create a browser or start a real server.
 
-`AuthConfig` 保留 `authMode: 'local'`、四个布尔 `methods` 与 `sso`，新增 `bootstrapOpen: boolean`。`GET /api/health` 的 `authMode` 同样固定为 `'local'`；密码、华为与 OIDC SSO 均建立本地应用会话，不再选择外部认证模式。
+`AuthConfig = { authMode: 'local', methods: { password, register, huawei, sso }, sso }`。`GET /api/health` 的 `authMode` 同样固定为 `'local'`；密码、华为与 OIDC SSO 均建立本地应用会话。初始管理员由服务启动时创建，账号和密码只在启动日志里；没有浏览器初始化码入口。
 
 | 客户端方法 | 管理 API | 请求 → 成功响应 |
 |---|---|---|
@@ -44,7 +43,6 @@ loadApi({ href, fetchImpl, storage, sessionStorage } = {})
 | `settings.updateHuawei(body)` | PUT `/api/admin/settings/huawei` | `{ clientId?, clientSecret?, tokenUrl?, userInfoUrl? }` → `{ huawei }` |
 | `settings.updateAccess(body)` | PUT `/api/admin/settings/access` | `{ corsOrigins: string[], webApiOrigins: string[] }` → `{ access }` |
 | `settings.updateSessions(body)` | PUT `/api/admin/settings/sessions` | `{ accessTokenTtl, refreshTokenTtl }` → `{ sessions }` |
-| `bootstrap({ code })` | POST `/api/admin/bootstrap` | 已登录用户提交初始化码 → `{ user }`，成功后须重新登录 |
 
 `GET /api/admin/settings` 在既有 `loginMethods`、`effectiveMethods`、`sso`、`callbackUrl` 上增加：
 
@@ -80,9 +78,8 @@ authMode: 'local'
 
 ### Auth configuration and SSO
 
-- `authConfig` returns a clone of its cache; force/reconnect refresh it. Only a 404 uses the legacy-method compatibility response. Network/500 failures must remain errors rather than enabling buttons by default.
-- `authMode` 固定 `'local'`，页面与管理面板不渲染外部认证模式徽标或说明。旧用户来源标记仅作历史数据展示，不启用旧认证链路。
-- `bootstrapOpen` 只控制已登录普通用户的初始化表单；不授予查看管理数据的权限。没有该字段的旧服务、404 兼容响应与演示模式均视为 `false`，不能误开初始化入口。
+- `authConfig` returns a clone of its cache; force/reconnect refresh it. A 404, malformed response, network error or 5xx remains an error, never an implicit set of enabled login methods.
+- `authMode` 固定 `'local'`，页面不渲染认证模式或访问令牌有效/过期状态；账号信息只请求 `TW.me()`，不为纯展示调用 `TW.introspect()`。不展示连接成功文字、圆点、chip 或成功/模式切换 toast。同源登录正常时连空连接卡片也不渲染；配置读取失败、离线重试、显式地址输入和演示切换操作保留。
 - Render only enabled server flags. Password false hides credentials and registration; register false hides registration; Huawei and SSO follow their flags. SSO-only shows a single primary provider button. Admin login has no registration entry. Escape provider names like any external text.
 - Admin logout refreshes `authConfig({ force: true })`, so setting changes are visible immediately at its login gate.
 - Capture `#sso_code` and `?auth_error` synchronously during api.js evaluation, before routers or asynchronous startup; remove only callback parameters with `history.replaceState`. Keep unrelated query/hash data.
@@ -91,18 +88,21 @@ authMode: 'local'
 
 ### Management client and views
 
-- admin.html loads api.js → admin-api.js → admin.js. Views call `TW.admin.*`; the adapter delegates remote calls through `TW.get/post/put/del`, retaining shared auth/refresh/errors. It does not call fetch or store credentials itself.
+- admin.html loads destinations.js → api.js → admin-api.js → admin.js. Views call `TW.admin.*`; the adapter delegates remote calls through `TW.get/post/put/del`, retaining shared auth/refresh/errors. It does not call fetch or store credentials itself.
 - Each adapter access selects demo/remote from current connection state. Query construction omits null, undefined, empty string and `all`, but retains false; ids use `encodeURIComponent`.
 - Demo users/trips/destinations read/write `TW.demoAdmin` and keep server envelopes. Partial writes merge the current record, preserving days, notes, ownership and destination dailyPlan. The server is authoritative for production permission and validation.
 - Demo account changes compare the normalized account with the saved account before mutating the user object. Rename, explicit password reset and disabling revoke every access/refresh token belonging to that user. Nickname-only updates and an unchanged normalized account preserve sessions; rejected duplicate accounts preserve both data and tokens. Editing another user preserves the administrator's own credentials. Persisted demo data and independently loaded clients must observe the same revocation. After simulated request latency, demoHandle checks shared persistence before authentication, synchronous handler execution and save.
 - Demo persistence tracks the last confirmed raw snapshot. If storage is unchanged or unreadable, retain successful in-memory mutations and newly issued credentials; import a visible external snapshot change. Confirm a write by reading back the same snapshot before advancing the baseline. An unchanged read-only snapshot must not be written back, and a pending memory retry must not overwrite an already visible external change. Explicit reset refreshes its baseline before intentionally replacing demo data and clearing the local session. These checks do not provide atomic cross-tab compare-and-swap.
-- 演示模式下的所有设置读写、AI / SSO 连接测试、初始化码与操作记录均拒绝 `demo_unsupported`，不能假保存或假提权。Demo destination publication filters accept booleans and `true`/`false` strings.
+- 演示模式下的所有设置读写、AI / SSO 连接测试与操作记录均拒绝 `demo_unsupported`，不能假保存。Demo destination publication filters accept booleans and `true`/`false` strings.
 - Users, trips and destinations list methods return `{ items, total }`; events returns only `{ items }`. Trip detail/write responses return `{ trip }`, user writes `{ user }`, destination writes `{ destination }`, deletes `{ deleted: true }`. AI 与 SSO 测试连接均须检查 `ok`，不能只看 HTTP 状态。
 - 接入设置按顺序展示 SSO 提供方、登录方式、只保留 SSO 指引、AI 行程助手、华为账号、跨域与连接、登录会话。各组独立草稿与保存，使用现有 `field` / `check`；华为高级端点收在 `<details>`，两个来源列表每行一个 origin，TTL 输入秒数并提示小时 / 天。
 - 密钥渲染只使用 `hasApiKey` / `hasClientSecret`；读取后输入框始终为空，显示“已保存，留空不修改”。省略或 `''` 保留原密钥，显式清除提交 `null`，非空输入替换。新输入值只发给测试 / 保存接口，不写浏览器持久存储、日志或提示文字。
 - 默认值：AI 根地址 `https://api.openai.com/v1`、模型与 Key 空、超时 60000 ms；华为客户端凭据空、端点使用 Account Kit 默认 HTTPS 地址；来源列表均空（API CORS `*`、页面 CSP 仅同源）；TTL 为 7200 / 2592000 秒。未配置的 AI 与华为不可用，不影响其它功能。
-- 普通用户仅在 `bootstrapOpen === true` 时可提交初始化码。成功后旧会话失效，清理当前会话并提示重新登录，不可仅修改本地 `user.role` 假装登录已提权；已有管理员或入口关闭时只显示无权限状态，不请求管理数据。初始化码不持久化到浏览器，出错时显示安全中文提示。
+- 普通用户登录后台只看到无权限提示与返回前台/退出入口，不加载管理数据。只有 `TW.me()` 返回的 `role === 'admin'` 可以进入；不能在浏览器改角色假提权。
+- 配置开关由 checkbox 的勾选状态表达；移除配置完成、实际生效和逐步完成徽标。未配置凭据等需要操作的原因留在控件说明；密钥占位/清除控件、用户主动触发的连接测试结果、保存/删除反馈、筛选与业务数据状态继续保留。
 - Preserve the small-radius, border-based, light/dark UI and keyboard dialog behavior. Changes to shared UI require checking both front and management pages at 390/1280px.
+- `.dlg-head` / `.dlg-foot` use `flex: 0 0 auto`; only `.dlg-body` shrinks and scrolls (`flex: 1 1 auto; min-height: 0; overflow-y: auto`). Keep footer actions clickable after scrolling a long body and at short viewport heights; do not mask layout bugs with `force` clicks or disabled pointer events.
+- 首页 `.row-list` 的单列使用 `minmax(0, 1fr)`，`.row-link` 保留 `min-width: 0`，让行程标题收缩而不撑宽卡片。移动端验收对照 Playwright 的 `page.viewportSize().width`，不能用可能被内容一起撑大的 `innerWidth` 自证无溢出。
 
 ## 4. Validation & Error Matrix
 
@@ -114,13 +114,10 @@ authMode: 'local'
 | Non-auth request still 401 after refresh/retry | Clear session, notify onAuthLost, `session_expired` |
 | 403 `account_disabled`, including refresh | Clear session, notify exact `account_disabled`; do not mask it as expiry |
 | Other API failure | Preserve status and server `error`/`error_description` in ApiError |
-| Auth config 404 | Legacy compatibility flags only |
-| Auth config other failure | Error; no legacy fallback |
+| Auth config 404/5xx/network/invalid response | Error with reconnect action; never enable fallback methods |
 | SSO callback reason / failed exchange | `{ ok: false, code, message }`; safe Chinese mapping, no credentials |
-| 演示设置、连接测试、初始化码或操作记录 | `ApiError(0, 'demo_unsupported', ...)` |
-| 普通用户进入后台，`bootstrapOpen` 为 false 或缺失 | 无权限状态与返回前台入口，不加载管理内容 |
-| 已登录普通用户且 `bootstrapOpen === true` | 仅展示初始化码表单，不预先开放管理内容 |
-| 初始化码错误 / 连错 10 次 / 入口已关闭 | 分别保留 403 `invalid_code` / 429 `too_many_attempts` / 409 `bootstrap_closed`，显示中文提示 |
+| 演示设置、连接测试或操作记录 | `ApiError(0, 'demo_unsupported', ...)` |
+| 普通用户进入后台 | 无权限提示与返回前台/退出入口，不加载管理内容 |
 | AI 超时非 1000–120000 的整数、模型超 200 字符或 URL 无效 | 400 `invalid_request`，显示对应字段中文 `fields`，不回显密钥 |
 | 来源含凭据、路径、query/hash、通配符、非 HTTP(S)，或每组超 50 项 | 400 `invalid_request`，按来源字段显示错误，保持原设置 |
 | 访问 TTL 不在 300–86400、刷新 TTL 不在 3600–31536000，或刷新短于访问 TTL | 400 `invalid_request`，秒数须为整数 |
@@ -131,18 +128,19 @@ authMode: 'local'
 
 - Good: two concurrent protected requests share one refresh; a third old 401 arriving after rotation uses the new token once and preserves login.
 - 正常：管理员填写 AI 草稿后测试，只有 `ok: true` 才提示连接成功；保存后状态使用返回的 `ai`，Key 输入框清空，已保存提示来自 `hasApiKey`。
-- 默认：新部署普通用户看到初始化码表单，提交有效码后重新登录进入后台；已有管理员时普通用户不显示该表单。
-- 错误：`bootstrapOpen` 为 true 就直接展示用户列表，或初始化成功只改浏览器角色而复用已撤销的令牌。
+- 默认：新部署管理员从启动日志取初始密码登录后台；普通用户只能看到无权限提示。
+- 错误：删除状态徽标时同时删除错误或表单开关，或恢复 404 默认登录方式以掩盖配置读取失败。
 - Base: same-origin HTTP page connects to live API; explicit demo is tab-scoped; file preview can fall back to demo. Existing route/filter/export controls stay available.
 - Bad: request A begins refreshing, user logs out and back into the same account, request B gets 401. B must start a refresh for the new login; A cannot overwrite or expire it, even if the server issued identical token strings.
 - Bad: admin changes to SSO-only and signs out. Both login pages show only SSO; password/register/Huawei API attempts return 403 independently of hidden buttons.
 
 ## 6. Tests Required
 
-- `test/web-api.test.js`: base selection, explicit demo vs offline, no demo-store writes on failure; synchronous callback cleanup, one exchange without Authorization; config cache/force/404-only fallback; delayed refresh after logout/re-login/service switch, staggered 401 and delayed response body.
-- `test/web-admin-api.test.js`：保留 methods/paths/body/query 编码、false 筛选、模式切换与演示局部更新测试；覆盖新增四个分组更新方法、AI 测试与初始化码的路径 / 请求体 / 响应，以及演示模式全部拒绝。断言空密钥与 `null` 不被适配器改写，响应无明文或密文。
-- 管理视图测试覆盖 `bootstrapOpen` 为 true / false / 缺失、普通用户不读取管理数据、成功提权后重新登录与错误码显示；接入设置的密钥空框、显式清除、字段错误、AI `ok: false` 和默认值。
+- `test/web-api.test.js`: base selection, explicit demo vs offline, no demo-store writes on failure; synchronous callback cleanup, one exchange without Authorization; config cache/force and 404 rejection; delayed refresh after logout/re-login/service switch, staggered 401 and delayed response body.
+- `test/web-admin-api.test.js`：保留 methods/paths/body/query 编码、false 筛选、模式切换与演示局部更新测试；覆盖分组更新、AI 测试的请求/响应和演示设置拒绝，断言空密钥与 `null` 不被适配器改写、响应无明文或密文。
+- 管理视图测试覆盖初始管理员登录说明、普通用户不能读取管理数据、接入设置密钥空框、显式清除、字段错误、AI `ok: false` 和默认值。`test/web-slim.test.js` 覆盖删去纯状态展示后控件、身份信息、错误与主动测试结果仍可用，重连成功静默且失败可重试。
 - `test/web-app.test.js`: server flags, escaped provider names, SSO-only hiding and admin-entry role behavior.
+- `e2e/slim.spec.js`: remote/demo login, home, trip creation/list/detail, AI page, admin/settings and actionable offline retry at 390/1280px in light/dark. Assert removed status elements stay absent, page width does not exceed the configured viewport, account details make no introspection request, and a 360px-high dialog body scrolls while its footer remains separated, hit-testable and normally clickable.
 - Use `loadApi` to inspect `requests`, `replacements`, `assignments` and storage snapshots. Use deferred promises to control ordering; assert final credentials and outgoing token, not merely request counts.
 - UI acceptance uses a real local server/mock IdP: provider round-trip, post-logout flags, role gate, settings secret blank, no console/CSP errors or horizontal overflow at 390/1280px in light/dark. The Node vm tests do not prove layout.
 - Demo regressions in `test/web-admin-api.test.js` exercise real independent adapters, both credential types, saved-data reload, unchanged-account/nickname controls, rejected duplicates, quota failures, cold/warm stale reads, pending-memory recovery and explicit reset. `e2e/demo-session.spec.js` uses real login and administrator edit forms in separate pages, then verifies member expiry and login under the new account. It also checks create/edit/navigation persistence with rejected database writes, using the existing keyboard menu and form-submit paths in all four browser projects. The regression does not establish pointer-layout behavior.
