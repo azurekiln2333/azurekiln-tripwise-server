@@ -76,7 +76,7 @@ Test paths below are under `test/props/`. Property names omit only the common `p
 
 ## Recorded counterexamples and current status
 
-The four original counterexamples remain executable in `test/props/counterexamples.test.js`. After B integration, the Huawei case is a normal regression: it must return 403 without an access token when the method is disabled during the provider await. The other three still use `node:test` **`{ todo: '<reason>' }`** while their separately assigned repairs are pending. Every case retains its desired assertion; no `skip`, swallowed assertion or product workaround.
+The four original counterexamples remain executable in `test/props/counterexamples.test.js`. After B integration, the Huawei case is a normal regression: it must return 403 without an access token when the method is disabled during the provider await. PR #22 also activates packing and booking as ordinary tests after their genuine red/green repairs; only the issuer case retains `node:test` **`{ todo: '<reason>' }`**. Every case keeps its original desired assertion; final activation-head CI is recorded externally before merge. The table below preserves each original trigger.
 
 | Product location | Counterexample / expected behavior | Test name |
 |---|---|---|

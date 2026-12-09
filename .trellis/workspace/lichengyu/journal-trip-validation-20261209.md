@@ -21,3 +21,12 @@ helper consumer `test/trip-validation.test.js`. New tests are committed before
 their fixes and the logs remain in external Temp evidence. No shared harness or
 workflow changes. Documentary final CI, C TODO activation, a fresh independent
 review, main integration and branch/worktree cleanup remain separate gates.
+
+C integration from exact green main `ae5f8cd`/`48253374110` is `d82165c`.
+Its push `48254604608` and PR `48254612254` fail only the old `afff836`
+signature anchor on both SQL dialects; Chromium68 and cleanup pass.
+Tests-only `4fbcd40006e3289dd549373c0f794edea491928b` updates that signature
+without changing behavior assertions; push `48260071601` and PR `48260078904`
+are green. Packing/booking TODO declarations now become ordinary tests with
+unchanged bodies. Issuer/Huawei classifications stay intact. Final activation
+dual CI and the fresh Pi review remain mandatory before main merge.

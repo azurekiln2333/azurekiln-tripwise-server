@@ -321,9 +321,18 @@ owner journal. These are baseline repairs, not new findings against PR #17.
 - [x] Keep all raw red/green logs and metadata outside the repository in
   `azurekiln-tripwise-server-handoff-20261208/trip-validation/`.
 - [ ] Verify this documentary head's exact push and PR CI before freezing it.
-- [ ] After C lands, activate the two corresponding existing packing/booking
-  TODOs from `test/props/counterexamples.test.js`; that file is absent on this
-  base and has not been recreated or copied into this branch.
+- [x] Integrate C and exact main `ae5f8cdbe2e8edbcd85005e15d0e9a48bb6b268b`
+  after CI `48253374110` passed SQL/Chromium/Docker/image. Merge `d82165c`
+  retains both task histories. Push `48254604608` / PR `48254612254` then fail
+  only `sql-limits.test.js` with `invalid mutation setup: afff836` on both SQL
+  dialects: its target still uses the old signature. Chromium 68/cleanup pass.
+- [x] Tests-only `4fbcd40006e3289dd549373c0f794edea491928b` changes only the
+  mutant target/replacement signature, retaining `includeBody = true` and every
+  behavior assertion. Push `48260071601` / PR `48260078904` pass SQL/smoke,
+  Chromium 68/cleanup and Docker. An invalid anchor is never a mutant kill.
+- [x] Activate only the existing packing/booking TODO declarations; all original
+  bodies/assertions remain unchanged. Issuer stays TODO, Huawei stays ordinary.
+  Final activation-head dual CI is recorded externally without a SHA-chasing commit.
 - [ ] Obtain a different fresh Pi whole-repository/final-diff bugs-only review,
   then integrate through main CI and cleanup. This implementation record grants
   no independent review or merge approval.
