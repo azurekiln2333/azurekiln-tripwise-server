@@ -43,15 +43,16 @@ Only the three paginated admin resource lists use `{ items, total }`; defaults a
 - `AdminTrip = { id, title, destination, startDate, endDate, budget, owner, counts, updatedAt }`. `owner` is `{ id, account, nickname }` or null. `counts` includes activities, todos, packing, expenses, bookings, journal and members. Detail and write responses retain complete trip contents, including days and notes.
 - Account/nickname/password validation is shared from `src/validators.js`. Account changes apply only to local users and preserve user id/data. Resetting a password, disabling a user or changing an account invalidates existing sessions. Re-enabling does not restore old tokens.
 - Prevent disabling/deleting/demoting oneself and removing the last active admin. When the **persisted** password switch is false, retain an active admin with a nonblank `ssoSubject`, including during emergency password access.
-- User deletion cascades trips and favorites across local id and legacy `gatewaySub`. Destination deletion cleans favorites; draft destinations are excluded from public list/detail and favorite writes. Seeding is idempotent, including after an admin deletes the entire catalog.
+- User deletion cascades trips and favorites by the exact user id. Destination deletion cleans favorites; draft destinations are excluded from public list/detail and favorite writes. Seeding is idempotent, including after an admin deletes the entire catalog.
 - Destination creation requires name (1–40), region, summary and integer suggestedDays (1–14). Optional id is a unique `^[a-z0-9-]{2,40}$` string; absent id becomes `dest-<8 hex>`. Names are unique ignoring case. Tags are ≤8 strings, highlights strings, dailyPlan a string matrix, published a boolean; id is immutable on update.
 - `db.addEvent({ actor, action, target, detail })` stores `{ id, at, actor: { id, account }, action, target: { type, id, label }, detail }`, newest first, capped at 1000. `listEvents({ limit, before })` uses `event.at < before`. Record operations and safe labels, never passwords, bearer tokens or client secrets.
 
-### Local sessions and legacy data
+### Local sessions and initialization
 
-- Password, Huawei and OIDC SSO login issue locally signed JWTs only. Access authentication checks `typ`, expiry, `jti` revocation, user existence/disabled state and session version. Refresh rotates local refresh tokens; logout and RFC 7662-shaped introspection remain local with no upstream gateway calls.
+- Password, Huawei and OIDC SSO login issue locally signed JWTs only. Access authentication checks `typ`, expiry, `jti` revocation, user existence/disabled state and session version. Refresh rotates local refresh tokens; logout and RFC 7662-shaped introspection remain local.
 - `invalidateSessions(user)` monotonically advances ISO `tokensValidAfter` by at least 1 ms. Local tokens contain `session` equal to that value and an `iat` at/after the cutoff. This handles two resets within one millisecond.
-- Gateway authentication and gateway session helpers are removed. `db.load()` preserves old `gatewaySessions`, `gatewayTombstones`, `user.gatewaySub` and `source: 'gateway'` without activating, revoking or deleting legacy session records. Legacy users remain manageable through the admin list/delete API; ownership aliases still support trip/favorite cascades.
+- All production user constructors call `db.createUser()`, which initializes role, disabled, SSO bindings and session fields. Startup initializes settings and seeds destinations once; it does not patch user records from an undeployed data format. Trip/favorite ownership is the exact `user.id` used as the local token subject.
+- With no usable admin, `bootstrap.ensureAdmin()` creates or restores `admin@tripwise.local`, generates a password and invalidates its prior sessions. The password appears only in that startup log; no initialization-code endpoint or environment account-promotion list exists. With a usable admin, restart leaves users and audit unchanged.
 - `/api/health`, `/api/auth/config` and `/api/admin/settings` retain `authMode: 'local'` for client compatibility.
 
 ### Login switches and OIDC boundaries
@@ -60,7 +61,7 @@ Only the three paginated admin resource lists use `{ items, total }`; defaults a
 - `updateLoginMethods(next, actor)` validates all three booleans. Turning password off requires configured/enabled SSO and an active SSO admin. `assertNotLockout({ password, ssoEnabled })` also prevents disabling SSO while persisted password is false; emergency override cannot bypass that rule. Existing sessions remain valid merely when a method is disabled.
 - `src/oidc.js`: protocol primitives, discovery/JWKS, PKCE S256, state/nonce, signature/claim verification and identity extraction; no DB settings ownership.
 - `src/secretbox.js`: AES-256-GCM with a 32-byte hex/base64 `SETTINGS_ENCRYPTION_KEY` or protected `DATA_DIR/master.key`. Persist `clientSecretEnc` (`v1:iv:tag:ciphertext`), not plaintext. Losing a required key is a recovery error, never permission to replace it silently.
-- `src/sso-config.js`: validate/encrypt/sanitize stored settings, environment seed only when issuer is empty, callback calculation and lockout invocation. Each store instance reads current `db.load().settings.sso`; no independent cached settings truth.
+- `src/sso-config.js`: validate/encrypt/sanitize stored panel settings, callback calculation and lockout invocation. Each store instance reads current `db.load().settings.sso`; no environment seed or independent cached settings truth.
 - `src/sso-users.js`: match `(ssoIssuer, ssoSubject)`, never auto-link by email. A nonempty domain allowlist and email-based admin promotion both require `email_verified === true`. Existing disabled users cannot log in.
 - `src/routes/oidc.js`: in-memory transactions (10 minutes), one-time codes (60 seconds), cookie/redirect flow and local token issuance. A transaction/code is consumed before further validation. Callback rechecks live enabled/configured state after all upstream awaits and before user creation/promotion/code issuance; exchange rechecks before token issuance.
 - Cookie `tw_oidc` is HttpOnly, SameSite=Lax, Path=/api/auth/oidc; Secure follows validated request security. Malformed cookie encoding is ignored. Only `/` and `/admin` are redirect destinations.
@@ -93,12 +94,12 @@ Redirect reasons: `sso_disabled`, `transaction_expired`, `provider_error`, `stat
 
 - Good: SSO admin completes PKCE login; admin closes password/register/Huawei; config returns three false flags and sso true, rejected methods return 403, disabling SSO returns 409.
 - Base: old mobile user/trip/destination data retains existing fields; only `role` is added to publicUser. Unconfigured optional integrations remain unavailable without affecting health.
-- Bad: send an old gateway token to authentication, refresh or introspection: it cannot establish a session. Loading or deleting a legacy gateway user must not remove or mutate the persisted legacy session/tombstone fields.
+- Bad: deleting a user must not leave trips or favorites under that id, and recreating the same account must not revive old local credentials.
 
 ## 6. Tests Required
 
-- `test/admin.test.js`: guards, safe response fields, CRUD, owner transfer, shared validation and audit. `test/migration.test.js` covers additive migration, one-time destination seeding and audit retention.
-- `test/auth-platform.test.js`: same-ms local reset and disabled-user access/login/refresh rejection. `test/auth-legacy-data.test.js`: old gateway data loads unchanged, no gateway helpers are exported, old tokens are rejected, and admins list/delete legacy users with ownership cascades while preserving session/tombstone records.
+- `test/admin.test.js`: guards, safe response fields, CRUD, owner transfer, shared validation and audit. `test/migration.test.js` covers fresh SQL defaults, complete constructor fields, restart idempotency, one-time destination seeding/no revival after deletion, exact-id cascades and audit retention.
+- `test/auth-platform.test.js`: initial-admin creation/restoration, startup-only password, same-ms local reset and disabled-user access/login/refresh rejection.
 - `test/login-methods.test.js`, `test/sso-config.test.js`: effective flags, exact 403/409, emergency restart preserving persisted false, no lockout through recovery override.
 - `test/oidc.test.js`, `test/oidc-client.test.js`, `test/oidc-ttl.test.js`, `test/secretbox.test.js`, `test/sso-users.test.js`: real local mock IdP PKCE flow, claim tampering, callback/exchange replay, secret redaction/encryption, switch changed during token await, exact TTL boundaries 59999/60000 and 599999/600000 ms.
 - Before offline fixture edits, `halt()` the server (it holds the database instance lock), edit the database, then `restart()` it on the same database and `DATA_DIR`. Reading needs no stop: a response means the write is committed. Close services before recycling temporary directories. Never use arbitrary sleeps or force-exit to mask races.

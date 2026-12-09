@@ -3,67 +3,68 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer } = require('./helpers/server');
-const { databaseOrSkip, bailWithoutDatabase, createDatabase } = require('./helpers/db');
+const { databaseOrSkip, bailWithoutDatabase } = require('./helpers/db');
 
 if (bailWithoutDatabase()) return;
 
 const { runScript } = require('./helpers/proc');
 
-test('legacy rows migrate additively and destination seeding is idempotent', async (t) => {
+test('fresh SQL initialization seeds once and preserves current records across restarts', async (t) => {
   if (!databaseOrSkip(t)) return;
-  const database = await createDatabase();
-  let server = null;
-  t.after(async () => {
-    if (server) await server.stop();
-    await database.drop().catch(() => {});
-  });
-  const old = {
-    users: [{ id: 'legacy', account: 'old@example.com', nickname: '原用户', createdAt: '2025-01-01T00:00:00.000Z' }],
-    trips: [{ id: 'old-trip', userId: 'legacy', title: '保留行程' }],
-    favorites: { legacy: ['kyoto'] },
-    destinations: [],
-    settings: {},
-  };
-  server = await startServer({ DATABASE_URL: database.url }, old);
-  // 迁移后用户被补齐字段；目的地在 destinationsSeeded 未设时自动播种 6 条。
-  // db.init() 要取实例锁：先停服务（保留库），读完再按需重启。
+  const server = await startServer();
+  t.after(() => server.stop());
+  const { openStore } = require('../src/store');
   const read = async () => {
-    await server.halt();
-    const result = await runScript(`
-      const db = require('./src/db');
-      await db.init();
-      console.log(JSON.stringify(db.load()));
-      await db.close();
-    `, { DATABASE_URL: database.url });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout.trim().split('\n').pop());
+    const store = openStore(server.database);
+    try {
+      await store.connect({ timeoutMs: 5000, retryMs: 200 });
+      return await store.readAll();
+    } finally { await store.close(); }
   };
-  const migrated = await read();
-  // 载入顺序 = 插入顺序：旧用户在前，启动时新建的初始管理员在后。
-  assert.deepEqual(migrated.users.map((user) => [user.account, user.role]), [
-    ['old@example.com', 'user'], ['admin@tripwise.local', 'admin'],
-  ]);
-  assert.equal(migrated.users[0].disabled, false);
-  assert.equal(migrated.users[0].updatedAt, old.users[0].createdAt);
+  const first = await read();
+  assert.equal(first.users.length, 1);
+  const admin = first.users[0];
+  assert.equal(admin.account, 'admin@tripwise.local');
+  assert.equal(admin.role, 'admin');
+  assert.equal(admin.disabled, false);
+  assert.ok(admin.createdAt && admin.updatedAt);
   for (const key of ['email', 'ssoIssuer', 'ssoSubject', 'lastLoginAt', 'tokensValidAfter']) {
-    assert.equal(migrated.users[0][key], null);
+    assert.equal(admin[key], null, key + ' is initialized by createUser');
   }
-  assert.equal(migrated.trips[0].title, '保留行程');
-  assert.deepEqual(migrated.favorites, old.favorites);
-  assert.deepEqual(migrated.settings.loginMethods, { password: true, register: true, huawei: true });
-  assert.equal(migrated.settings.sso.clientSecretEnc, null);
-  assert.equal(migrated.settings.sso.enabled, false);
-  // 旧库没有管理员，启动时只新增初始管理员及其审计事件。
-  assert.deepEqual(migrated.events.map((event) => event.action), ['user.bootstrap_admin']);
-  assert.equal(migrated.destinations.length, 6);
-  assert.ok(migrated.destinations.every((item) => item.published && item.image === null && item.updatedAt));
+  assert.deepEqual(first.settings.loginMethods, { password: true, register: true, huawei: true });
+  assert.equal(first.settings.sso.clientSecretEnc, null);
+  assert.equal(first.settings.sso.enabled, false);
+  assert.equal(first.settings.destinationsSeeded, true);
+  assert.deepEqual(first.events.map((event) => event.action), ['user.bootstrap_admin']);
+  assert.deepEqual(first.destinations.map((item) => item.id), require('../src/catalog').kDestinations.map((item) => item.id));
+  assert.ok(first.destinations.every((item) => item.published && item.image === null && item.updatedAt));
+
+  // 通过生产接口构造当前记录，不再要求启动时替不可能存在的旧用户补字段。
+  const post = async (pathname, body, token) => {
+    const response = await fetch(server.base + pathname, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const registered = await post('/api/auth/register', { account: 'member@example.test', nickname: '旅人', password: 'test-only-password' });
+  assert.equal(registered.status, 201);
+  const login = await post('/api/auth/login', { account: 'member@example.test', password: 'test-only-password' });
+  assert.equal(login.status, 200);
+  const token = login.body.access_token;
+  assert.equal((await post('/api/trips', {
+    title: '保留行程', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02',
+  }, token)).status, 201);
+  assert.equal((await post('/api/favorites/kyoto', {}, token)).status, 200);
+  const beforeRestart = await read();
   await server.restart();
-  const response = await fetch(server.base + '/api/destinations');
-  assert.equal((await response.json()).destinations.length, 6);
+  assert.doesNotMatch(server.output(), /初始管理员/);
+  assert.deepEqual(await read(), beforeRestart, 'startup is idempotent for every SQL collection');
+  assert.equal((await fetch(server.base + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).status, 200);
+
+  // 离线写库前先停服务；播种标记必须阻止已删除目录在重启后复活。
   await server.halt();
-  // 已经播种后，管理员删空目录也不能在重启时复活。
   const cleared = await runScript(`
-    const assert = require('node:assert/strict');
     const db = require('./src/db');
     await db.init();
     for (const destination of db.listDestinations({ includeDrafts: true })) db.deleteDestination(destination.id);
@@ -71,15 +72,21 @@ test('legacy rows migrate additively and destination seeding is idempotent', asy
     db.load().settings.sso.providerName = '保留设置';
     db.scheduleSave();
     await db.flush();
-    assert.deepEqual(db.listDestinations({ includeDrafts: true }), []);
     await db.close();
-  `, { DATABASE_URL: database.url });
+  `, { DATABASE_URL: server.database, DATA_DIR: server.dataDir });
   assert.equal(cleared.status, 0, cleared.stderr);
   await server.restart();
   const after = await read();
   assert.deepEqual(after.destinations, []);
+  assert.equal(after.settings.destinationsSeeded, true);
   assert.equal(after.settings.loginMethods.register, false);
   assert.equal(after.settings.sso.providerName, '保留设置');
+  assert.deepEqual(after.users, beforeRestart.users);
+  assert.deepEqual(after.trips, beforeRestart.trips);
+  assert.deepEqual(after.favorites[registered.body.user.id], []);
+  assert.deepEqual(after.events, beforeRestart.events);
+  await server.restart();
+  assert.deepEqual(await read(), after, 'a second restart must not reseed or create another admin');
 });
 
 test('database collection helpers cascade deletions and cap newest-first audit events', async (t) => {
@@ -109,6 +116,7 @@ test('database collection helpers cascade deletions and cap newest-first audit e
     await db.reload();
     assert.equal(db.load().events.length, 1000);
     assert.equal(db.listAllTrips().length, 0);
+    assert.equal(Object.hasOwn(db.load().favorites, user.id), false);
     await db.close();
   `;
   const result = await runScript(script);
