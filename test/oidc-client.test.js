@@ -259,7 +259,9 @@ test('ID token skew permits sixty seconds and userinfo subject/email verificatio
   const now = Math.floor(Date.now() / 1000);
   const claims = { iss: 'https://issuer.example', aud: CLIENT_ID, sub: 'subject-2', iat: now, exp: now - 60, nonce: 'n' };
   const token = signToken(pair.privateKey, 'RS256', claims);
-  assert.equal(verifyIdToken(token, { issuer: claims.iss, clientId: CLIENT_ID, nonce: 'n', jwks: { keys: [jwk] } }).sub, claims.sub);
+  const options = { issuer: claims.iss, clientId: CLIENT_ID, nonce: 'n', jwks: { keys: [jwk] }, now: now * 1000 };
+  assert.equal(verifyIdToken(token, options).sub, claims.sub);
+  assert.throws(() => verifyIdToken(token, { ...options, now: (now + 1) * 1000 }), (error) => error.reason === 'invalid_id_token');
   assert.throws(() => identityFromClaims(claims, { sub: 'somebody-else', email: 'admin@example.test', email_verified: true }), (error) => error.reason === 'invalid_id_token');
   const changedEmail = identityFromClaims({ ...claims, email: 'old@example.test', email_verified: true }, { sub: claims.sub, email: 'new@example.test' });
   assert.equal(changedEmail.emailVerified, false);
