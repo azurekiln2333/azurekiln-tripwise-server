@@ -136,46 +136,6 @@ docker compose -f docker-compose.yml up -d tripwise
 
 只有 `main` 的推送会同时更新 `latest`、`main` 与 `sha-<7位>`。正式版本 `vX.Y.Z` 发布 `X.Y.Z` 与 `X.Y`；预发布 `vX.Y.Z-rc.N` 只发布 `X.Y.Z-rc.N`，对应 GitHub Release 标记为 prerelease。版本 tag 不移动 `latest`、`main` 或 `sha-*`，预发布也不移动 `X.Y`，因此 `sha-` 标签可用于回滚。
 
-## 升级说明
-
-升级前按下文[数据备份与恢复](#数据备份与恢复)备份数据库与部署密钥。**旧 `.env` 不会自动导入面板**：升级后以下环境变量不再生效，须在 `/admin` → 设置重新填写；如果已经通过面板保存过，则数据库中的设置保留。完成后删除旧变量，避免误以为仍可通过 `.env` 修改业务设置。
-
-| 旧变量 | 升级后的配置位置或处理方式 |
-|---|---|
-| `LLM_API_BASE_URL` | 设置 → AI 行程助手 → API 根地址 |
-| `LLM_API_KEY` | 设置 → AI 行程助手 → API Key |
-| `LLM_MODEL` | 设置 → AI 行程助手 → 模型 |
-| `LLM_TIMEOUT_MS` | 设置 → AI 行程助手 → 超时（毫秒） |
-| `HUAWEI_CLIENT_ID` | 设置 → 华为账号 → Client ID |
-| `HUAWEI_CLIENT_SECRET` | 设置 → 华为账号 → Client Secret |
-| `HUAWEI_ACCOUNT_TOKEN_URL` | 设置 → 华为账号 → 高级设置 → 授权码兑换端点 |
-| `HUAWEI_ACCOUNT_USERINFO_URL` | 设置 → 华为账号 → 高级设置 → 用户信息端点 |
-| `CORS_ORIGINS` | 设置 → 跨域与连接 → API 跨域白名单，每行一个来源 |
-| `WEB_API_ORIGINS` | 设置 → 跨域与连接 → 页面额外 API 来源，每行一个来源 |
-| `ACCESS_TOKEN_TTL` | 设置 → 登录会话 → 访问令牌有效期（秒） |
-| `REFRESH_TOKEN_TTL` | 设置 → 登录会话 → 刷新令牌有效期（秒） |
-| `ADMIN_ACCOUNTS` | 首次启动自动创建初始管理员（密码见启动日志）；已有账号应急提权使用离线 `scripts/grant-admin.js` |
-| `SSO_ENABLED` | 设置 → SSO 提供方 → 开启 SSO |
-| `SSO_PROVIDER_NAME` | 设置 → SSO 提供方 → 显示名称 |
-| `OIDC_ISSUER` | 设置 → SSO 提供方 → Issuer |
-| `OIDC_CLIENT_ID` | 设置 → SSO 提供方 → Client ID |
-| `OIDC_CLIENT_SECRET` | 设置 → SSO 提供方 → Client Secret |
-| `OIDC_SCOPES` | 设置 → SSO 提供方 → Scope |
-| `OIDC_ADMIN_SUBJECTS` | 设置 → SSO 提供方 → 管理员 Subject |
-| `OIDC_ADMIN_EMAILS` | 设置 → SSO 提供方 → 管理员邮箱；仍须由 IdP 返回已验证邮箱 |
-| `OAUTH2_TOKEN_URL` | 已删除，无对应设置；统一认证请改用设置 → SSO 提供方 |
-| `OAUTH2_REGISTER_URL` | 已删除，无对应设置 |
-| `OAUTH2_REVOCATION_URL` | 已删除，无对应设置 |
-| `OAUTH2_INTROSPECTION_URL` | 已删除，无对应设置 |
-| `OAUTH2_CLIENT_ID` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client ID |
-| `OAUTH2_CLIENT_SECRET` | 已删除；改接 SSO 时在 SSO 提供方填写新客户端的 Client Secret |
-| `OAUTH2_ISSUER` | 已删除；改接 SSO 时在 SSO 提供方填写 IdP 的 Issuer |
-| `INTROSPECTION_CACHE_MS` | 已删除，无对应设置 |
-
-原 OAuth2 网关模式已删除，原登录链路不能继续使用，请按 [SSO 配置](sso.md)接入 OIDC。旧数据库和历史账号不会被删除，原外部认证令牌不再接受认证。未在面板保存的业务设置使用默认值：AI、华为与 SSO 不可用，API 允许任意跨域来源，页面仅可连接同源，访问令牌 7200 秒、刷新令牌 2592000 秒。升级后务必检查登录、AI 与跨域连接；只保留 SSO 前须先成功登录一个 SSO 管理员。
-
-若需回滚，使用升级前的固定 SHA 镜像和已备份的部署密钥；新增的业务设置不会删除旧数据字段。固定镜像的命令见[自动更新与固定版本](#自动更新与固定版本)。
-
 ## 数据备份与恢复
 
 需要备份数据库、部署密钥（`.env`），以及必要时由服务自动生成的加密密钥文件。
