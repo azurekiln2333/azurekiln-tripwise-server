@@ -45,9 +45,7 @@ test('counterexample: malformed booking dates must return 400 rather than throw 
   });
 });
 
-test('counterexample: changing the only SSO issuer with password disabled must preserve an admin login path', {
-  todo: 'src/sso-config.js:277 guards disabling SSO but not replacing its issuer',
-}, async () => {
+test('counterexample: changing the only SSO issuer with password disabled must preserve an admin login path', async () => {
   const oldIssuer = 'https://old.example.test';
   await replay({ users: [{ ...ADMIN, source: 'sso', ssoIssuer: oldIssuer, ssoSubject: 'only-admin' }],
     settings: { loginMethods: { password: false, register: false, huawei: false },

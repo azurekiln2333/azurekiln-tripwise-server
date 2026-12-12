@@ -92,14 +92,15 @@ test('property: emergency password access neither changes stored switches nor by
   }
   await rejectMutant('434b379-emergency', () => replay(initial, (w) => emergencyRule(w, true), {
     env: { FORCE_PASSWORD_LOGIN: '1' }, mutant: {
-      id: '434b379-emergency', file: 'src/settings.js', before: 'function assertNotLockout({ password, ssoEnabled }) {',
-      after: 'function assertNotLockout({ password, ssoEnabled }) { if (config.forcePasswordLogin) return;\n',
+      id: '434b379-emergency', file: 'src/settings.js',
+      before: 'function assertNotLockout({ password, ssoEnabled, sso = db.load().settings.sso }) {',
+      after: 'function assertNotLockout({ password, ssoEnabled, sso = db.load().settings.sso }) { if (config.forcePasswordLogin) return;\n',
     },
   }));
   await rejectMutant('8f6bd94-emergency', () => replay(initial, (w) => emergencyRule(w, true), {
     env: { FORCE_PASSWORD_LOGIN: '1' }, mutant: {
       id: '8f6bd94-emergency', file: 'src/settings.js',
-      before: '  if (password && !(config.forcePasswordLogin && !storedPassword && ssoEnabled === false)) return;',
+      before: '  if (password && !(config.forcePasswordLogin && !storedPassword)) return;',
       after: '  if (password) return;',
     },
   }));

@@ -73,9 +73,7 @@ test('admin lockout: all selected transitions to depth three retain a login path
 test('CE-ISSUER: explore changing issuer while password login is off', async (t) => {
   const result = await lockoutSearch(t, true);
   assert.deepEqual(Object.keys(result.violations).filter((key) => key !== 'usable administrator login'), []);
-  await t.test('a current-issuer administrator remains able to log in', {
-    todo: 'CE-ISSUER: product fix assigned to coordinator; source inspection predicts a lockout',
-  }, () => counterexample(t, 'CE-ISSUER', () => assert.deepEqual(result.violations, {}, JSON.stringify(result.violations))));
+  await t.test('a current-issuer administrator remains able to log in', () => counterexample(t, 'CE-ISSUER', () => assert.deepEqual(result.violations, {}, JSON.stringify(result.violations))));
 });
 
 test('session invalidation: reset/disable/enable/delete cannot revive old tokens', async (t) => {
