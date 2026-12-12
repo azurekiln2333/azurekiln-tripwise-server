@@ -45,7 +45,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 
 ## 模型与会话
 
-- 主 agent（codex）必须运行在 `gpt-6-astra`，推理强度 `ultra` 或 `xhigh`；开工前自检，不满足则停下告知用户。
+- 主 agent（codex）必须运行在 `gpt-6-astra` 或 `gpt-6.3-astra`，推理强度 `ultra` 或 `xhigh`；开工前自检，不满足则停下告知用户。
 - pi 子 agent 使用 `newapi/gpt-6.1-sol`、thinking `max`（用户 2026-12-08 指定）。上一条 codex 的模型要求不约束 pi，pi 不要因此停下。没有 codex 时由 Claude 负责派发、审查调度与合并。
 - 出现断流 / 流中断、429 或限流、连接断开、或单个会话达到 100 轮时，开新会话并重新派发任务（先保存进度到 `implement.md` 复选框与 journal；429 先指数退避）。步骤见父任务 `implement.md` §3。
 
