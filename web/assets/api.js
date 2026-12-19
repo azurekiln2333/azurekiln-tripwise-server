@@ -405,9 +405,12 @@
   // 目的地目录的唯一副本在 assets/destinations.js（服务端 src/catalog.js 也读取它）。
   // 缺失时保持空目录：演示模式仍能启动，只是没有可选目的地。
   const kDestinations = (window.TW_CORE && Array.isArray(window.TW_CORE.kDestinations)) ? window.TW_CORE.kDestinations : [];
+  const planning = window.TW_PLANNING || null;
 
   const EXPENSE_CATEGORIES = ['transport', 'hotel', 'food', 'ticket', 'shopping', 'other'];
-  const ACTIVITY_TYPES = ['sightseeing', 'transport', 'food', 'hotel', 'shopping', 'free'];
+  const ACTIVITY_TYPES = planning && Array.isArray(planning.ACTIVITY_TYPES)
+    ? planning.ACTIVITY_TYPES
+    : ['sightseeing', 'location', 'transport', 'food', 'hotel', 'shopping', 'free'];
   const BOOKING_TYPES = ['flight', 'hotel', 'train', 'other'];
   const MOODS = ['okay', 'fine', 'happy', 'surprised', 'unforgettable'];
   const PACKING_TEMPLATE = [
@@ -777,8 +780,11 @@
     ? reply(413, { error: 'trip_too_large', error_description: '行程数据超过 4 MB，请删除部分内容后再添加' })
     : null);
 
-  // 与服务端 normalizeActivityInput 保持完全一致：time / note 只取字符串值，返回 { value } 或 { error }。
-  function normalizeActivityInput(raw) {
+  // 与服务端 normalizeActivityInput 保持完全一致（复用 window.TW_PLANNING）。
+  function normalizeActivityInput(raw, options) {
+    if (planning && typeof planning.normalizeActivityInput === 'function') {
+      return planning.normalizeActivityInput(raw, options);
+    }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '安排格式无效' };
     const dayIndex = Number(raw.dayIndex);
     if (!Number.isInteger(dayIndex) || dayIndex < 0) return { error: 'dayIndex 无效' };
@@ -789,22 +795,30 @@
     }
     const type = str(raw.type) || 'sightseeing';
     if (!ACTIVITY_TYPES.includes(type)) return { error: '安排类型无效' };
-    return { value: { dayIndex, title, time: str(raw.time) || null, type, note: str(raw.note) || null } };
+    return { value: { dayIndex, title, time: str(raw.time) || null, type, note: str(raw.note) || null, done: Boolean(raw.done) } };
   }
   function materializeActivity(value) {
-    return { id: uid(), ...value, done: false };
+    return { id: uid(), ...value };
   }
-  function normalizeActivityBatch(raw, { allowEmpty = false } = {}) {
+  function normalizeActivityBatch(raw, { allowEmpty = false, tripStartDate = null } = {}) {
     if (!Array.isArray(raw)) return { error: 'activities 必须是数组' };
     if (raw.length > MAX_ACTIVITY_BATCH) return { error: 'activities 不能超过 ' + MAX_ACTIVITY_BATCH + ' 项' };
     if (!allowEmpty && !raw.length) return { error: 'activities 不能为空' };
     const values = [];
     for (const item of raw) {
-      const parsed = normalizeActivityInput(item);
+      const parsed = normalizeActivityInput(item, { tripStartDate });
       if (parsed.error) return { error: parsed.error };
       values.push(parsed.value);
     }
     return { value: values };
+  }
+  function parseStrictDayIndex(raw, dayCount) {
+    if (typeof raw === 'string') {
+      if (!/^\d+$/.test(raw)) return null;
+      const n = Number(raw);
+      return Number.isInteger(n) && n >= 0 && n < dayCount ? n : null;
+    }
+    return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < dayCount ? raw : null;
   }
   function normalizeMembers(raw) {
     if (!Array.isArray(raw) || raw.some((member) => typeof member !== 'string')) {
@@ -998,9 +1012,10 @@
     const parsed = parseTripBody(body, false);
     if (parsed.error) return bad(parsed.error);
     // activities / members 是可选字段：不传时行为与旧版完全一致。
+    const v = parsed.value;
     let activities = [];
     if (body.activities !== undefined) {
-      const batch = normalizeActivityBatch(body.activities, { allowEmpty: true });
+      const batch = normalizeActivityBatch(body.activities, { allowEmpty: true, tripStartDate: v.startDate });
       if (batch.error) return bad(batch.error);
       activities = batch.value;
     }
@@ -1010,7 +1025,6 @@
       if (checked.error) return bad(checked.error);
       members = checked.value;
     }
-    const v = parsed.value;
     const trip = {
       id: uid(), userId: auth.sub, title: v.title, destination: v.destination,
       startDate: v.startDate, endDate: v.endDate, note: v.note || '',
@@ -1033,7 +1047,13 @@
     const v = parsed.value;
     if (v.startDate && !v.endDate && trip.endDate < v.startDate) return bad('返回日期不能早于出发日期');
     if (v.endDate && !v.startDate && v.endDate < trip.startDate) return bad('返回日期不能早于出发日期');
+    const prevStartDate = trip.startDate;
     Object.assign(trip, v);
+    if (planning && v.startDate && v.startDate !== prevStartDate) {
+      const offset = planning.dayOffset(prevStartDate, trip.startDate);
+      if (offset !== 0) planning.shiftTransportDates(trip, offset);
+    }
+    if (planning) planning.cleanDayActivityOrder(trip);
     touch(trip);
     return reply(200, { trip });
   }));
@@ -1056,16 +1076,19 @@
 
   // activities
   on('POST', '/api/trips/:id/activities', withTrip(({ body }, trip) => {
-    const parsed = normalizeActivityInput(body);
+    const parsed = normalizeActivityInput(body, { tripStartDate: trip.startDate });
     if (parsed.error) return bad(parsed.error);
     const activity = materializeActivity(parsed.value);
-    trip.activities.push(activity);
-    touch(trip);
+    const candidate = { ...trip, activities: trip.activities.concat(activity), updatedAt: nowIso() };
+    const tooLarge = tripTooLarge(candidate);
+    if (tooLarge) return tooLarge;
+    trip.activities = candidate.activities;
+    trip.updatedAt = candidate.updatedAt;
     return reply(201, { activity });
   }));
   // 批量追加安排：与服务端 addActivitiesBatch 同一契约（全量校验 → 4 MB 检查 → 一次性写入）。
   on('POST', '/api/trips/:id/activities/batch', withTrip(({ body }, trip) => {
-    const batch = normalizeActivityBatch(body.activities);
+    const batch = normalizeActivityBatch(body.activities, { tripStartDate: trip.startDate });
     if (batch.error) return bad(batch.error);
     const created = batch.value.map(materializeActivity);
     const candidate = { ...trip, activities: trip.activities.concat(created), updatedAt: nowIso() };
@@ -1076,18 +1099,83 @@
     return reply(201, { activities: created, trip });
   }));
   on('PUT', '/api/trips/:id/activities/:aid', withTrip(({ body, params }, trip) => {
-    const a = trip.activities.find((x) => x.id === params.aid);
-    if (!a) return notFound('安排不存在');
-    if (body.title !== undefined && str(body.title)) a.title = str(body.title);
-    if (body.time !== undefined) a.time = str(body.time) || null;
-    if (body.done !== undefined) a.done = Boolean(body.done);
+    const index = trip.activities.findIndex((x) => x.id === params.aid);
+    if (index < 0) return notFound('安排不存在');
+    const existing = trip.activities[index];
+    if (planning && typeof planning.applyActivityPatch === 'function') {
+      const patched = planning.applyActivityPatch(existing, body, { tripStartDate: trip.startDate });
+      if (patched.error) return bad(patched.error);
+      const nextActivity = patched.value;
+      const candidate = clone(trip);
+      candidate.activities[index] = nextActivity;
+      if (nextActivity.dayIndex !== existing.dayIndex && candidate.dayActivityOrder) {
+        const oldKey = String(existing.dayIndex);
+        const newKey = String(nextActivity.dayIndex);
+        if (Array.isArray(candidate.dayActivityOrder[oldKey])) {
+          candidate.dayActivityOrder[oldKey] = candidate.dayActivityOrder[oldKey].filter((id) => id !== existing.id);
+        }
+        const targetOrder = Array.isArray(candidate.dayActivityOrder[newKey]) ? candidate.dayActivityOrder[newKey] : [];
+        if (!targetOrder.includes(existing.id)) candidate.dayActivityOrder[newKey] = targetOrder.concat(existing.id);
+      }
+      planning.cleanDayActivityOrder(candidate);
+      candidate.updatedAt = nowIso();
+      const tooLarge = tripTooLarge(candidate);
+      if (tooLarge) return tooLarge;
+      trip.activities = candidate.activities;
+      if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+      else delete trip.dayActivityOrder;
+      trip.updatedAt = candidate.updatedAt;
+      return reply(200, { activity: nextActivity });
+    }
+    if (body.title !== undefined && str(body.title)) existing.title = str(body.title);
+    if (body.time !== undefined) existing.time = str(body.time) || null;
+    if (body.done !== undefined) existing.done = Boolean(body.done);
     touch(trip);
-    return reply(200, { activity: a });
+    return reply(200, { activity: existing });
   }));
   on('DELETE', '/api/trips/:id/activities/:aid', withTrip(({ params }, trip) => {
     trip.activities = trip.activities.filter((a) => a.id !== params.aid);
+    if (planning) planning.cleanDayActivityOrder(trip);
     touch(trip);
     return reply(200, { deleted: true });
+  }));
+  on('PUT', '/api/trips/:id/days/:dayIndex/order', withTrip(({ body, params }, trip) => {
+    if (!planning) return notFound('接口不可用');
+    const dayCount = planning.tripDayCount(trip);
+    const dayIndex = parseStrictDayIndex(params.dayIndex, dayCount);
+    if (dayIndex === null) return bad('dayIndex 无效');
+    const ids = body.activityIds;
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+      return bad('activityIds 必须是字符串数组');
+    }
+    const candidate = clone(trip);
+    candidate.dayActivityOrder = { ...(candidate.dayActivityOrder || {}), [String(dayIndex)]: ids };
+    planning.cleanDayActivityOrder(candidate);
+    candidate.updatedAt = nowIso();
+    const tooLarge = tripTooLarge(candidate);
+    if (tooLarge) return tooLarge;
+    if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+    else delete trip.dayActivityOrder;
+    trip.updatedAt = candidate.updatedAt;
+    return reply(200, { trip });
+  }));
+  on('POST', '/api/trips/:id/days/swap', withTrip(({ body }, trip) => {
+    if (!planning) return notFound('接口不可用');
+    const dayCount = planning.tripDayCount(trip);
+    const dayA = parseStrictDayIndex(body.dayA, dayCount);
+    if (dayA === null || typeof body.dayA !== 'number') return bad('dayA 无效');
+    const dayB = parseStrictDayIndex(body.dayB, dayCount);
+    if (dayB === null || typeof body.dayB !== 'number' || dayB === dayA) return bad('dayB 无效');
+    const candidate = clone(trip);
+    planning.swapTripDays(candidate, dayA, dayB);
+    candidate.updatedAt = nowIso();
+    const tooLarge = tripTooLarge(candidate);
+    if (tooLarge) return tooLarge;
+    trip.activities = candidate.activities;
+    if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+    else delete trip.dayActivityOrder;
+    trip.updatedAt = candidate.updatedAt;
+    return reply(200, { trip });
   }));
 
   // todos

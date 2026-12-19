@@ -9,12 +9,96 @@
   // ============================ 常量 ============================
   const TYPE = {
     sightseeing: { label: '观光', icon: 'camera' },
+    location: { label: '地点', icon: 'pin' },
     transport: { label: '交通', icon: 'route' },
     food: { label: '美食', icon: 'food' },
     hotel: { label: '住宿', icon: 'bed' },
     shopping: { label: '购物', icon: 'bag' },
     free: { label: '自由活动', icon: 'coffee' },
   };
+  const ACT_TYPES = ['sightseeing', 'location', 'transport', 'food', 'hotel', 'shopping', 'free'];
+  const LOC_TAGS = {
+    highSpeedRail: '高铁站', railStation: '火车站', metroStation: '地铁站', airport: '机场',
+    busStop: '公交站', coachStation: '客运站', ferryTerminal: '码头', other: '其他',
+  };
+  // 与 assets/planning.js 契约一致；未加载该脚本时使用同一套安全降级实现。
+  const P = window.TW_PLANNING || {};
+  const P_ACTIVITY_TYPES = Array.isArray(P.ACTIVITY_TYPES) && P.ACTIVITY_TYPES.length ? P.ACTIVITY_TYPES : ACT_TYPES;
+  const P_LOC_TAGS = P.LOCATION_TAG_LABELS && typeof P.LOCATION_TAG_LABELS === 'object' ? P.LOCATION_TAG_LABELS : LOC_TAGS;
+  function planningActTypes() {
+    const seen = new Set();
+    const out = [];
+    P_ACTIVITY_TYPES.concat(ACT_TYPES).forEach((k) => { if (!seen.has(k) && TYPE[k]) { seen.add(k); out.push(k); } });
+    return out;
+  }
+  function locLabel(tag) { return tag ? (P_LOC_TAGS[tag] || LOC_TAGS[tag] || tag) : ''; }
+  function txn(a) {
+    if (a && a.type === 'transport' && a.departureDate && a.arrivalDate && a.arrivalDate < a.departureDate) {
+      return { from: String(a.toLocation || '').trim(), to: String(a.fromLocation || '').trim() };
+    }
+    return { from: String((a && a.fromLocation) || '').trim(), to: String((a && a.toLocation) || '').trim() };
+  }
+  function actsForDay(t, day, includeOwned) {
+    if (day === 'out') return t.activities.filter((a) => a.dayIndex >= tripDays(t)).slice().sort(byTime);
+    if (typeof P.activitiesForDay === 'function') {
+      try { return P.activitiesForDay(t, day, { includeOwned: includeOwned !== false }) || []; } catch (e) { /* 降级 */ }
+    }
+    const owned = t.activities.filter((a) => a.dayIndex === day);
+    const linked = t.activities.filter((a) => a.dayIndex !== day && occursOnDay(t, a, day));
+    return owned.concat(linked).sort(byTime);
+  }
+  function occursOnDay(t, a, day) {
+    if (a.type !== 'transport') return false;
+    const start = a.departureDate ? TOC_DAY(t.startDate, a.departureDate) : a.dayIndex;
+    const end = a.arrivalDate ? TOC_DAY(t.startDate, a.arrivalDate) : start;
+    if (end < start) return a.dayIndex === day;
+    return day >= start && day <= end;
+  }
+  function TOC_DAY(startDate, dateStr) { return Math.round((Date.parse(dateStr + 'T00:00:00Z') - Date.parse(startDate + 'T00:00:00Z')) / 864e5); }
+  function transportForDay(t, a, day) {
+    if (typeof P.formatTransportForDay === 'function') {
+      try { const s = P.formatTransportForDay(t, a, day); if (s) return Array.isArray(s) ? s.join(' · ') : String(s); } catch (e) { /* 降级 */ }
+    }
+    const d = addDays(t.startDate, day);
+    const depDay = a.departureDate ? diffDays(t.startDate, a.departureDate) : a.dayIndex;
+    const arrDay = a.arrivalDate ? diffDays(t.startDate, a.arrivalDate) : depDay;
+    const dep = a.departureTime ? (depDay !== day ? '第 ' + (depDay + 1) + ' 天 ' : '') + a.departureTime : '';
+    const arr = a.arrivalTime ? (arrDay !== day ? '第 ' + (arrDay + 1) + ' 天 ' : '') + a.arrivalTime : '';
+    if (dep && arr) return dep + ' – ' + arr;
+    return dep ? dep + ' 出发' : arr ? arr + ' 到达' : '';
+  }
+  function conflictsForDay(t, day) {
+    if (day === 'out') return [];
+    if (typeof P.conflictsForDay === 'function') {
+      try { const c = P.conflictsForDay(t, day); if (Array.isArray(c)) return c; } catch (e) { /* 降级 */ }
+    }
+    const timed = t.activities.filter((a) => a.dayIndex === day && /^\d{1,2}:\d{2}$/.test(String(a.time || '').trim()));
+    timed.sort((a, b) => minuteOf(a.time) - minuteOf(b.time));
+    const out = [];
+    for (let i = 1; i < timed.length; i++) {
+      if (minuteOf(timed[i].time) < minuteOf(timed[i - 1].time) + 60) out.push({ first: timed[i - 1], second: timed[i], message: '「' + timed[i - 1].title + '」与「' + timed[i].title + '」时间重叠' });
+    }
+    return out;
+  }
+  function minuteOf(s) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  function savedPlaces(t) {
+    const list = [];
+    if (typeof P.savedPlaceNames === 'function') {
+      try {
+        const s = P.savedPlaceNames(t);
+        if (Array.isArray(s)) s.forEach((x) => { const v = String(x || '').trim(); if (v) list.push(v); });
+      } catch (e) { /* 降级 */ }
+    } else {
+      (t.activities || []).forEach((a) => {
+        const type = a.type;
+        if (type === 'transport') { const r = txn(a); if (r.from) list.push(r.from); if (r.to) list.push(r.to); }
+        else if (type === 'location' || type === 'hotel' || type === 'sightseeing' || type === 'food' || type === 'shopping') { if (a.title) list.push(String(a.title).trim()); }
+      });
+    }
+    const dest = String((t && t.destination) || '').trim();
+    if (dest) list.unshift(dest);
+    return Array.from(new Set(list));
+  }
   const CAT = {
     transport: { label: '交通', icon: 'route' },
     hotel: { label: '住宿', icon: 'bed' },
@@ -147,6 +231,7 @@
     trip: null,
     tab: 'plan',
     day: null,
+    actType: 'sightseeing',
     bkType: 'flight',
     jnMood: 'happy',
     dest: null,
@@ -1054,7 +1139,11 @@
     }
     return Math.min(Math.max(0, S.day), n - 1);
   }
-  const byTime = (a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99'));
+  const byTime = (a, b) => {
+    const at = String(a.time || '99:99'), bt = String(b.time || '99:99');
+    return at === bt ? 0 : at.localeCompare(bt);
+  };
+  const dayDate = (day) => (S.trip && typeof day === 'number' && day >= 0 ? addDays(S.trip.startDate, day) : localToday());
 
   function planPanel() {
     const t = S.trip;
@@ -1065,41 +1154,251 @@
     let chips = '';
     for (let i = 0; i < n; i++) {
       const date = addDays(t.startDate, i);
-      const cnt = t.activities.filter((a) => a.dayIndex === i).length;
+      const cnt = actsForDay(t, i, true).filter((a) => a.dayIndex === i).length;
       chips += '<button type="button" class="day-chip" data-act="day" data-day="' + i + '" aria-pressed="' + (day === i) + '"><b>D' + (i + 1) + '</b><span>' + dotDate(date) + ' ' + wd(date) + (cnt ? ' · ' + cnt + ' 项' : '') + '</span></button>';
     }
     if (outside.length) chips += '<button type="button" class="day-chip" data-act="day" data-day="out" aria-pressed="' + (day === 'out') + '"><b>日期外</b><span>' + outside.length + ' 项</span></button>';
 
-    const list = (day === 'out' ? outside : t.activities.filter((a) => a.dayIndex === day)).slice().sort(byTime);
+    const list = day === 'out' ? actsForDay(t, day, true) : orderedForDay(t, day);
+    const own = day === 'out' ? list : list.filter((a) => a.dayIndex === day);
     const done = list.filter((a) => a.done).length;
     const date = day === 'out' ? null : addDays(t.startDate, day);
-    const items = list.map((a) => '<div class="tl-item' + (a.done ? ' is-done' : '') + '" style="--dot:var(--t-' + a.type + ')">'
-      + '<span class="time' + (a.time ? '' : ' none') + '">' + (a.time ? esc(a.time) : '待定') + '</span><span class="rail"><i></i></span>'
-      + '<div class="tl-card">' + checkHTML(a.done, 'toggle-activity', a.id, '标记完成:' + a.title)
-      + '<div class="od-fill"><p class="item-title">' + esc(a.title) + '</p>' + (a.note ? '<p class="item-note">' + esc(a.note) + '</p>' : '')
-      + '<span class="tag tag-dot" style="--dot:var(--t-' + a.type + ')">' + (TYPE[a.type] ? TYPE[a.type].label : a.type) + (day === 'out' ? ' · 第 ' + (a.dayIndex + 1) + ' 天' : '') + '</span></div>'
-      + '<button type="button" class="icon-btn" data-act="edit-activity" data-id="' + esc(a.id) + '" aria-label="编辑:' + esc(a.title) + '">' + ic('edit') + '</button>'
-      + delBtn('del-activity', a.id, '删除:' + a.title) + '</div></div>').join('');
+    const conflicts = conflictsForDay(t, day);
+    const items = list.map((a, idx) => timelineItemHTML(t, a, day, own, idx)).join('');
 
+    const swap = day !== 'out' && n > 1 ? daySwapHTML(day, n) : '';
     const main = '<div class="section-head"><div><h2 class="h2">' + (day === 'out' ? '日期范围外的安排' : '第 ' + (day + 1) + ' 天') + '</h2>'
       + '<p class="muted small">' + (date ? md(date) + ' ' + wd(date) : '这些安排的天数超出了当前行程日期,可以编辑行程把日期放宽') + '</p></div>'
-      + (list.length ? '<span class="badge' + (done === list.length ? ' badge-ok' : '') + '">' + done + '/' + list.length + ' 已完成</span>' : '') + '</div>'
+      + '<div class="od-cluster" style="--od-gap:8px;align-items:center">' + swap
+      + (list.length ? '<span class="badge' + (done === list.length ? ' badge-ok' : '') + '">' + done + '/' + list.length + ' 已完成</span>' : '') + '</div></div>'
+      + conflictBannerHTML(conflicts)
       + (list.length ? '<div class="timeline">' + items + '</div>' : emptySm('list', '这一天还空着', '在右侧添加安排,或者点推荐路线里的地点。'));
 
     let aside = '';
     if (day !== 'out') {
       aside = '<div class="add-box"><h3 class="h3">添加到第 ' + (day + 1) + ' 天</h3>'
-        + fieldHTML({ id: 'act-title', label: '做什么', placeholder: '例如:清水寺', attrs: 'maxlength="60" data-enter="add-activity"' })
-        + '<div class="form-grid">'
-        + fieldHTML({ id: 'act-time', label: '时间', type: 'time', opt: true, attrs: 'data-enter="add-activity"' })
-        + fieldHTML({ id: 'act-type', label: '类型', tag: 'select', value: 'sightseeing', options: Object.keys(TYPE).map((k) => ({ value: k, label: TYPE[k].label })) })
+        + '<div class="node-types od-cluster" role="group" aria-label="路线点类型">'
+        + planningActTypes().map((k) => '<button type="button" class="chip" data-act="act-type" data-type="' + k + '" aria-pressed="' + (S.actType === k) + '">' + ic(TYPE[k].icon) + TYPE[k].label + '</button>').join('')
         + '</div>'
-        + fieldHTML({ id: 'act-note', label: '备注', opt: true, placeholder: '例如:早去人少', attrs: 'maxlength="80" data-enter="add-activity"' })
+        + '<div class="alert alert-bad" id="act-sum" role="alert" hidden></div>'
+        + '<div id="act-fields">' + activityFieldsHTML('act', S.actType, day, null) + '</div>'
         + '<button type="button" class="btn btn-primary btn-block" data-act="add-activity">' + ic('plus') + '<span>添加安排</span></button></div>'
         + suggestHTML(day);
     }
     return '<div class="days od-rail" aria-label="选择第几天">' + chips + '</div>'
+      + '<datalist id="dl-trip-places">' + savedPlaces(t).map((n) => '<option value="' + esc(n) + '"></option>').join('') + '</datalist>'
       + '<div class="panel-grid"><div>' + main + '</div><aside>' + aside + '</aside></div>';
+  }
+
+  function daySwapHTML(day, n) {
+    const opts = [];
+    for (let i = 0; i < n; i++) if (i !== day) opts.push('<option value="' + i + '">第 ' + (i + 1) + ' 天</option>');
+    return '<div class="day-swap"><label class="sr-only" for="day-swap-target">交换到哪一天</label>'
+      + '<select class="select" id="day-swap-target" aria-label="交换到哪一天">' + opts.join('') + '</select>'
+      + '<button type="button" class="btn btn-ghost" data-act="swap-day" data-day="' + day + '">与所选日交换</button></div>';
+  }
+
+  function conflictBannerHTML(conflicts) {
+    if (!conflicts.length) return '';
+    return '<div class="conflict-banner" role="status">' + ic('alert')
+      + '<div><strong>有 ' + conflicts.length + ' 处时间可能重叠</strong><ul>'
+      + conflicts.map((c) => '<li>' + esc(c.message || ('「' + (c.first && c.first.title || '') + '」与「' + (c.second && c.second.title || '') + '」时间重叠')) + '</li>').join('')
+      + '</ul></div></div>';
+  }
+
+  function ticketSummaryHTML(info) {
+    if (!info) return '';
+    const parts = [];
+    if (info.price != null && String(info.price) !== '') parts.push('<span>' + ic('ticket') + esc((info.currency || 'CNY') + ' ' + info.price) + '</span>');
+    if (info.validFrom || info.validUntil) {
+      const from = info.validFrom ? md(String(info.validFrom).slice(0, 10)) : '不限';
+      const until = info.validUntil ? md(String(info.validUntil).slice(0, 10)) : '不限';
+      parts.push('<span>' + ic('calendar') + '有效期 ' + esc(from) + ' – ' + esc(until) + '</span>');
+    }
+    if (info.reservationRequired) parts.push('<span>' + ic('clock') + '需提前 ' + esc(info.reservationAdvanceDays || 1) + ' 天预约</span>');
+    return parts.join('');
+  }
+
+  function timelineItemHTML(t, a, day, own, index) {
+    const type = TYPE[a.type] ? a.type : 'sightseeing';
+    const linked = day !== 'out' && a.dayIndex !== day;
+    const ownIdx = own.indexOf(a);
+    const canMove = ownIdx >= 0;
+    const moveBtns = canMove && !linked
+      ? '<button type="button" class="icon-btn" data-act="move-act-up" data-id="' + esc(a.id) + '"' + (ownIdx === 0 ? ' disabled' : '') + ' aria-label="上移:' + esc(a.title) + '">' + ic('left') + '</button>'
+        + '<button type="button" class="icon-btn" data-act="move-act-down" data-id="' + esc(a.id) + '"' + (ownIdx === own.length - 1 ? ' disabled' : '') + ' aria-label="下移:' + esc(a.title) + '">' + ic('right') + '</button>'
+      : '';
+
+    const linkTag = linked ? '<span class="tag is-linked-tag">' + ic('route') + '来自第 ' + (a.dayIndex + 1) + ' 天</span>' : '';
+    const gotoBtn = linked
+      ? '<button type="button" class="icon-btn" data-act="day" data-day="' + a.dayIndex + '" aria-label="跳转到第 ' + (a.dayIndex + 1) + ' 天">' + ic('arrow') + '</button>'
+      : '';
+
+    let meta = '';
+    if (type === 'location') {
+      meta = '<div class="tl-sub-tags">' + (a.locationTag ? '<span class="tag" style="--dot:var(--t-location)">' + ic('pin') + esc(locLabel(a.locationTag)) + '</span>' : '')
+        + (a.address ? '<span>' + ic('pin') + esc(a.address) + '</span>' : '') + '</div>';
+    } else if (type === 'transport') {
+      const r = txn(a);
+      const timing = transportForDay(t, a, day);
+      meta = '<div class="tl-route">'
+        + (r.from ? '<span class="endpoint">' + esc(r.from) + '</span><span class="leg">' + ic('arrow') + '</span>' : '')
+        + (r.to ? '<span class="endpoint">' + esc(r.to) + '</span>' : '')
+        + (a.vehicleNumber ? '<span class="leg">' + ic('train') + esc(a.vehicleNumber) + '</span>' : '') + '</div>'
+        + (timing ? '<div class="tl-meta"><span>' + ic('clock') + esc(timing) + '</span></div>' : '');
+    } else if (type === 'hotel') {
+      meta = '<div class="tl-meta">'
+        + (a.address ? '<span>' + ic('pin') + esc(a.address) + '</span>' : '')
+        + (a.checkInTime ? '<span>' + ic('clock') + '入住 ' + esc(a.checkInTime) + '</span>' : '')
+        + (a.checkOutTime ? '<span>退房 ' + esc(a.checkOutTime) + '</span>' : '') + '</div>';
+    } else if (type === 'sightseeing') {
+      const tk = ticketSummaryHTML(a.ticketInfo);
+      meta = (a.address ? '<div class="tl-meta"><span>' + ic('pin') + esc(a.address) + '</span></div>' : '')
+        + (tk ? '<details class="ticket-box"><summary>' + ic('ticket') + '门票信息</summary><div class="ticket-body"><span>' + tk + '</span></div></details>' : '');
+    } else {
+      meta = a.address ? '<div class="tl-meta"><span>' + ic('pin') + esc(a.address) + '</span></div>' : '';
+    }
+
+    return '<div class="tl-item' + (a.done ? ' is-done' : '') + (linked ? ' is-linked' : '') + '" style="--dot:var(--t-' + type + ')" data-activity-id="' + esc(a.id) + '">'
+      + '<span class="time' + (a.time ? '' : ' none') + '">' + (a.time ? esc(a.time) : '待定') + '</span><span class="rail"><i></i></span>'
+      + '<div class="tl-card">' + checkHTML(a.done, 'toggle-activity', a.id, '标记完成:' + a.title)
+      + '<div class="od-fill"><p class="item-title">' + esc(a.title) + '</p>'
+      + (a.description ? '<p class="tl-desc">' + esc(a.description) + '</p>' : '')
+      + meta
+      + (a.note ? '<p class="item-note">' + esc(a.note) + '</p>' : '')
+      + '<span class="tl-sub-tags"><span class="tag tag-dot" style="--dot:var(--t-' + type + ')">' + TYPE[type].label + '</span>'
+      + (day === 'out' ? '<span class="tag">第 ' + (a.dayIndex + 1) + ' 天</span>' : '') + linkTag + '</span></div>'
+      + '<div class="tl-card-actions">' + moveBtns + gotoBtn
+      + '<button type="button" class="icon-btn" data-act="edit-activity" data-id="' + esc(a.id) + '" aria-label="编辑:' + esc(a.title) + '">' + ic('edit') + '</button>'
+      + (linked ? '' : delBtn('del-activity', a.id, '删除:' + a.title)) + '</div></div></div>';
+  }
+
+  // 根据节点类型渲染添加/编辑表单字段；prefix 为 act-* 或 ea-*
+  function activityFieldsHTML(prefix, type, day, a) {
+    const v = a || {};
+    const f = (o) => fieldHTML(o);
+    const enterAct = prefix === 'act' ? 'add-activity' : 'ea-save';
+    const out = [];
+    if (type === 'transport') {
+      out.push(f({ id: prefix + '-title', label: '交通方式', value: v.title || '', placeholder: '例如:高铁 / 航班 / 机场大巴', attrs: 'maxlength="60" list="dl-transport-modes" data-enter="' + enterAct + '" data-f="title"' }));
+      out.push('<datalist id="dl-transport-modes"><option value="高铁"></option><option value="飞机"></option><option value="机场大巴"></option><option value="地铁"></option><option value="火车"></option><option value="轮船"></option><option value="自驾"></option></datalist>');
+      out.push('<div class="form-grid">' + f({ id: prefix + '-from', label: '起点', value: v.fromLocation || '', placeholder: '例如:上海虹桥', attrs: 'maxlength="60" list="dl-trip-places"' })
+        + f({ id: prefix + '-to', label: '终点', value: v.toLocation || '', placeholder: '例如:杭州东', attrs: 'maxlength="60" list="dl-trip-places"' }) + '</div>');
+      out.push(f({ id: prefix + '-vehicle', label: '车次 / 线路', opt: true, value: v.vehicleNumber || '', placeholder: '例如:G103、地铁 2 号线', attrs: 'maxlength="40"' }));
+      out.push('<div class="form-grid">' + f({ id: prefix + '-dep-date', label: '出发日期', type: 'date', value: v.departureDate || dayDate(day) })
+        + f({ id: prefix + '-dep-time', label: '出发时间', type: 'time', opt: true, value: v.departureTime || '' }) + '</div>');
+      out.push('<div class="form-grid">' + f({ id: prefix + '-arr-date', label: '到达日期', type: 'date', value: v.arrivalDate || dayDate(day) })
+        + f({ id: prefix + '-arr-time', label: '到达时间', type: 'time', opt: true, value: v.arrivalTime || '' }) + '</div>');
+      out.push(f({ id: prefix + '-desc', label: '乘车说明', tag: 'textarea', opt: true, value: v.description || '', attrs: 'maxlength="300" rows="2"' }));
+    } else {
+      const label = type === 'hotel' ? '住宿名称' : '地点名称';
+      out.push(f({ id: prefix + '-title', label, value: v.title || '', placeholder: type === 'location' ? '例如:杭州东站' : type === 'hotel' ? '例如:祇园町屋民宿' : '例如:清水寺', attrs: 'maxlength="60" data-enter="' + enterAct + '" data-f="title"' }));
+      if (type === 'location') {
+        out.push(f({ id: prefix + '-loc-tag', label: '地点标签', tag: 'select', value: v.locationTag || '', options: [{ value: '', label: '未设置' }].concat(Object.keys(LOC_TAGS).map((k) => ({ value: k, label: locLabel(k) }))) }));
+      }
+      if (type !== 'free') {
+        out.push(f({ id: prefix + '-address', label: '地址', opt: true, value: v.address || '', placeholder: type === 'hotel' ? '例如:上海市黄浦区南京东路 100 号' : '例如:北京市故宫博物院', attrs: 'maxlength="120"' }));
+      }
+      if (type === 'hotel') {
+        out.push('<div class="form-grid">' + f({ id: prefix + '-checkin', label: '入住时间', type: 'time', opt: true, value: v.checkInTime || '' })
+          + f({ id: prefix + '-checkout', label: '退房时间', type: 'time', opt: true, value: v.checkOutTime || '' }) + '</div>');
+      } else {
+        out.push(f({ id: prefix + '-time', label: '时间', type: 'time', opt: true, value: v.time || '' }));
+      }
+      if (type === 'sightseeing') {
+        const tk = v.ticketInfo || {};
+        out.push('<details class="ticket-box"' + (tk.price != null || tk.validFrom || tk.validUntil || tk.reservationRequired || !a ? ' open' : '') + '><summary>' + ic('ticket') + '门票信息（选填）</summary><div class="ticket-body">'
+          + '<div class="form-grid">' + f({ id: prefix + '-tk-price', label: '票价', type: 'number', opt: true, value: tk.price != null ? tk.price : '', placeholder: '0', attrs: 'min="0" step="0.01" inputmode="decimal"' })
+          + f({ id: prefix + '-tk-currency', label: '币种', value: tk.currency || 'CNY', attrs: 'maxlength="8" autocapitalize="characters"' }) + '</div>'
+          + '<div class="form-grid">' + f({ id: prefix + '-tk-from', label: '有效期起', type: 'date', opt: true, value: tk.validFrom || '' })
+          + f({ id: prefix + '-tk-until', label: '有效期止', type: 'date', opt: true, value: tk.validUntil || '' }) + '</div>'
+          + '<div class="ticket-box check-row"><input type="checkbox" id="' + prefix + '-tk-req"' + (tk.reservationRequired ? ' checked' : '') + '><label for="' + prefix + '-tk-req">需提前预约</label></div>'
+          + f({ id: prefix + '-tk-days', label: '提前天数', type: 'number', opt: true, value: tk.reservationAdvanceDays != null ? tk.reservationAdvanceDays : '', placeholder: '例如:7', attrs: 'min="1" max="365" step="1" inputmode="numeric"' })
+          + '</div></details>');
+      }
+      out.push(f({ id: prefix + '-desc', label: '描述', tag: 'textarea', opt: true, value: v.description || '', attrs: 'maxlength="1000" rows="3"' }));
+    }
+    out.push(f({ id: prefix + '-note', label: '备注', opt: true, value: v.note || '', placeholder: '例如:早去人少', attrs: 'maxlength="300" data-enter="' + enterAct + '" data-f="note"' }));
+    return out.join('');
+  }
+
+  // 按类型读取表单字段，只用契约内字段；空值转为 null 以便服务端清空
+  function readActivityFields(prefix, type) {
+    const v = (k) => { const el = document.getElementById(prefix + '-' + k); return el ? String(el.value || '').trim() : ''; };
+    const raw = (k) => { const el = document.getElementById(prefix + '-' + k); return el ? el.value : ''; };
+    const out = { type };
+    const title = v('title');
+    if (title) out.title = title;
+    if (type === 'transport') {
+      out.fromLocation = v('from') || null;
+      out.toLocation = v('to') || null;
+      out.vehicleNumber = v('vehicle') || null;
+      out.departureDate = v('dep-date') || null;
+      out.departureTime = v('dep-time') || null;
+      out.arrivalDate = v('arr-date') || null;
+      out.arrivalTime = v('arr-time') || null;
+      out.description = v('desc') || null;
+      out.time = out.departureTime;
+    } else if (type === 'location') {
+      out.locationTag = v('loc-tag') || null;
+      out.address = v('address') || null;
+      out.time = v('time') || null;
+      out.description = v('desc') || null;
+    } else if (type === 'hotel') {
+      out.address = v('address') || null;
+      out.checkInTime = v('checkin') || null;
+      out.checkOutTime = v('checkout') || null;
+      out.time = v('time') || null;
+      out.description = v('desc') || null;
+    } else if (type === 'sightseeing') {
+      out.address = v('address') || null;
+      out.time = v('time') || null;
+      out.description = v('desc') || null;
+      const priceRaw = v('tk-price');
+      const reqEl = document.getElementById(prefix + '-tk-req');
+      const required = Boolean(reqEl && reqEl.checked);
+      const price = priceRaw === '' ? null : Number(priceRaw);
+      const days = v('tk-days') === '' ? null : Number(v('tk-days'));
+      const currency = v('tk-currency') || 'CNY';
+      const from = v('tk-from') || null;
+      const until = v('tk-until') || null;
+      const hasAny = price != null || from || until || required;
+      out.ticketInfo = hasAny ? { price, currency: currency || 'CNY', validFrom: from, validUntil: until, reservationRequired: required, reservationAdvanceDays: required ? days : null } : null;
+    } else {
+      out.address = v('address') || null;
+      out.time = v('time') || null;
+      out.description = v('desc') || null;
+    }
+    out.note = v('note') || null;
+    return out;
+  }
+
+  function validateActivityFields(prefix, type) {
+    const errs = [];
+    const title = String(val(prefix + '-title') || '').trim();
+    if (!title) errs.push(['title', '请填写' + (type === 'transport' ? '交通方式' : '名称')]);
+    else if (title.length > 60) errs.push(['title', '名称不能超过 60 个字']);
+    if (type === 'transport') {
+      const depD = val(prefix + '-dep-date'), depT = val(prefix + '-dep-time');
+      const arrD = val(prefix + '-arr-date'), arrT = val(prefix + '-arr-time');
+      if (depD && arrD && arrD < depD) errs.push(['arr-date', '到达日期不能早于出发日期']);
+      else if (depD && arrD && depT && arrT && (arrD + 'T' + arrT) < (depD + 'T' + depT)) errs.push(['arr-date', '到达时间不能早于出发时间']);
+    }
+    if (type === 'sightseeing') {
+      const priceRaw = String(val(prefix + '-tk-price') || '').trim();
+      if (priceRaw !== '') {
+        const n = Number(priceRaw);
+        if (!Number.isFinite(n) || n < 0) errs.push(['tk-price', '请填写有效的非负门票价格']);
+      }
+      const reqEl = document.getElementById(prefix + '-tk-req');
+      if (reqEl && reqEl.checked) {
+        const d = Number(String(val(prefix + '-tk-days') || '').trim());
+        if (!Number.isInteger(d) || d < 1 || d > 365) errs.push(['tk-days', '需提前 1–365 天预约']);
+      }
+      const from = val(prefix + '-tk-from'), until = val(prefix + '-tk-until');
+      if (from && until && until < from) errs.push(['tk-until', '有效期止不能早于有效期起']);
+    }
+    return errs;
   }
 
   function suggestHTML(day) {
@@ -1641,14 +1940,15 @@
       + '<div class="form-grid">' + fieldHTML({ id: 'tf-start', label: '出发日期', type: 'date', value: start })
       + fieldHTML({ id: 'tf-end', label: '返回日期', type: 'date', value: end }) + '</div>'
       + fieldHTML({ id: 'tf-budget', label: '预算(元)', type: 'number', opt: true, value: t.budget != null ? t.budget : pre.budget || '', placeholder: '例如:8000', attrs: 'min="1" step="100" inputmode="decimal" data-enter="tf-save"' })
+      + fieldHTML({ id: 'tf-members', label: '同行人', opt: true, value: (t.members || []).join('、'), placeholder: '例如:林夏、阿哲', hint: '多人用顿号或逗号隔开', attrs: 'maxlength="200"' })
       + fieldHTML({ id: 'tf-note', label: '备注', tag: 'textarea', opt: true, value: t.note || pre.note || '', placeholder: '这次旅行想要什么感觉?', attrs: 'maxlength="200" rows="3"' })
       + '</div><div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button>'
       + '<button type="button" class="btn btn-primary" data-act="tf-save">' + (o.mode === 'edit' ? '保存修改' : '创建行程') + '</button></div>',
-    { mode: o.mode, acts: o.acts || null, planFrom: o.planFrom || null });
+    { mode: o.mode, acts: o.acts || null, planFrom: o.planFrom || null, members: (t.members || []).slice() });
   }
 
   async function createTripWithPlan(body, acts, btn) {
-    busy(btn, true, acts.length ? '正在创建行程…' : '创建中…');
+    busy(btn, true, acts && acts.length ? '正在创建行程…' : '创建中…');
     const payload = acts && acts.length ? { ...body, activities: acts } : body;
     let trip;
     try {
@@ -1711,6 +2011,7 @@
     try {
       await TW.del(tp(path + encodeURIComponent(id)));
       S.trip[list] = S.trip[list].filter((x) => x.id !== id);
+      if (list === 'activities' && PLAN && typeof PLAN.cleanDayActivityOrder === 'function') PLAN.cleanDayActivityOrder(S.trip);
       refreshTrip({ focus: focusId });
       toast(msg);
     } catch (e) {
@@ -1724,10 +2025,57 @@
     try {
       const r = await TW.post(tp('/activities'), body);
       S.trip.activities.push(r.activity);
+      clearLocalOrder(S.day);
       refreshTrip({ clear: clear || [], focus: clear ? '#act-title' : null });
       toast('已添加到第 ' + (body.dayIndex + 1) + ' 天');
+      return true;
     } catch (e) {
       if (btn) busy(btn, false);
+      handleError(e);
+      return false;
+    }
+  }
+
+  // 本地自定义顺序：只在前端暂存，成功后以服务端 trip 为准。
+  const localOrder = {};
+  function clearLocalOrder(day) { if (day != null) delete localOrder[day]; }
+  function orderedForDay(t, day) {
+    const list = actsForDay(t, day, true);
+    const ids = day === 'out' ? null : localOrder[day];
+    if (!ids || !ids.length) return list;
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    return list.slice().sort((x, y) => {
+      const rx = rank.has(x.id) ? rank.get(x.id) : Number.MAX_SAFE_INTEGER;
+      const ry = rank.has(y.id) ? rank.get(y.id) : Number.MAX_SAFE_INTEGER;
+      return rx === ry ? 0 : rx - ry;
+    });
+  }
+  function parseMembers(text) {
+    return String(text || '').split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean).filter((s, i, arr) => arr.indexOf(s) === i);
+  }
+  async function moveActivity(el, delta) {
+    if (S.day === 'out' || !S.trip) return;
+    const day = S.day;
+    const a = findIn('activities', el.dataset.id);
+    if (!a || a.dayIndex !== day) return;
+    const list = orderedForDay(S.trip, day).filter((x) => x.dayIndex === day);
+    const idx = list.indexOf(a);
+    const j = idx + delta;
+    if (idx < 0 || j < 0 || j >= list.length) return;
+    const prev = localOrder[day];
+    const next = list.slice();
+    next[idx] = list[j]; next[j] = a;
+    const ids = next.map((x) => x.id);
+    localOrder[day] = ids;
+    refreshTrip({ focus: '[data-act="' + (delta < 0 ? 'move-act-up' : 'move-act-down') + '"][data-id="' + CSS.escape(a.id) + '"]' });
+    try {
+      const r = await TW.put(tp('/days/' + day + '/order'), { activityIds: ids });
+      if (r && r.trip) S.trip = r.trip;
+      delete localOrder[day];
+      refreshTrip();
+    } catch (e) {
+      if (prev) localOrder[day] = prev; else delete localOrder[day];
+      refreshTrip();
       handleError(e);
     }
   }
@@ -1977,6 +2325,7 @@
       const btn = $('#dlg [data-act="tf-save"]');
       if (!checkAll(['tf-title', 'tf-dest', 'tf-start', 'tf-end', 'tf-budget'], 'tf-sum')) return;
       const b = val('tf-budget').trim();
+      const members = parseMembers(val('tf-members'));
       const body = {
         title: val('tf-title').trim(),
         destination: val('tf-dest').trim(),
@@ -1984,13 +2333,21 @@
         endDate: val('tf-end'),
         note: val('tf-note').trim(),
       };
+      if (members.length) body.members = members;
       const dlg = S.dlg || {};
       if (dlg.mode === 'edit') {
         body.budget = b ? Number(b) : null;
+        const prevMembers = (dlg.members || []).slice();
+        const membersChanged = members.join('\u0000') !== prevMembers.join('\u0000');
         busy(btn, true, '保存中…');
         try {
           const r = await TW.put(tp(), body);
           S.trip = r.trip;
+          if (membersChanged) {
+            const mr = await TW.put(tp('/members'), { members });
+            if (mr && mr.trip) S.trip = mr.trip;
+            else S.trip.members = members;
+          }
           closeDialog();
           $('#main').innerHTML = '<div>' + tripHTML() + '</div>';
           document.title = S.trip.title + ' · 行程有谱';
@@ -2013,12 +2370,43 @@
     },
     'toggle-activity'(el) { toggleItem('activities', el, '/activities/', 'activity'); },
     'del-activity'(el) { deleteItem('activities', el, '/activities/', '#act-title', '安排已删除'); },
+    'act-type'(el) {
+      const type = el.dataset.type;
+      if (!TYPE[type]) return;
+      S.actType = type;
+      const box = $('#trip-panel .add-box');
+      if (!box) return;
+      $$('.node-types [data-act="act-type"]', box).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === type)));
+      const prevTitle = val('act-title');
+      const host = document.getElementById('act-fields');
+      if (host) host.innerHTML = activityFieldsHTML('act', type, S.day, null);
+      const title = document.getElementById('act-title');
+      if (title) title.value = prevTitle;
+      const sum = document.getElementById('act-sum');
+      if (sum) { sum.hidden = true; sum.innerHTML = ''; }
+    },
     async 'add-activity'() {
-      if (!checkAll(['act-title'])) return;
-      const body = { dayIndex: S.day, title: val('act-title').trim(), type: val('act-type') || 'sightseeing' };
-      if (val('act-time')) body.time = val('act-time');
-      if (val('act-note').trim()) body.note = val('act-note').trim();
-      await addActivity(body, $('#trip-panel [data-act="add-activity"]'), ['act-title', 'act-time', 'act-note']);
+      const type = TYPE[S.actType] ? S.actType : 'sightseeing';
+      const errs = validateActivityFields('act', type);
+      const sum = document.getElementById('act-sum');
+      if (errs.length) {
+        errs.forEach(([k, m]) => setErr('act-' + k, m));
+        if (sum) {
+          sum.innerHTML = ic('alert') + '<div><strong>请修正 ' + errs.length + ' 处</strong><ul>'
+            + errs.map(([k, m]) => '<li><button type="button" class="link-btn" data-act="focus-field" data-id="act-' + k + '">' + esc(m) + '</button></li>').join('') + '</ul></div>';
+          sum.hidden = false;
+        }
+        const first = document.getElementById('act-' + errs[0][0]);
+        if (first) first.focus();
+        return;
+      }
+      if (sum) { sum.hidden = true; sum.innerHTML = ''; }
+      const body = Object.assign({ dayIndex: S.day }, readActivityFields('act', type));
+      const title = String(body.title || '').trim();
+      if (!title) return;
+      body.title = title;
+      const clear = ['act-title', 'act-time', 'act-note', 'act-desc', 'act-address', 'act-from', 'act-to', 'act-vehicle', 'act-dep-date', 'act-dep-time', 'act-arr-date', 'act-arr-time', 'act-checkin', 'act-checkout', 'act-loc-tag', 'act-tk-price', 'act-tk-from', 'act-tk-until', 'act-tk-days'];
+      await addActivity(body, $('#trip-panel [data-act="add-activity"]'), clear);
     },
     async 'add-suggest'(el) {
       const title = el.dataset.title;
@@ -2029,25 +2417,107 @@
       el.disabled = true;
       await addActivity(body, null, null);
     },
+    async 'swap-day'(el) {
+      const day = Number(el.dataset.day);
+      const sel = document.getElementById('day-swap-target');
+      const target = sel ? Number(sel.value) : NaN;
+      if (!Number.isInteger(target) || target === day || target < 0 || target >= tripDays(S.trip)) return;
+      busy(el, true, '交换中…');
+      try {
+        const r = await TW.post(tp('/days/swap'), { dayA: day, dayB: target });
+        if (r && r.trip) S.trip = r.trip;
+        clearLocalOrder(day); clearLocalOrder(target);
+        S.day = target;
+        refreshTrip({ focus: '[data-act="day"][data-day="' + target + '"]' });
+        toast('已交换第 ' + (day + 1) + ' 天与第 ' + (target + 1) + ' 天');
+      } catch (e) {
+        busy(el, false);
+        handleError(e);
+      }
+    },
+    async 'move-act-up'(el) { await moveActivity(el, -1); },
+    async 'move-act-down'(el) { await moveActivity(el, 1); },
     'edit-activity'(el) {
       const a = findIn('activities', el.dataset.id);
       if (!a) return;
-      openDialog(dlgHead('编辑安排', '第 ' + (a.dayIndex + 1) + ' 天 · ' + (TYPE[a.type] ? TYPE[a.type].label : a.type))
-        + '<div class="dlg-body">' + fieldHTML({ id: 'ea-title', label: '做什么', value: a.title, attrs: 'maxlength="60" data-enter="ea-save"' })
-        + fieldHTML({ id: 'ea-time', label: '时间', type: 'time', opt: true, value: a.time || '', hint: '留空表示时间待定', attrs: 'data-enter="ea-save"' })
-        + '<div class="alert alert-bad" id="ea-sum" role="alert" hidden></div></div>'
+      const type = TYPE[a.type] ? a.type : 'sightseeing';
+      const n = tripDays(S.trip);
+      const dayOpts = [];
+      for (let i = 0; i < Math.max(n, a.dayIndex + 1); i++) dayOpts.push({ value: i, label: '第 ' + (i + 1) + ' 天' });
+      const typeOpts = planningActTypes().map((k) => ({ value: k, label: TYPE[k].label }));
+      openDialog(dlgHead('编辑安排', '第 ' + (a.dayIndex + 1) + ' 天 · ' + TYPE[type].label)
+        + '<div class="dlg-body">'
+        + '<div class="alert alert-bad" id="ea-sum" role="alert" hidden></div>'
+        + '<div class="form-grid">'
+        + fieldHTML({ id: 'ea-day', label: '所属天数', tag: 'select', value: a.dayIndex, options: dayOpts })
+        + fieldHTML({ id: 'ea-type', label: '节点类型', tag: 'select', value: type, options: typeOpts })
+        + '</div>'
+        + '<div id="ea-fields">' + activityFieldsHTML('ea', type, a.dayIndex, a) + '</div>'
+        + '<button type="button" class="icon-btn" data-act="ea-delete" aria-label="删除这个安排">' + ic('trash') + '</button>'
+        + '</div>'
         + '<div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button><button type="button" class="btn btn-primary" data-act="ea-save">保存</button></div>',
       { cls: 'dlg-sm', id: a.id });
     },
+    'ea-type-change'(el) {
+      const a = S.dlg && findIn('activities', S.dlg.id);
+      const type = el.value;
+      if (!a || !TYPE[type]) return;
+      const host = document.getElementById('ea-fields');
+      if (host) host.innerHTML = activityFieldsHTML('ea', type, a.dayIndex, a);
+    },
+    async 'ea-delete'(el) {
+      const a = S.dlg && findIn('activities', S.dlg.id);
+      if (!a) return closeDialog();
+      if (!armed(el, '确认删除')) return;
+      busy(el, true, '删除中');
+      try {
+        await TW.del(tp('/activities/' + encodeURIComponent(a.id)));
+        S.trip.activities = S.trip.activities.filter((x) => x.id !== a.id);
+        if (PLAN && typeof PLAN.cleanDayActivityOrder === 'function') PLAN.cleanDayActivityOrder(S.trip);
+        clearLocalOrder(S.day);
+        closeDialog();
+        refreshTrip({ focus: '#act-title' });
+        toast('安排已删除');
+      } catch (e) {
+        busy(el, false);
+        disarm();
+        handleError(e);
+      }
+    },
     async 'ea-save'() {
-      if (!checkAll(['ea-title'])) return;
       const btn = $('#dlg [data-act="ea-save"]');
       const a = findIn('activities', S.dlg.id);
       if (!a) return closeDialog();
+      const type = TYPE[val('ea-type')] ? val('ea-type') : a.type;
+      const errs = validateActivityFields('ea', type);
+      if (errs.length) {
+        errs.forEach(([k, m]) => setErr('ea-' + k, m));
+        showFormAlert('ea-sum', errs.map((x) => x[1]).join('；'));
+        const first = document.getElementById('ea-' + errs[0][0]);
+        if (first) first.focus();
+        return;
+      }
+      const body = readActivityFields('ea', type);
+      body.title = String(body.title || '').trim();
+      const daySel = document.getElementById('ea-day');
+      if (daySel) body.dayIndex = Number(daySel.value);
       busy(btn, true, '保存中…');
       try {
-        const r = await TW.put(tp('/activities/' + encodeURIComponent(a.id)), { title: val('ea-title').trim(), time: val('ea-time') });
-        Object.assign(a, r.activity);
+        const prevDay = a.dayIndex;
+        const r = await TW.put(tp('/activities/' + encodeURIComponent(a.id)), body);
+        const idx = S.trip.activities.findIndex((x) => x.id === a.id);
+        if (idx >= 0) S.trip.activities[idx] = r.activity;
+        if (S.trip.dayActivityOrder && prevDay !== r.activity.dayIndex) {
+          if (Array.isArray(S.trip.dayActivityOrder[String(prevDay)])) {
+            S.trip.dayActivityOrder[String(prevDay)] = S.trip.dayActivityOrder[String(prevDay)].filter((id) => id !== a.id);
+          }
+          const targetKey = String(r.activity.dayIndex);
+          const targetList = Array.isArray(S.trip.dayActivityOrder[targetKey]) ? S.trip.dayActivityOrder[targetKey] : [];
+          if (!targetList.includes(a.id)) S.trip.dayActivityOrder[targetKey] = targetList.concat(a.id);
+        }
+        clearLocalOrder(S.day);
+        clearLocalOrder(prevDay);
+        if (body.dayIndex != null) clearLocalOrder(body.dayIndex);
         closeDialog();
         refreshTrip();
         toast('安排已更新');
@@ -2407,6 +2877,8 @@
       const t = e.target;
       updateAiField(t);
       if (t.id === 'ai-locale') S.ai.locale = t.value;
+      if (t.id === 'ea-type') ACT['ea-type-change'](t);
+      if (t.id === 'tf-members') setErr('tf-members', '');
     });
 
     document.addEventListener('focusout', (e) => {
