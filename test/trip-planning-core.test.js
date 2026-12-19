@@ -356,6 +356,26 @@ test('shiftTransportDates and swapTripDays keep transport dates aligned with day
   assert.equal(swapped.activities[0].departureDate, '2026-03-02');
   // 交换后旧顺序失效，清理成空并移除整个字段。
   assert.equal('dayActivityOrder' in swapped, false);
+  // 跨天交通交换两天时，两天的自定义顺序均被清理，而无关天的自定义顺序保留。
+  const crossSwapped = trip({
+    activities: [
+      act('tr', 0, { type: 'transport', departureDate: '2026-03-01', arrivalDate: '2026-03-02', departureTime: '22:00', arrivalTime: '06:00' }),
+      act('d1', 1, { time: '10:00' }),
+      act('d3', 3, { time: '09:00' }),
+    ],
+    dayActivityOrder: { 0: ['tr'], 1: ['tr', 'd1'], 3: ['d3'] },
+  });
+  planning.swapTripDays(crossSwapped, 0, 1);
+  assert.deepEqual(crossSwapped.dayActivityOrder, { 3: ['d3'] });
+  // 无 tripStartDate 且未填日期时，同日到达早于出发仍被拒绝；仅填 arrivalDate 早于当天也被拒绝。
+  assert.equal(
+    planning.normalizeActivityInput({ dayIndex: 0, title: '高铁', type: 'transport', departureTime: '14:00', arrivalTime: '10:00' }).error,
+    '到达时间不能早于出发时间',
+  );
+  assert.equal(
+    planning.normalizeActivityInput({ dayIndex: 1, title: '高铁', type: 'transport', arrivalDate: '2026-03-01' }, { tripStartDate: '2026-03-01' }).error,
+    '到达时间不能早于出发时间',
+  );
   planning.swapTripDays(swapped, 0, 0);
   planning.swapTripDays(swapped, 0, 9);
   assert.equal(swapped.activities[0].dayIndex, 1);

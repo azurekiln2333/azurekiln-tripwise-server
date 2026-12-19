@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../auth');
-const planning = require('../web/assets/planning');
+const planning = require('../../web/assets/planning');
 
 /**
  * 行程全套接口(均需 Bearer 认证,数据按用户隔离):

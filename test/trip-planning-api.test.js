@@ -398,7 +398,8 @@ function registerDatabaseTests() {
     assert.equal(movedTrain.departureDate, '2026-08-03');
     assert.equal(movedTrain.arrivalDate, '2026-08-04');
     assert.equal(movedSpot.dayIndex, 0);
-    assert.deepEqual(swapped.body.trip.dayActivityOrder, { 0: [spot.id], 2: [train.id] });
+    // 交换后旧自定义顺序失效并随 cleanDayActivityOrder 清理（对齐 App swapDayActivities）。
+    assert.equal('dayActivityOrder' in swapped.body.trip, false);
 
     // 修改行程 startDate（顺延 7 天）：交通日期同步顺延 7 天。
     const shifted = await api('PUT', `/api/trips/${trip.id}`, {

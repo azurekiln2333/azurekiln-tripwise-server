@@ -56,14 +56,14 @@
   }
   function TOC_DAY(startDate, dateStr) { return Math.round((Date.parse(dateStr + 'T00:00:00Z') - Date.parse(startDate + 'T00:00:00Z')) / 864e5); }
   function transportForDay(t, a, day) {
+    const effDay = typeof day === 'number' && Number.isInteger(day) ? day : a.dayIndex;
     if (typeof P.formatTransportForDay === 'function') {
-      try { const s = P.formatTransportForDay(t, a, day); if (s) return Array.isArray(s) ? s.join(' · ') : String(s); } catch (e) { /* 降级 */ }
+      try { const s = P.formatTransportForDay(t, a, effDay); if (s) return Array.isArray(s) ? s.join(' · ') : String(s); } catch (e) { /* 降级 */ }
     }
-    const d = addDays(t.startDate, day);
     const depDay = a.departureDate ? diffDays(t.startDate, a.departureDate) : a.dayIndex;
     const arrDay = a.arrivalDate ? diffDays(t.startDate, a.arrivalDate) : depDay;
-    const dep = a.departureTime ? (depDay !== day ? '第 ' + (depDay + 1) + ' 天 ' : '') + a.departureTime : '';
-    const arr = a.arrivalTime ? (arrDay !== day ? '第 ' + (arrDay + 1) + ' 天 ' : '') + a.arrivalTime : '';
+    const dep = a.departureTime ? (depDay !== effDay ? '第 ' + (depDay + 1) + ' 天 ' : '') + a.departureTime : '';
+    const arr = a.arrivalTime ? (arrDay !== effDay ? '第 ' + (arrDay + 1) + ' 天 ' : '') + a.arrivalTime : '';
     if (dep && arr) return dep + ' – ' + arr;
     return dep ? dep + ' 出发' : arr ? arr + ' 到达' : '';
   }
@@ -1223,7 +1223,7 @@
     const type = TYPE[a.type] ? a.type : 'sightseeing';
     const linked = day !== 'out' && a.dayIndex !== day;
     const ownIdx = own.indexOf(a);
-    const canMove = ownIdx >= 0;
+    const canMove = day !== 'out' && ownIdx >= 0;
     const moveBtns = canMove && !linked
       ? '<button type="button" class="icon-btn" data-act="move-act-up" data-id="' + esc(a.id) + '"' + (ownIdx === 0 ? ' disabled' : '') + ' aria-label="上移:' + esc(a.title) + '">' + ic('left') + '</button>'
         + '<button type="button" class="icon-btn" data-act="move-act-down" data-id="' + esc(a.id) + '"' + (ownIdx === own.length - 1 ? ' disabled' : '') + ' aria-label="下移:' + esc(a.title) + '">' + ic('right') + '</button>'
@@ -2011,7 +2011,7 @@
     try {
       await TW.del(tp(path + encodeURIComponent(id)));
       S.trip[list] = S.trip[list].filter((x) => x.id !== id);
-      if (list === 'activities' && PLAN && typeof PLAN.cleanDayActivityOrder === 'function') PLAN.cleanDayActivityOrder(S.trip);
+      if (list === 'activities' && typeof P.cleanDayActivityOrder === 'function') P.cleanDayActivityOrder(S.trip);
       refreshTrip({ focus: focusId });
       toast(msg);
     } catch (e) {
@@ -2462,8 +2462,13 @@
       const a = S.dlg && findIn('activities', S.dlg.id);
       const type = el.value;
       if (!a || !TYPE[type]) return;
+      const draft = Object.assign({}, a, {
+        title: val('ea-title') || a.title,
+        note: val('ea-note'),
+        description: val('ea-desc'),
+      });
       const host = document.getElementById('ea-fields');
-      if (host) host.innerHTML = activityFieldsHTML('ea', type, a.dayIndex, a);
+      if (host) host.innerHTML = activityFieldsHTML('ea', type, a.dayIndex, draft);
     },
     async 'ea-delete'(el) {
       const a = S.dlg && findIn('activities', S.dlg.id);
@@ -2473,7 +2478,7 @@
       try {
         await TW.del(tp('/activities/' + encodeURIComponent(a.id)));
         S.trip.activities = S.trip.activities.filter((x) => x.id !== a.id);
-        if (PLAN && typeof PLAN.cleanDayActivityOrder === 'function') PLAN.cleanDayActivityOrder(S.trip);
+        if (typeof P.cleanDayActivityOrder === 'function') P.cleanDayActivityOrder(S.trip);
         clearLocalOrder(S.day);
         closeDialog();
         refreshTrip({ focus: '#act-title' });

@@ -289,6 +289,8 @@
         else if (cmp === 0 && out.departureTime && out.arrivalTime && out.arrivalTime < out.departureTime) {
           errors.push('到达时间不能早于出发时间');
         }
+      } else if (out.departureTime && out.arrivalTime && out.arrivalTime < out.departureTime) {
+        errors.push('到达时间不能早于出发时间');
       }
     }
 
@@ -555,6 +557,10 @@
         shiftTransportDates({ activities: [a] }, dayA - dayB);
         a.dayIndex = dayA;
       }
+    }
+    if (isPlainObject(trip.dayActivityOrder)) {
+      delete trip.dayActivityOrder[String(dayA)];
+      delete trip.dayActivityOrder[String(dayB)];
     }
     cleanDayActivityOrder(trip);
     return trip;
