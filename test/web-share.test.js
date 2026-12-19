@@ -40,3 +40,25 @@ test('malformed shares fail closed', () => {
   assert.throws(() => decode('not+a/share'), /分享链接/);
   assert.throws(() => normalize({ v: 1, t: 'x', d: 'x', c: 1, a: [[0, '25:70', 'x']] }), /时间格式/);
 });
+
+test('location activities round-trip through share links and render their label', () => {
+  const { normalize, encode, decode, article } = shareScript();
+  const snapshot = normalize({ v: 1, t: '杭州出发', d: '杭州', c: 2, p: true,
+    a: [[0, '08:00', '杭州东站', 'location', '高铁站出发'], [1, '10:00', '学校集合', 'location', '']] });
+  assert.equal(snapshot.a[0][3], 'location');
+  const result = decode(encode(snapshot));
+  assert.equal(result.a[0][2], '杭州东站');
+  assert.equal(result.a[0][3], 'location');
+  assert.equal(result.a[0][4], '高铁站出发');
+  assert.equal(result.a[1][3], 'location');
+  const html = article(result, false);
+  assert.match(html, /杭州东站/);
+  assert.match(html, /地点/);
+  assert.doesNotMatch(html, /undefined/);
+});
+
+test('unknown activity types are reduced to free instead of breaking the share', () => {
+  const { normalize } = shareScript();
+  const snapshot = normalize({ v: 1, t: 'x', d: 'x', c: 1, a: [[0, '09:00', '新类型', 'mystery', '']] });
+  assert.equal(snapshot.a[0][3], 'free');
+});

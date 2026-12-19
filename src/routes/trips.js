@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const db = require('../db');
 const auth = require('../auth');
+const planning = require('../../web/assets/planning');
 
 /**
  * 行程全套接口(均需 Bearer 认证,数据按用户隔离):
@@ -14,8 +15,10 @@ const auth = require('../auth');
  *  PUT    /api/trips/:id/budget                       设置预算 {budget: number|null}
  *  POST   /api/trips/:id/activities                   {dayIndex,title,time?}
  *  POST   /api/trips/:id/activities/batch             {activities:[...]} 一次事务批量追加
- *  PUT    /api/trips/:id/activities/:activityId       {title?,time?,done?}
+ *  PUT    /api/trips/:id/activities/:activityId       编辑活动全字段或跨天移动
  *  DELETE /api/trips/:id/activities/:activityId
+ *  PUT    /api/trips/:id/days/:dayIndex/order         {activityIds:[...]} 持久化当天顺序
+ *  POST   /api/trips/:id/days/swap                    {dayA,dayB} 交换两天路线与顺序
  *  POST   /api/trips/:id/todos                        {title}
  *  PUT    /api/trips/:id/todos/:todoId                {title?,done?}
  *  DELETE /api/trips/:id/todos/:todoId
@@ -33,7 +36,7 @@ const auth = require('../auth');
  */
 
 const EXPENSE_CATEGORIES = ['transport', 'hotel', 'food', 'ticket', 'shopping', 'other'];
-const ACTIVITY_TYPES = ['sightseeing', 'transport', 'food', 'hotel', 'shopping', 'free'];
+const ACTIVITY_TYPES = planning.ACTIVITY_TYPES;
 const BOOKING_TYPES = ['flight', 'hotel', 'train', 'other'];
 const MOODS = ['okay', 'fine', 'happy', 'surprised', 'unforgettable'];
 
@@ -72,37 +75,21 @@ function str(v) { return typeof v === 'string' ? v.trim() : ''; }
 const MAX_ACTIVITY_BATCH = 200;
 
 /**
- * 单条安排的规范化。
- *
- * `time` / `note` 与旧的单条接口一致：只按字符串取值（非字符串一律当空），
- * 去空格后为空归一为 null；"上午" 这类自由文本一直合法。
- * 任一项不合法返回 `{ error }`，调用方据此整体拒绝，不碰内存。
+ * 单条安排的规范化（复用 web/assets/planning.js，支持 App 对齐字段与旧文本时间）。
  */
-function normalizeActivityInput(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '安排格式无效' };
-  const dayIndex = Number(raw.dayIndex);
-  if (!Number.isInteger(dayIndex) || dayIndex < 0) return { error: 'dayIndex 无效' };
-  const title = str(raw.title);
-  if (!title) return { error: '请填写安排内容' };
-  if (raw.type !== undefined && raw.type !== null && raw.type !== '' && typeof raw.type !== 'string') {
-    return { error: '安排类型无效' };
-  }
-  const type = str(raw.type) || 'sightseeing';
-  if (!ACTIVITY_TYPES.includes(type)) return { error: '安排类型无效' };
-  return {
-    value: { dayIndex, title, time: str(raw.time) || null, type, note: str(raw.note) || null },
-  };
+function normalizeActivityInput(raw, options) {
+  return planning.normalizeActivityInput(raw, options);
 }
 
 function materializeActivity(value) {
-  return { id: crypto.randomUUID(), ...value, done: false };
+  return { id: crypto.randomUUID(), ...value };
 }
 
 /**
  * 批量安排的共用校验：必须是 1..MAX_ACTIVITY_BATCH 的数组，且每一项都能规范化。
  * 全部通过才返回 `{ value: 规范化数组 }`，失败返回 `{ error }`——调用方在此阶段不能动内存。
  */
-function normalizeActivityBatch(raw, { allowEmpty = false } = {}) {
+function normalizeActivityBatch(raw, { allowEmpty = false, tripStartDate = null } = {}) {
   if (!Array.isArray(raw)) return { error: 'activities 必须是数组' };
   if (raw.length > MAX_ACTIVITY_BATCH) {
     return { error: `activities 不能超过 ${MAX_ACTIVITY_BATCH} 项` };
@@ -110,11 +97,20 @@ function normalizeActivityBatch(raw, { allowEmpty = false } = {}) {
   if (!allowEmpty && !raw.length) return { error: 'activities 不能为空' };
   const values = [];
   for (const item of raw) {
-    const parsed = normalizeActivityInput(item);
+    const parsed = normalizeActivityInput(item, { tripStartDate });
     if (parsed.error) return { error: parsed.error };
     values.push(parsed.value);
   }
   return { value: values };
+}
+
+function parseStrictDayIndex(raw, dayCount) {
+  if (typeof raw === 'string') {
+    if (!/^\d+$/.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n < dayCount ? n : null;
+  }
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < dayCount ? raw : null;
 }
 
 /** 与 PUT /api/trips/:id/members 一致的校验：字符串数组，trim 后过滤空项。 */
@@ -198,9 +194,10 @@ function createTrip(ctx) {
   const parsed = parseTripBody(body, false);
   if (parsed.error) return badRequest(ctx, parsed.error);
   // activities / members 是可选字段：不传时行为与旧版完全一致。
+  const tripStartDate = parsed.value.startDate.toISOString().slice(0, 10);
   let activities = [];
   if (body.activities !== undefined) {
-    const batch = normalizeActivityBatch(body.activities, { allowEmpty: true });
+    const batch = normalizeActivityBatch(body.activities, { allowEmpty: true, tripStartDate });
     if (batch.error) return badRequest(ctx, batch.error);
     activities = batch.value;
   }
@@ -245,7 +242,13 @@ function updateTrip(ctx) {
   for (const key of ['startDate', 'endDate']) {
     if (parsed.value[key]) parsed.value[key] = parsed.value[key].toISOString().slice(0, 10);
   }
+  const prevStartDate = trip.startDate;
   Object.assign(trip, parsed.value);
+  if (parsed.value.startDate && parsed.value.startDate !== prevStartDate) {
+    const offset = planning.dayOffset(prevStartDate, trip.startDate);
+    if (offset !== 0) planning.shiftTransportDates(trip, offset);
+  }
+  planning.cleanDayActivityOrder(trip);
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
   ctx.json(200, { trip });
@@ -281,7 +284,7 @@ function addActivity(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
   if (tripTooLarge(ctx, trip)) return;
-  const parsed = normalizeActivityInput(ctx.body || {});
+  const parsed = normalizeActivityInput(ctx.body || {}, { tripStartDate: trip.startDate });
   if (parsed.error) return badRequest(ctx, parsed.error);
   const activity = materializeActivity(parsed.value);
   trip.activities.push(activity);
@@ -299,7 +302,7 @@ function addActivity(ctx) {
 function addActivitiesBatch(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
-  const batch = normalizeActivityBatch((ctx.body || {}).activities);
+  const batch = normalizeActivityBatch((ctx.body || {}).activities, { tripStartDate: trip.startDate });
   if (batch.error) return badRequest(ctx, batch.error);
   const created = batch.value.map(materializeActivity);
   const candidate = {
@@ -321,25 +324,85 @@ function findItem(list, id) {
 function updateActivity(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
-  if (tripTooLarge(ctx, trip)) return;
-  const activity = findItem(trip.activities, ctx.params.activityId);
-  if (!activity) return ctx.json(404, { error: 'not_found', error_description: '安排不存在' });
-  const body = ctx.body || {};
-  if (body.title !== undefined && str(body.title)) activity.title = str(body.title);
-  if (body.time !== undefined) activity.time = str(body.time) || null;
-  if (body.done !== undefined) activity.done = Boolean(body.done);
-  trip.updatedAt = new Date().toISOString();
+  const index = trip.activities.findIndex((a) => a.id === ctx.params.activityId);
+  if (index < 0) return ctx.json(404, { error: 'not_found', error_description: '安排不存在' });
+  const existing = trip.activities[index];
+  const patched = planning.applyActivityPatch(existing, ctx.body || {}, { tripStartDate: trip.startDate });
+  if (patched.error) return badRequest(ctx, patched.error);
+  const nextActivity = patched.value;
+  const candidate = structuredClone(trip);
+  candidate.activities[index] = nextActivity;
+  if (nextActivity.dayIndex !== existing.dayIndex && candidate.dayActivityOrder) {
+    const oldKey = String(existing.dayIndex);
+    const newKey = String(nextActivity.dayIndex);
+    if (Array.isArray(candidate.dayActivityOrder[oldKey])) {
+      candidate.dayActivityOrder[oldKey] = candidate.dayActivityOrder[oldKey].filter((id) => id !== existing.id);
+    }
+    const targetOrder = Array.isArray(candidate.dayActivityOrder[newKey]) ? candidate.dayActivityOrder[newKey] : [];
+    if (!targetOrder.includes(existing.id)) candidate.dayActivityOrder[newKey] = [...targetOrder, existing.id];
+  }
+  planning.cleanDayActivityOrder(candidate);
+  candidate.updatedAt = new Date().toISOString();
+  if (tripTooLarge(ctx, candidate, false)) return;
+  trip.activities = candidate.activities;
+  if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+  else delete trip.dayActivityOrder;
+  trip.updatedAt = candidate.updatedAt;
   db.saveTrip(trip);
-  ctx.json(200, { activity });
+  ctx.json(200, { activity: nextActivity });
 }
 
 function deleteActivity(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
   trip.activities = trip.activities.filter((a) => a.id !== ctx.params.activityId);
+  planning.cleanDayActivityOrder(trip);
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
   ctx.json(200, { deleted: true });
+}
+
+function setDayOrder(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  const dayCount = planning.tripDayCount(trip);
+  const dayIndex = parseStrictDayIndex(ctx.params.dayIndex, dayCount);
+  if (dayIndex === null) return badRequest(ctx, 'dayIndex 无效');
+  const ids = (ctx.body || {}).activityIds;
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+    return badRequest(ctx, 'activityIds 必须是字符串数组');
+  }
+  const candidate = structuredClone(trip);
+  candidate.dayActivityOrder = { ...(candidate.dayActivityOrder || {}), [String(dayIndex)]: ids };
+  planning.cleanDayActivityOrder(candidate);
+  candidate.updatedAt = new Date().toISOString();
+  if (tripTooLarge(ctx, candidate, false)) return;
+  if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+  else delete trip.dayActivityOrder;
+  trip.updatedAt = candidate.updatedAt;
+  db.saveTrip(trip);
+  ctx.json(200, { trip });
+}
+
+function swapDaysRoute(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  const dayCount = planning.tripDayCount(trip);
+  const body = ctx.body || {};
+  const dayA = parseStrictDayIndex(body.dayA, dayCount);
+  if (dayA === null || typeof body.dayA !== 'number') return badRequest(ctx, 'dayA 无效');
+  const dayB = parseStrictDayIndex(body.dayB, dayCount);
+  if (dayB === null || typeof body.dayB !== 'number' || dayB === dayA) return badRequest(ctx, 'dayB 无效');
+  const candidate = structuredClone(trip);
+  planning.swapTripDays(candidate, dayA, dayB);
+  candidate.updatedAt = new Date().toISOString();
+  if (tripTooLarge(ctx, candidate, false)) return;
+  trip.activities = candidate.activities;
+  if (candidate.dayActivityOrder) trip.dayActivityOrder = candidate.dayActivityOrder;
+  else delete trip.dayActivityOrder;
+  trip.updatedAt = candidate.updatedAt;
+  db.saveTrip(trip);
+  ctx.json(200, { trip });
 }
 
 // ---------- todos ----------
@@ -569,6 +632,8 @@ function registerRoutes(router) {
   router.post('/api/trips/:id/activities/batch', guard(addActivitiesBatch));
   router.put('/api/trips/:id/activities/:activityId', guard(updateActivity));
   router.delete('/api/trips/:id/activities/:activityId', guard(deleteActivity));
+  router.put('/api/trips/:id/days/:dayIndex/order', guard(setDayOrder));
+  router.post('/api/trips/:id/days/swap', guard(swapDaysRoute));
   router.post('/api/trips/:id/todos', guard(addTodo));
   router.put('/api/trips/:id/todos/:todoId', guard(updateTodo));
   router.delete('/api/trips/:id/todos/:todoId', guard(deleteTodo));

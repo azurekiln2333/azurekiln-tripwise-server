@@ -75,6 +75,7 @@
   --c-ticket: #2C8A6A;    --c-shopping: #BE4A7C; --c-other: #7A8592;
   --t-sightseeing: #2A5C9E; --t-transport: #6B7885; --t-food: #C26E14;
   --t-hotel: #6A4C9E;       --t-shopping: #B0436F;  --t-free: #23744F;
+  --t-location: #0D7A8A;
   --m-okay: #6B7885; --m-fine: #2A5C9E; --m-happy: #C26E14; --m-surprised: #B0436F; --m-unforgettable: #D33A26;
 
   --f-sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
@@ -99,7 +100,7 @@
     --focus: #6EA8FF; --ph: #222B36; --scrim: rgba(0, 0, 0, .6);
     --shadow-1: none; --shadow-2: none;
     --c-transport: #6E9CC6; --c-hotel: #A48AD6; --c-food: #E9A055; --c-ticket: #4DB892; --c-shopping: #E07AA6; --c-other: #9AA5B1;
-    --t-sightseeing: #6E9CE0; --t-transport: #9AA5B1; --t-food: #E9A055; --t-hotel: #A48AD6; --t-shopping: #E07AA6; --t-free: #5FC28F;
+    --t-sightseeing: #6E9CE0; --t-transport: #9AA5B1; --t-food: #E9A055; --t-hotel: #A48AD6; --t-shopping: #E07AA6; --t-free: #5FC28F; --t-location: #4CC3D9;
     --m-okay: #9AA5B1; --m-fine: #6E9CE0; --m-happy: #E9A055; --m-surprised: #E07AA6; --m-unforgettable: #FF6A52;
     color-scheme: dark;
   }
@@ -112,7 +113,7 @@
   --focus: #6EA8FF; --ph: #222B36; --scrim: rgba(0, 0, 0, .6);
   --shadow-1: none; --shadow-2: none;
   --c-transport: #6E9CC6; --c-hotel: #A48AD6; --c-food: #E9A055; --c-ticket: #4DB892; --c-shopping: #E07AA6; --c-other: #9AA5B1;
-  --t-sightseeing: #6E9CE0; --t-transport: #9AA5B1; --t-food: #E9A055; --t-hotel: #A48AD6; --t-shopping: #E07AA6; --t-free: #5FC28F;
+  --t-sightseeing: #6E9CE0; --t-transport: #9AA5B1; --t-food: #E9A055; --t-hotel: #A48AD6; --t-shopping: #E07AA6; --t-free: #5FC28F; --t-location: #4CC3D9;
   --m-okay: #9AA5B1; --m-fine: #6E9CE0; --m-happy: #E9A055; --m-surprised: #E07AA6; --m-unforgettable: #FF6A52;
   color-scheme: dark;
 }
@@ -627,6 +628,55 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
   .tl-item .time { font-size: 12px; }
   .tl-card { padding-left: 12px; }
 }
+
+/* ---------- 路线节点（地点 / 交通 / 住宿 / 门票） ---------- */
+.node-types { --od-gap: 6px; }
+.node-types .chip { flex: none; }
+.tl-card { align-items: flex-start; flex-wrap: wrap; row-gap: 2px; }
+.tl-card .od-fill { overflow-wrap: anywhere; }
+.tl-meta, .tl-route, .tl-sub-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.tl-meta > span, .tl-route > span, .tl-sub-tags > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.tl-meta .od-icon, .tl-route .od-icon, .tl-sub-tags .od-icon { --od-icon-size: 14px; color: var(--muted); }
+.tl-route .endpoint { font-weight: 600; color: var(--ink); }
+.tl-route .endpoint .od-icon { color: var(--t-location); }
+.tl-route .leg { color: var(--muted); }
+.tl-desc { margin-top: 6px; font-size: 13px; color: var(--ink-2); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl-sub-tags .tag { height: 22px; }
+.tl-sub-tags .tag-key { font-weight: 600; color: var(--ticket-accent, var(--t-location)); background: transparent; padding: 0; }
+.tl-item.is-linked .tl-card { border-style: dashed; border-color: var(--line-strong); }
+.tl-card .tag.is-linked-tag { background: transparent; border: 1px dashed var(--line-strong); }
+details.ticket-box { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.ticket-box > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); list-style: none; }
+.ticket-box > summary::-webkit-details-marker { display: none; }
+.ticket-box > summary .od-icon { --od-icon-size: 15px; color: var(--muted); }
+.ticket-box > summary::after { content: "+"; margin-left: auto; font-family: var(--f-mono); color: var(--muted); }
+.ticket-box[open] > summary::after { content: "–"; }
+.ticket-box .ticket-body { display: grid; gap: 6px; padding: 0 12px 12px; font-size: 13px; color: var(--ink-2); }
+.ticket-box .ticket-body > span { display: flex; gap: 6px; overflow-wrap: anywhere; }
+.ticket-box .ticket-body .k { flex: none; color: var(--muted); }
+.conflict-banner { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn); font-size: 13px; line-height: 1.5; }
+.conflict-banner .od-icon { --od-icon-size: 17px; margin-top: 1px; }
+.conflict-banner ul { display: grid; gap: 2px; }
+.conflict-banner strong { display: block; font-size: 13px; }
+.tl-card-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.tl-card-actions .icon-btn { width: 44px; height: 44px; }
+.tl-card-actions .icon-btn[disabled] { opacity: .35; cursor: not-allowed; }
+.day-swap { display: flex; align-items: center; gap: 6px; flex: none; }
+.day-swap .select { width: auto; min-width: 96px; min-height: 44px; padding: 8px 32px 8px 10px; font-size: 13px; }
+.day-swap .btn { min-height: 44px; padding: 0 12px; font-size: 13px; }
+.section-head .day-swap { margin-left: auto; }
+@container (max-width: 620px) { .tl-item { grid-template-columns: 44px 16px minmax(0, 1fr); } }
+@media (max-width: 767px) {
+  .tl-item { grid-template-columns: 48px 16px minmax(0, 1fr); }
+  .tl-card { padding: 8px 8px 8px 12px; }
+  .tl-card-actions { width: 100%; justify-content: flex-end; padding-top: 2px; }
+  .day-swap { flex: 1 1 100%; justify-content: flex-start; }
+  .day-swap .select { flex: 1 1 auto; min-width: 0; }
+  .section-head { flex-wrap: wrap; align-items: flex-start; }
+}
+.ticket-box.check-row { display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 44px; background: transparent; border: 0; margin-top: 0; }
+.ticket-box.check-row input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.ticket-box.check-row label { display: flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; color: var(--ink-2); flex: 1; }
 
 .add-box { margin-top: 20px; padding: 18px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); display: grid; gap: 14px; }
 .add-box .h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
