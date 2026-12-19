@@ -1648,31 +1648,20 @@
   }
 
   async function createTripWithPlan(body, acts, btn) {
-    busy(btn, true, '正在创建行程…');
+    busy(btn, true, acts.length ? '正在创建行程…' : '创建中…');
+    const payload = acts && acts.length ? { ...body, activities: acts } : body;
     let trip;
     try {
-      trip = (await TW.post('/api/trips', body)).trip;
+      trip = (await TW.post('/api/trips', payload)).trip;
     } catch (e) {
       busy(btn, false);
       if (e.code === 'session_expired') return;
       showFormAlert('tf-sum', e.message);
       return;
     }
-    let failed = 0;
-    for (let i = 0; i < acts.length; i++) {
-      const label = btn.querySelector('span:last-child');
-      if (label) label.textContent = '正在导入安排 ' + (i + 1) + '/' + acts.length;
-      try {
-        await TW.post('/api/trips/' + encodeURIComponent(trip.id) + '/activities', acts[i]);
-      } catch (e) {
-        if (e.code === 'session_expired') return;
-        failed++;
-      }
-    }
     closeDialog();
     go('trip', { id: trip.id });
-    if (failed) toast('行程已创建,' + failed + ' 项安排导入失败', 'bad');
-    else toast(acts.length ? '行程已创建,导入了 ' + acts.length + ' 项安排' : '行程已创建');
+    toast(acts && acts.length ? '行程已创建,导入了 ' + acts.length + ' 项安排' : '行程已创建');
   }
 
   async function openAccount() {
