@@ -28,9 +28,15 @@ for (const { label, demo } of cases) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await login(page, demo);
+    await expect(page.locator('#main')).not.toHaveAttribute('aria-busy', 'true');
 
-    // 1. 手动创建带同行成员的 3 天行程。
-    await page.locator('[data-act="new-trip"]').first().click();
+    // 1. 手动创建带同行成员的 3 天行程（防演示模式 focus 刷新关闭弹出菜单）。
+    await expect(async () => {
+      if (!(await page.locator('[data-act="manual-trip"]').isVisible())) {
+        await page.locator('[data-act="new-trip"]').first().click();
+      }
+      await expect(page.locator('[data-act="manual-trip"]')).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 10000 });
     await page.locator('[data-act="manual-trip"]').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.locator('#tf-title').fill('沪杭对齐行程');
@@ -134,13 +140,13 @@ for (const { label, demo } of cases) {
     await expect.poll(() => page.locator('.timeline .tl-item .item-title').allTextContents()).toEqual(expectedOrder);
 
     // 7. 切到第 2 天，验证跨天交通「G103」以联动卡片展示。
-    await page.locator('[data-act="day"][data-day="1"]').click();
+    await page.locator('.day-chip[data-act="day"][data-day="1"]').click();
     const linked = page.locator('.tl-item.is-linked', { hasText: 'G103' });
     await expect(linked).toBeVisible();
     await expect(linked).toContainText('来自第 1 天');
 
     // 8. 回到第 1 天，编辑「豫园」改名并移动到第 3 天。
-    await page.locator('[data-act="day"][data-day="0"]').click();
+    await page.locator('.day-chip[data-act="day"][data-day="0"]').click();
     await page.locator('.tl-item', { hasText: '豫园' }).locator('[data-act="edit-activity"]').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.locator('#ea-title').fill('豫园夜游');
@@ -148,13 +154,13 @@ for (const { label, demo } of cases) {
     await page.locator('[data-act="ea-save"]').click();
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    await page.locator('[data-act="day"][data-day="2"]').click();
+    await page.locator('.day-chip[data-act="day"][data-day="2"]').click();
     await expect(page.locator('.tl-item', { hasText: '豫园夜游' })).toBeVisible();
 
     // 9. 将第 3 天与第 1 天交换，验证切回第 1 天后能看到「豫园夜游」。
     await page.locator('#day-swap-target').selectOption('0');
     await page.locator('[data-act="swap-day"]').click();
-    await expect(page.locator('[data-act="day"][data-day="0"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.day-chip[data-act="day"][data-day="0"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.tl-item', { hasText: '豫园夜游' })).toBeVisible();
 
     await assertNoHorizontalOverflow(page);

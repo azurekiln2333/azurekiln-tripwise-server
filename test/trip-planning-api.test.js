@@ -117,7 +117,9 @@ function registerDatabaseTests() {
     assert.equal(created.activities[1].vehicleNumber, 'G103');
     assert.equal(created.activities[1].departureDate, '2026-08-01');
     assert.equal(created.activities[1].arrivalDate, '2026-08-02');
-    assert.equal(created.activities[1].time, '08:30');
+    assert.equal(created.activities[1].departureTime, '08:30');
+    assert.equal(created.activities[1].arrivalTime, '10:15');
+    assert.equal(created.activities[1].time, null);
 
     const hotel = await api('POST', `/api/trips/${created.id}/activities`, {
       dayIndex: 1,
