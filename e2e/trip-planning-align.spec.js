@@ -4,11 +4,13 @@ const { test, expect } = require('@playwright/test');
 const account = require('./account');
 
 async function login(page, demo) {
-  await page.goto(demo ? '/?demo=1' : '/');
+  await page.goto(demo ? '/?demo=1' : '/', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('账号', { exact: true }).fill(demo ? '13800138000' : account.account);
   await page.getByLabel('密码', { exact: true }).fill(demo ? 'tripwise' : account.password);
   await page.locator('[data-act="auth-submit"]').click();
   await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#main .h1')).toBeVisible();
+  await expect(page.locator('#main')).not.toHaveAttribute('aria-busy', 'true');
 }
 
 async function assertNoHorizontalOverflow(page) {
@@ -28,17 +30,17 @@ for (const { label, demo } of cases) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await login(page, demo);
-    await expect(page.locator('#main')).not.toHaveAttribute('aria-busy', 'true');
 
-    // 1. 手动创建带同行成员的 3 天行程（防演示模式 focus 刷新关闭弹出菜单）。
-    await expect(async () => {
-      if (!(await page.locator('[data-act="manual-trip"]').isVisible())) {
-        await page.locator('[data-act="new-trip"]').first().click();
-      }
-      await expect(page.locator('[data-act="manual-trip"]')).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 10000 });
-    await page.locator('[data-act="manual-trip"]').click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    // 1. 手动创建带同行成员的 3 天行程（与 demo-session.spec.js 一致走键盘打开，避免 scroll 触发关闭 popover）。
+    const trigger = page.getByRole('button', { name: '创建行程', exact: true }).first();
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await trigger.press('Enter');
+    const manual = page.getByRole('menuitem', { name: /手动创建/ });
+    await expect(manual).toBeVisible();
+    await expect(manual).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: '手动创建行程', exact: true })).toBeVisible();
     await page.locator('#tf-title').fill('沪杭对齐行程');
     await page.locator('#tf-dest').fill('上海');
     await page.locator('#tf-start').fill('2026-08-01');
@@ -115,14 +117,7 @@ for (const { label, demo } of cases) {
     const spotIndexBefore = beforeTitles.indexOf('豫园');
     expect(spotIndexBefore).toBeGreaterThan(0);
 
-    if (demo) {
-      await spotItem.locator('[data-act="move-act-up"]').click();
-    } else {
-      await Promise.all([
-        page.waitForResponse((res) => res.url().includes('/days/0/order') && res.request().method() === 'PUT' && res.status() === 200),
-        spotItem.locator('[data-act="move-act-up"]').click(),
-      ]);
-    }
+    await spotItem.locator('[data-act="move-act-up"]').click();
     await expect.poll(async () => {
       const titles = await page.locator('.timeline .tl-item .item-title').allTextContents();
       return titles.indexOf('豫园');
@@ -135,7 +130,7 @@ for (const { label, demo } of cases) {
     }, tripId)).toBe(true);
 
     const expectedOrder = await page.locator('.timeline .tl-item .item-title').allTextContents();
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('#trip-panel')).toBeVisible();
     await expect.poll(() => page.locator('.timeline .tl-item .item-title').allTextContents()).toEqual(expectedOrder);
 
