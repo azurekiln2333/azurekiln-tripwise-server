@@ -37,12 +37,16 @@ function settingsError(status, code, message) {
   return error;
 }
 
-function assertNotLockout({ password, ssoEnabled }) {
+function isUsableSsoAdmin(user, sso = db.load().settings.sso) {
+  return sso.enabled === true && Boolean(String(sso.issuer || '').trim() && String(sso.clientId || '').trim()) &&
+    auth.isAdmin(user) && Boolean(String(user.ssoSubject || '').trim()) && user.ssoIssuer === sso.issuer;
+}
+
+function assertNotLockout({ password, ssoEnabled, sso = db.load().settings.sso }) {
   const storedPassword = db.load().settings.loginMethods.password === true;
-  if (password && !(config.forcePasswordLogin && !storedPassword && ssoEnabled === false)) return;
-  const sso = getSsoStatus();
-  const available = (ssoEnabled === undefined ? sso.enabled : ssoEnabled) && sso.configured;
-  if (!available || !db.listUsers().some((user) => auth.isAdmin(user) && String(user.ssoSubject || '').trim())) {
+  if (password && !(config.forcePasswordLogin && !storedPassword)) return;
+  const proposed = { ...sso, enabled: ssoEnabled === undefined ? sso.enabled : ssoEnabled };
+  if (!db.listUsers().some((user) => isUsableSsoAdmin(user, proposed))) {
     throw settingsError(409, 'lockout_risk', '请先用 SSO 成功登录一个管理员账号，再关闭账号密码登录');
   }
 }
@@ -67,5 +71,5 @@ function isPasswordLoginDisabled() {
 
 module.exports = {
   getLoginMethods, getEffectiveMethods, getSsoStatus, assertNotLockout, updateLoginMethods,
-  isPasswordLoginDisabled,
+  isPasswordLoginDisabled, isUsableSsoAdmin,
 };

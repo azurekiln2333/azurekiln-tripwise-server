@@ -89,9 +89,7 @@ for (const primitive of awaits) {
         }
       };
       if (conflict === 'disable') await check();
-      else await t.test('current issuer and policy control the resumed callback', {
-        todo: `CE-OIDC-CONFIG: ${primitive}/${conflict}; coordinator assigns product fix`,
-      }, () => counterexample(t, `CE-OIDC-CONFIG:${primitive}/${conflict}`, check));
+      else await t.test('current issuer and policy control the resumed callback', () => counterexample(t, `CE-OIDC-CONFIG:${primitive}/${conflict}`, check));
       evidence(t, 'OIDC gate', { primitive, conflict, issuedCode: Boolean(codeOf(response)) });
     });
   }

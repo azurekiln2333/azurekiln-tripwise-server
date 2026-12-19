@@ -83,7 +83,7 @@ async function raceServer(t) {
     users: [
       { id: 'race-admin', account: 'admin@example.test', nickname: '管理', role: 'admin', source: 'local', passwordHash, disabled: false },
       // 第二个管理员已绑定 SSO：关掉密码登录时护栏不会 lockout 拦截，才能测到登录复检。
-      { id: 'race-sso-admin', account: 'sso-admin@example.test', nickname: 'SSO 管理', role: 'admin', source: 'sso', ssoSubject: 'subject-race', disabled: false },
+      { id: 'race-sso-admin', account: 'sso-admin@example.test', nickname: 'SSO 管理', role: 'admin', source: 'sso', ssoIssuer: 'https://idp.example.test', ssoSubject: 'subject-race', disabled: false },
       { id: 'race-user', account: 'race@example.test', nickname: '竞赛', role: 'user', source: 'local', passwordHash, disabled: false },
     ],
     settings: {

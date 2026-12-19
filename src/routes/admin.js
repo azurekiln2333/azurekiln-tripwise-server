@@ -90,7 +90,7 @@ async function createUser(ctx) {
 
 /**
  * 目标管理员被降级、停用或删除前，校验修改后仍有可用管理员（父 design §13 C2）。
- * 持久 password=false 时（FORCE_PASSWORD_LOGIN 应急覆盖不得绕过）须保留至少一个未停用且绑定了 ssoSubject 的管理员。
+ * 持久 password=false 时（FORCE_PASSWORD_LOGIN 应急覆盖不得绕过）须保留当前 issuer 的可用 SSO 管理员。
  */
 function protectUser(ctx, user, role, disabling) {
   const targetRole = role === undefined ? user.role : role;
@@ -106,7 +106,7 @@ function protectUser(ctx, user, role, disabling) {
     return false;
   }
   if (settings.isPasswordLoginDisabled() &&
-    !others.some((item) => auth.isAdmin(item) && String(item.ssoSubject || '').trim())) {
+    !others.some((item) => settings.isUsableSsoAdmin(item))) {
     fail(ctx, 409, 'conflict', '密码登录已关闭，至少需要保留一个未停用且已通过 SSO 登录的管理员');
     return false;
   }

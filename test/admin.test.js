@@ -85,7 +85,7 @@ test('sso-only mode keeps one enabled sso administrator against a stale local se
   const passwords = require('../src/passwords');
   const passwordHash = await passwords.hashPassword('123456');
   const ssoUser = (id, account, subject, disabled = false) => ({
-    id, account, nickname: account, role: 'admin', source: 'sso', ssoSubject: subject, disabled,
+    id, account, nickname: account, role: 'admin', source: 'sso', ssoIssuer: 'https://idp.example', ssoSubject: subject, disabled,
   });
   server = await startServer({ FORCE_PASSWORD_LOGIN: '1' }, {
     settings: { loginMethods: { password: false, register: true, huawei: true }, sso: { enabled: true, issuer: 'https://idp.example', clientId: 'client' } },

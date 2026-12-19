@@ -35,6 +35,11 @@ const store = ssoConfig.createSsoConfig(db, settings);
 
 // ---------- 工具 ----------
 
+// 只绑定身份提供方与客户端信任参数；名称等展示字段不使已开始的登录失效。
+function trustBinding(stored) {
+  return JSON.stringify([stored.issuer, stored.clientId, stored.clientSecretEnc, stored.callbackUrl]);
+}
+
 function purge(map, now) {
   for (const [key, value] of map) {
     if (!value || value.expiresAt <= now) map.delete(key);
@@ -126,6 +131,10 @@ async function login(ctx) {
     return failure(ctx, next, 'discovery_failed', secure);
   }
 
+  const current = settings.getSsoStatus();
+  if (!current.enabled || !current.configured) return failure(ctx, next, 'sso_disabled', secure);
+  const trust = trustBinding(stored);
+  if (trust !== trustBinding(store.getStored())) return failure(ctx, next, 'not_allowed', secure);
   const redirectUri = store.callbackUrlFor(ctx.req);
   const transaction = oidc.createTransaction();
   const now = Date.now();
@@ -135,6 +144,7 @@ async function login(ctx) {
     nonce: transaction.nonce,
     verifier: transaction.verifier,
     redirectUri,
+    trust,
     next,
     expiresAt: now + TRANSACTION_TTL_MS,
   });
@@ -177,6 +187,7 @@ async function callback(ctx) {
   let discovery;
   try {
     stored = store.getDecrypted();
+    if (transaction.trust !== trustBinding(stored)) return failure(ctx, next, 'not_allowed', secure);
     discovery = await oidc.discover(stored.issuer, { allowInsecureHttp: config.oidcAllowInsecureHttp });
   } catch (error) {
     console.warn('[sso] callback setup failed:', error.reason || error.message);
@@ -227,10 +238,12 @@ async function callback(ctx) {
   // 在创建或提升用户、签发一次性码之前，必须再读一次实时开关。
   const current = settings.getSsoStatus();
   if (!current.enabled || !current.configured) return failure(ctx, next, 'sso_disabled', secure);
+  const policy = store.getStored();
+  if (transaction.trust !== trustBinding(policy)) return failure(ctx, next, 'not_allowed', secure);
 
   let user;
   try {
-    ({ user } = ssoUsers.upsertSsoUser(identity, stored, {
+    ({ user } = ssoUsers.upsertSsoUser(identity, policy, {
       audit: (event) => db.addEvent(event),
     }));
   } catch (error) {
@@ -244,7 +257,7 @@ async function callback(ctx) {
   const ssoCode = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   purge(codes, now);
-  codes.set(ssoCode, { userId: user.id, expiresAt: now + CODE_TTL_MS });
+  codes.set(ssoCode, { userId: user.id, trust: transaction.trust, expiresAt: now + CODE_TTL_MS });
 
   const target = next === '/' ? `/#sso_code=${ssoCode}` : `${next}#sso_code=${ssoCode}`;
   redirect(ctx, target, [clearTxCookie(secure)]);
@@ -267,6 +280,9 @@ function exchange(ctx) {
   if (!status.enabled || !status.configured) {
     console.warn('[sso] exchange rejected:', 'sso_disabled');
     return ctx.json(403, { error: 'sso_disabled', error_description: 'SSO 登录已关闭，请重新登录' });
+  }
+  if (grant.trust !== trustBinding(store.getStored())) {
+    return ctx.json(400, { error: 'invalid_grant', error_description: 'SSO 登录凭证无效或已过期，请重新登录' });
   }
   const user = db.findUserById(grant.userId);
   if (!user) {

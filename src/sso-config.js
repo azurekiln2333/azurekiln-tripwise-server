@@ -297,18 +297,16 @@ function createSsoConfig(db, settings) {
 
   /**
    * 保存面板提交的 SSO 设置。
-   * 关闭 SSO 前必须过 C2 的防锁死护栏：只剩 SSO 登录且没有可用的 SSO 管理员时抛 409，
+   * 保存前按提议的 issuer 校验防锁死护栏：只剩 SSO 且没有对应的可用管理员时抛 409，
    * 此阶段尚未落盘，存储保持原样。
    */
   function save(input, actor) {
     const current = readStored();
     const next = validate(input, current);
-    if (current.enabled && !next.enabled) {
+    if (typeof settings?.assertNotLockout === 'function') {
       const methods = typeof settings?.getLoginMethods === 'function' ? settings.getLoginMethods() : {};
-      if (typeof settings?.assertNotLockout === 'function') {
-        // password 取持久值：FORCE_PASSWORD_LOGIN 只影响有效值，不能用来绕过护栏。
-        settings.assertNotLockout({ password: methods.password === true, ssoEnabled: false });
-      }
+      // 护栏同时核对持久密码开关，应急覆盖不能放行会造成永久锁死的配置。
+      settings.assertNotLockout({ password: methods.password === true, sso: next });
     }
     persist(next);
     if (typeof db.addEvent === 'function') {
