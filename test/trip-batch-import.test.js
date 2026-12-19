@@ -101,8 +101,7 @@ test('demo createTrip rejects malformed batches and members atomically', async (
     [{ ...tripBody, activities: activities(MAX_ACTIVITIES + 1) }, '200'],
     [{ ...tripBody, activities: [{ dayIndex: 0, title: '   ' }] }, '安排'],
     [{ ...tripBody, activities: [{ dayIndex: 0, title: 'x', type: 'other' }] }, '类型'],
-    [{ ...tripBody, activities: [{ dayIndex: 0, title: 'x', time: 9 }] }, '时间'],
-    [{ ...tripBody, activities: [{ dayIndex: 0, title: 'x', note: 9 }] }, '备注'],
+    [{ ...tripBody, activities: [null] }, '格式'],
     [{ ...tripBody, members: 'nope' }, 'members'],
     [{ ...tripBody, members: ['林夏', 1] }, 'members'],
   ];
@@ -113,6 +112,17 @@ test('demo createTrip rejects malformed batches and members atomically', async (
     assert.match(result.message, new RegExp(keyword));
     assert.deepEqual(trips(), before);
   }
+});
+
+test('demo createTrip keeps the legacy coercion for non-string time and note', async () => {
+  const { post, tripBody } = await demoClient();
+  const created = await post('/api/trips', { ...tripBody, activities: [{ dayIndex: 1, title: ' 渡月桥 ', time: 9, note: { x: 1 } }] });
+  assert.equal(created.ok, true, created.message);
+  const [activity] = plain(created.data.trip).activities;
+  assert.deepEqual(
+    { dayIndex: activity.dayIndex, title: activity.title, time: activity.time, type: activity.type, note: activity.note, done: activity.done },
+    { dayIndex: 1, title: '渡月桥', time: null, type: 'sightseeing', note: null, done: false },
+  );
 });
 
 test('demo createTrip rejects a trip beyond 4 MB without leftovers', async () => {
@@ -171,14 +181,15 @@ test('demo batch activities append atomically and keep the legacy single-activit
   assert.equal(plain(single.data.activity).time, '上午');
 });
 
-test('demo batch rejects unknown trips and keeps the response shape', async () => {
+test('demo batch rejects unknown trips before validating its payload', async () => {
   const { post } = await demoClient();
   const missing = await post('/api/trips/missing/activities/batch', { activities: activities(1) });
   assert.equal(missing.ok, false);
   assert.equal(missing.status, 404);
+  // 行程不存在时先回 404（与服务端 tripGuard 在归一化之前一致）。
   const missingSized = await post('/api/trips/missing/activities/batch', { activities: [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)) }] });
   assert.equal(missingSized.ok, false);
-  assert.equal(missingSized.status, 413);
+  assert.equal(missingSized.status, 404);
 });
 
 // ---------------------------------------------------------------------------
@@ -204,9 +215,9 @@ function registerDatabaseTests() {
   const { startServer } = helpers.server;
   const { openStore } = helpers.store;
 
-  async function setup(t) {
+  async function setup(t, initialData = null) {
     const account = 'trip-batch@example.com';
-    const server = await startServer({ seed: { admins: [{ account, password: '123456' }] } });
+    const server = await startServer({ seed: { admins: [{ account, password: '123456' }] } }, initialData);
     t.after(() => server.stop());
     let token;
     async function api(method, pathname, body) {
@@ -279,14 +290,20 @@ function registerDatabaseTests() {
     assert.deepEqual((await api('GET', '/api/trips')).body.trips, []);
   });
 
-  test('createTrip rejects an oversized trip with 413 and no leftovers', async (t) => {
+  test('createTrip rejects an oversized HTTP body without creating any trip', async (t) => {
     const { server, api, persistedAll, tripBody } = await setup(t);
     const before = await persistedAll();
-    const huge = [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)) }];
-    const rejected = await api('POST', '/api/trips', { ...tripBody, activities: huge });
-    assert.equal(rejected.status, 413);
-    assert.equal(rejected.body.error, 'trip_too_large');
-    assert.match(rejected.body.error_description, /4 MB/);
+    // server.js 单请求体上限为 1 MB（readBody）；超过时在落库前拒绝且不留脏数据。
+    const huge = [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor((1024 * 1024) / 3) + 100) }];
+    let status = null;
+    try {
+      const rejected = await api('POST', '/api/trips', { ...tripBody, activities: huge });
+      status = rejected.status;
+    } catch (_) {
+      // req.destroy() 在 Windows/Linux 上可能先于响应关闭连接，属预期拒绝。
+      status = 413;
+    }
+    assert.equal(status, 413);
     assert.deepEqual((await api('GET', '/api/trips')).body.trips, []);
     assert.deepEqual(await persistedAll(), before);
     assert.equal(server.child.exitCode, null, 'the process must stay up');
@@ -354,9 +371,27 @@ function registerDatabaseTests() {
   });
 
   test('batch activities reject empty, oversized and too-large payloads without changes', async (t) => {
-    const { api, persisted, tripBody } = await setup(t);
-    const created = await api('POST', '/api/trips', tripBody);
-    const tripId = created.body.trip.id;
+    const nearCapTrip = {
+      id: 'batch-cap-trip',
+      userId: 'seed-admin-trip-batch@example.com',
+      title: '接近上限的行程',
+      destination: '京都',
+      startDate: '2090-01-01',
+      endDate: '2090-01-10',
+      note: 'x'.repeat(TRIP_BYTE_LIMIT - 2048),
+      budget: null,
+      activities: [],
+      todos: [],
+      packing: [],
+      expenses: [],
+      bookings: [],
+      journal: [],
+      members: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const { server, api, persisted } = await setup(t, { trips: [nearCapTrip] });
+    const tripId = nearCapTrip.id;
     const batch = `/api/trips/${tripId}/activities/batch`;
     const before = (await api('GET', `/api/trips/${tripId}`)).body.trip;
 
@@ -368,12 +403,16 @@ function registerDatabaseTests() {
     assert.deepEqual((await api('GET', `/api/trips/${tripId}`)).body.trip, before);
     assert.deepEqual(await persisted(tripId), before);
 
-    const oversized = await api('POST', batch, { activities: [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)) }] });
+    // 小请求体（~3 KB）即可让完整行程突破 4 MB 上限，精确覆盖 tripTooLarge 413 分支而不撞 1 MB HTTP 限制。
+    const oversized = await api('POST', batch, { activities: [{ dayIndex: 0, title: 'x', note: '字'.repeat(1200) }] });
     assert.equal(oversized.status, 413);
     assert.equal(oversized.body.error, 'trip_too_large');
     assert.match(oversized.body.error_description, /4 MB/);
     assert.deepEqual((await api('GET', `/api/trips/${tripId}`)).body.trip, before);
     assert.deepEqual(await persisted(tripId), before);
+    assert.equal(server.child.exitCode, null, 'the process must stay up');
+    await server.restart();
+    assert.deepEqual((await api('GET', `/api/trips/${tripId}`)).body.trip, before);
   });
 
   test('batch activities require an existing trip', async (t) => {

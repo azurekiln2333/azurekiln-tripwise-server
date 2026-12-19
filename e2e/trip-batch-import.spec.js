@@ -26,17 +26,32 @@ async function pane(page, which) {
   if (await toggle.isVisible()) await toggle.click();
 }
 
-/** 记录期间发出的每次 POST /api/trips 与 POST /api/trips/*\/activities。 */
-function trackTrips(page) {
-  const created = [];
-  const singleActivities = [];
+/** 记录期间发出的每次 POST /api/trips 与 POST /api/trips/*\/activities（remote 同时监控真实 HTTP 与 TW.post，demo 监控 TW.post）。 */
+async function trackTrips(page) {
+  const httpCreated = [];
+  const httpSingleActivities = [];
   page.on('request', (request) => {
     if (request.method() !== 'POST') return;
     const url = new URL(request.url());
-    if (ACTIVITY_URL.test(url.pathname)) singleActivities.push(url.pathname);
-    else if (CREATE_URL.test(url.pathname)) created.push(request);
+    if (ACTIVITY_URL.test(url.pathname)) httpSingleActivities.push(url.pathname);
+    else if (CREATE_URL.test(url.pathname)) httpCreated.push(request);
   });
-  return { created, singleActivities };
+  await page.evaluate(() => {
+    const calls = [];
+    window.__twTripPostCalls = calls;
+    const original = window.TW.post;
+    window.TW.post = (path, body) => {
+      calls.push({ path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+      return original(path, body);
+    };
+  });
+  return {
+    httpCreated,
+    httpSingleActivities,
+    async twCalls() {
+      return page.evaluate(() => window.__twTripPostCalls || []);
+    },
+  };
 }
 
 const aiPlanCases = [
@@ -58,7 +73,7 @@ for (const { label, demo } of aiPlanCases) {
     const planned = await page.locator('#ai-out .itin-act').count();
     expect(planned).toBeGreaterThan(0);
 
-    const tracker = trackTrips(page);
+    const tracker = await trackTrips(page);
     await pane(page, 'plan');
     await page.locator('[data-act="ai-save"]').click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -71,11 +86,19 @@ for (const { label, demo } of aiPlanCases) {
     const trip = await page.evaluate(async (id) => (await window.TW.get('/api/trips/' + encodeURIComponent(id))).trip, tripId);
     expect(trip.activities).toHaveLength(planned);
 
-    expect(tracker.created).toHaveLength(1);
-    expect(tracker.singleActivities).toEqual([]);
-    const payload = tracker.created[0].postDataJSON();
+    const twCalls = await tracker.twCalls();
+    const twCreates = twCalls.filter((call) => CREATE_URL.test(call.path));
+    const twSingleActs = twCalls.filter((call) => ACTIVITY_URL.test(call.path));
+    expect(twCreates).toHaveLength(1);
+    expect(twSingleActs).toEqual([]);
+    const payload = twCreates[0].body;
     expect(Array.isArray(payload.activities)).toBe(true);
     expect(payload.activities).toHaveLength(planned);
+    if (!demo) {
+      expect(tracker.httpCreated).toHaveLength(1);
+      expect(tracker.httpSingleActivities).toEqual([]);
+      expect(tracker.httpCreated[0].postDataJSON().activities).toHaveLength(planned);
+    }
     const normalize = (list) => list.map(({ dayIndex, title, time, type, note }) => ({
       dayIndex, title, time: time || null, type: type || 'sightseeing', note: note || null,
     }));
@@ -104,7 +127,7 @@ for (const { label, demo } of aiPlanCases) {
     await firstCard.click();
     await expect(page.locator('[data-act="create-from-dest"]')).toBeVisible();
 
-    const tracker = trackTrips(page);
+    const tracker = await trackTrips(page);
     await page.locator('[data-act="create-from-dest"]').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.locator('[data-act="tf-save"]').click();
@@ -115,10 +138,17 @@ for (const { label, demo } of aiPlanCases) {
     const trip = await page.evaluate(async (id) => (await window.TW.get('/api/trips/' + encodeURIComponent(id))).trip, tripId);
     expect(trip.activities.length).toBeGreaterThan(0);
 
-    expect(tracker.created).toHaveLength(1);
-    expect(tracker.singleActivities).toEqual([]);
-    const payload = tracker.created[0].postDataJSON();
-    expect(payload.activities).toHaveLength(trip.activities.length);
+    const twCalls = await tracker.twCalls();
+    const twCreates = twCalls.filter((call) => CREATE_URL.test(call.path));
+    const twSingleActs = twCalls.filter((call) => ACTIVITY_URL.test(call.path));
+    expect(twCreates).toHaveLength(1);
+    expect(twSingleActs).toEqual([]);
+    expect(twCreates[0].body.activities).toHaveLength(trip.activities.length);
+    if (!demo) {
+      expect(tracker.httpCreated).toHaveLength(1);
+      expect(tracker.httpSingleActivities).toEqual([]);
+      expect(tracker.httpCreated[0].postDataJSON().activities).toHaveLength(trip.activities.length);
+    }
 
     const days = [...new Set(trip.activities.map((activity) => activity.dayIndex))].sort((a, b) => a - b);
     for (const day of days) {
