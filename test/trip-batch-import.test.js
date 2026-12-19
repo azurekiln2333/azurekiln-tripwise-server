@@ -128,8 +128,11 @@ test('demo createTrip keeps the legacy coercion for non-string time and note', a
 test('demo createTrip rejects a trip beyond 4 MB without leftovers', async () => {
   const { post, tripBody, trips } = await demoClient();
   const before = trips();
-  const huge = [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)) }];
-  const result = await post('/api/trips', { ...tripBody, activities: huge });
+  const result = await post('/api/trips', {
+    ...tripBody,
+    note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)),
+    activities: activities(3),
+  });
   assert.equal(result.ok, false);
   assert.equal(result.status, 413);
   assert.equal(result.code, 'trip_too_large');
@@ -169,11 +172,15 @@ test('demo batch activities append atomically and keep the legacy single-activit
   }
   assert.deepEqual(trips(), before);
 
-  const oversized = await post(path, { activities: [{ dayIndex: 0, title: 'x', note: '字'.repeat(Math.floor(TRIP_BYTE_LIMIT / 3)) }] });
+  const nearCap = await post('/api/trips', { ...tripBody, note: 'x'.repeat(TRIP_BYTE_LIMIT - 2048) });
+  assert.equal(nearCap.ok, true, nearCap.message);
+  const nearCapId = plain(nearCap.data.trip).id;
+  const beforeNearCap = trips();
+  const oversized = await post('/api/trips/' + encodeURIComponent(nearCapId) + '/activities/batch', { activities: activities(30) });
   assert.equal(oversized.ok, false);
   assert.equal(oversized.status, 413);
   assert.equal(oversized.code, 'trip_too_large');
-  assert.deepEqual(trips(), before);
+  assert.deepEqual(trips(), beforeNearCap);
 
   // 旧接口仍然可用，且批量写入的活动与单条活动形状一致。
   const single = await post('/api/trips/' + encodeURIComponent(tripId) + '/activities', { dayIndex: 0, title: '单条', time: '上午' });
@@ -403,8 +410,8 @@ function registerDatabaseTests() {
     assert.deepEqual((await api('GET', `/api/trips/${tripId}`)).body.trip, before);
     assert.deepEqual(await persisted(tripId), before);
 
-    // 小请求体（~3 KB）即可让完整行程突破 4 MB 上限，精确覆盖 tripTooLarge 413 分支而不撞 1 MB HTTP 限制。
-    const oversized = await api('POST', batch, { activities: [{ dayIndex: 0, title: 'x', note: '字'.repeat(1200) }] });
+    // 小请求体（~4 KB）即可让完整行程突破 4 MB 上限，精确覆盖 tripTooLarge 413 分支而不撞 1 MB HTTP 限制。
+    const oversized = await api('POST', batch, { activities: activities(30) });
     assert.equal(oversized.status, 413);
     assert.equal(oversized.body.error, 'trip_too_large');
     assert.match(oversized.body.error_description, /4 MB/);
