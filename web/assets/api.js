@@ -765,6 +765,53 @@
   const bad = (msg) => reply(400, { error: 'invalid_request', error_description: msg });
   const notFound = (msg) => reply(404, { error: 'not_found', error_description: msg });
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  // 与服务端 MAX_TRIP_BYTES 一致的单个行程 4 MB（UTF-8 字节）上限，与 src/routes/trips.js 的 tripTooLarge 对齐。
+  const MAX_TRIP_BYTES = 4 * 1024 * 1024;
+  const MAX_ACTIVITY_BATCH = 200;
+  const byteLength = (value) => {
+    const text = JSON.stringify(value);
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(text).length;
+    return unescape(encodeURIComponent(text)).length;
+  };
+  const tripTooLarge = (trip) => (byteLength(trip) > MAX_TRIP_BYTES
+    ? reply(413, { error: 'trip_too_large', error_description: '行程数据超过 4 MB，请删除部分内容后再添加' })
+    : null);
+
+  // 与服务端 normalizeActivityInput 保持完全一致：time / note 只取字符串值，返回 { value } 或 { error }。
+  function normalizeActivityInput(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '安排格式无效' };
+    const dayIndex = Number(raw.dayIndex);
+    if (!Number.isInteger(dayIndex) || dayIndex < 0) return { error: 'dayIndex 无效' };
+    const title = str(raw.title);
+    if (!title) return { error: '请填写安排内容' };
+    if (raw.type !== undefined && raw.type !== null && raw.type !== '' && typeof raw.type !== 'string') {
+      return { error: '安排类型无效' };
+    }
+    const type = str(raw.type) || 'sightseeing';
+    if (!ACTIVITY_TYPES.includes(type)) return { error: '安排类型无效' };
+    return { value: { dayIndex, title, time: str(raw.time) || null, type, note: str(raw.note) || null } };
+  }
+  function materializeActivity(value) {
+    return { id: uid(), ...value, done: false };
+  }
+  function normalizeActivityBatch(raw, { allowEmpty = false } = {}) {
+    if (!Array.isArray(raw)) return { error: 'activities 必须是数组' };
+    if (raw.length > MAX_ACTIVITY_BATCH) return { error: 'activities 不能超过 ' + MAX_ACTIVITY_BATCH + ' 项' };
+    if (!allowEmpty && !raw.length) return { error: 'activities 不能为空' };
+    const values = [];
+    for (const item of raw) {
+      const parsed = normalizeActivityInput(item);
+      if (parsed.error) return { error: parsed.error };
+      values.push(parsed.value);
+    }
+    return { value: values };
+  }
+  function normalizeMembers(raw) {
+    if (!Array.isArray(raw) || raw.some((member) => typeof member !== 'string')) {
+      return { error: 'members 必须是字符串数组' };
+    }
+    return { value: raw.map((member) => member.trim()).filter(Boolean) };
+  }
   const publicUser = (u) => ({ id: u.id, account: u.account, nickname: u.nickname, source: u.source, role: u.role || 'admin' });
 
   function issueTokens(user) {
@@ -950,14 +997,30 @@
   on('POST', '/api/trips', ({ db: d, auth, body }) => {
     const parsed = parseTripBody(body, false);
     if (parsed.error) return bad(parsed.error);
+    // activities / members 是可选字段：不传时行为与旧版完全一致。
+    let activities = [];
+    if (body.activities !== undefined) {
+      const batch = normalizeActivityBatch(body.activities, { allowEmpty: true });
+      if (batch.error) return bad(batch.error);
+      activities = batch.value;
+    }
+    let members = [];
+    if (body.members !== undefined) {
+      const checked = normalizeMembers(body.members);
+      if (checked.error) return bad(checked.error);
+      members = checked.value;
+    }
     const v = parsed.value;
     const trip = {
       id: uid(), userId: auth.sub, title: v.title, destination: v.destination,
       startDate: v.startDate, endDate: v.endDate, note: v.note || '',
       budget: v.budget === undefined ? null : v.budget,
-      activities: [], todos: [], packing: [], expenses: [], bookings: [], journal: [], members: [],
+      activities: activities.map(materializeActivity), todos: [], packing: [], expenses: [], bookings: [], journal: [],
+      members,
       createdAt: nowIso(), updatedAt: nowIso(),
     };
+    const tooLarge = tripTooLarge(trip);
+    if (tooLarge) return tooLarge;
     d.trips.push(trip);
     return reply(201, { trip });
   });
@@ -993,18 +1056,24 @@
 
   // activities
   on('POST', '/api/trips/:id/activities', withTrip(({ body }, trip) => {
-    const dayIndex = Number(body.dayIndex);
-    const title = str(body.title);
-    const time = str(body.time);
-    const type = str(body.type) || 'sightseeing';
-    const note = str(body.note);
-    if (!Number.isInteger(dayIndex) || dayIndex < 0) return bad('dayIndex 无效');
-    if (!title) return bad('请填写安排内容');
-    if (!ACTIVITY_TYPES.includes(type)) return bad('安排类型无效');
-    const activity = { id: uid(), dayIndex, title, time: time || null, type, note: note || null, done: false };
+    const parsed = normalizeActivityInput(body);
+    if (parsed.error) return bad(parsed.error);
+    const activity = materializeActivity(parsed.value);
     trip.activities.push(activity);
     touch(trip);
     return reply(201, { activity });
+  }));
+  // 批量追加安排：与服务端 addActivitiesBatch 同一契约（全量校验 → 4 MB 检查 → 一次性写入）。
+  on('POST', '/api/trips/:id/activities/batch', withTrip(({ body }, trip) => {
+    const batch = normalizeActivityBatch(body.activities);
+    if (batch.error) return bad(batch.error);
+    const created = batch.value.map(materializeActivity);
+    const candidate = { ...trip, activities: trip.activities.concat(created), updatedAt: nowIso() };
+    const tooLarge = tripTooLarge(candidate);
+    if (tooLarge) return tooLarge;
+    trip.activities = candidate.activities;
+    trip.updatedAt = candidate.updatedAt;
+    return reply(201, { activities: created, trip });
   }));
   on('PUT', '/api/trips/:id/activities/:aid', withTrip(({ body, params }, trip) => {
     const a = trip.activities.find((x) => x.id === params.aid);
@@ -1145,9 +1214,9 @@
 
   // members
   on('PUT', '/api/trips/:id/members', withTrip(({ body }, trip) => {
-    const members = body.members;
-    if (!Array.isArray(members) || members.some((m) => typeof m !== 'string')) return bad('members 必须是字符串数组');
-    trip.members = members.map((m) => m.trim()).filter(Boolean);
+    const parsed = normalizeMembers(body.members);
+    if (parsed.error) return bad(parsed.error);
+    trip.members = parsed.value;
     touch(trip);
     return reply(200, { trip });
   }));
