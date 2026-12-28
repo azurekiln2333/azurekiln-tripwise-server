@@ -31,7 +31,7 @@ npm run build
 node --env-file=.env src/server.js
 ```
 
-`npm run build` 把 `web/` 里的网页构建到 `web/dist`，更新代码后需要重新执行；没有构建时 API 可用，网页打不开，启动日志会提示。构建完成后可用 `npm prune --omit=dev` 去掉构建工具。
+`npm run build` 把 `web/` 里的网页构建到 `web/dist`，更新代码后需要重新执行，构建需要 Node.js ≥22.12；没有构建时 API 可用，网页打不开，启动日志会提示。构建完成后可用 `npm prune --omit=dev` 去掉构建工具。
 
 PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:17652`，管理后台为 `http://localhost:17652/admin`。
 
