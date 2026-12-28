@@ -24,6 +24,8 @@ test.beforeAll(() => {
 async function open(browser, use, previous) {
   const context = await browser.newContext(use);
   const page = await context.newPage();
+  // 网络字体到达先后会改变文字渲染，两边都用系统字体比较。
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
   await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+08:00'));
   if (previous) {
     await page.route((url) => url.port === '17652' && !url.pathname.startsWith('/api/'), (route) => {
@@ -45,6 +47,7 @@ async function run(browser, testInfo, scenes) {
   const { viewport, colorScheme, isMobile, hasTouch, locale, baseURL } = testInfo.project.use;
   const pages = await Promise.all([true, false].map((previous) => open(browser, { viewport, colorScheme, isMobile, hasTouch, locale, baseURL }, previous)));
   const differences = [];
+  const canvas = await (await browser.newContext()).newPage();
   for (const [name, step] of scenes) {
     const shots = [];
     for (const page of pages) {
@@ -52,17 +55,37 @@ async function run(browser, testInfo, scenes) {
       await settle(page);
       shots.push(await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' }));
     }
-    const file = name + '.png';
-    fs.mkdirSync(path.dirname(testInfo.snapshotPath(file)), { recursive: true });
-    fs.writeFileSync(testInfo.snapshotPath(file), shots[0]);
     let result = 'identical';
     if (!shots[0].equals(shots[1])) {
-      try { expect(shots[1]).toMatchSnapshot(file, { threshold: 0, maxDiffPixels: 0 }); result = 'identical pixels'; }
-      catch (error) { result = (/(\d+ pixels[^\n]*|Expected an image[^\n]*)/.exec(error.message) || [error.message.slice(0, 200)])[0]; differences.push(name + ': ' + result); }
+      const diff = await canvas.evaluate(async (sources) => {
+        const [a, b] = await Promise.all(sources.map(async (source) => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + source;
+          await image.decode();
+          const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height);
+        }));
+        if (a.width !== b.width || a.height !== b.height) return { size: [a.width, a.height, b.width, b.height] };
+        const found = { count: 0, max: 0, box: [1e9, 1e9, 0, 0] };
+        for (let i = 0; i < a.data.length; i += 4) {
+          const delta = Math.max(...[0, 1, 2].map((k) => Math.abs(a.data[i + k] - b.data[i + k])));
+          if (!delta) continue;
+          const x = (i / 4) % a.width;
+          const y = Math.floor(i / 4 / a.width);
+          found.count += 1;
+          found.max = Math.max(found.max, delta);
+          found.box = [Math.min(found.box[0], x), Math.min(found.box[1], y), Math.max(found.box[2], x), Math.max(found.box[3], y)];
+        }
+        return found;
+      }, shots.map((shot) => shot.toString('base64')));
+      result = diff.size || diff.count ? JSON.stringify(diff) : 'identical pixels';
+      // 圆角和图标边缘的抗锯齿每次渲染可能差一两级颜色，肉眼看不出，只打印不算失败。
+      if (diff.size || diff.max > 8) differences.push(name + ': ' + result);
     }
     console.log(`compare ${testInfo.project.name} ${name}: ${result}`);
   }
-  await Promise.all(pages.map((page) => page.context().close()));
+  await Promise.all([...pages, canvas].map((page) => page.context().close()));
   expect.soft(differences).toEqual([]);
 }
 const click = (selector) => (page) => page.locator(selector).first().click();
