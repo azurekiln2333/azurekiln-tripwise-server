@@ -2,123 +2,107 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const { loadApi } = require('../helpers/web-sandbox');
-const { rejectMutant, throwMutant } = require('./mutants');
+const { openViews } = require('../helpers/web-views');
+const { rejectMutant } = require('./mutants');
 
-function views(mutant) {
-  const api = loadApi({ href: 'https://trip.example.com/admin' });
-  const elements = new Map();
-  const listeners = new Map();
-  function element(id, value = '') {
-    if (elements.has(id)) return elements.get(id);
-    const node = { id, value, innerHTML: '', outerHTML: '', textContent: '', hidden: false, disabled: false,
-      attrs: {}, classList: { add() {}, remove() {}, toggle() {} },
-      setAttribute(key, val) { this.attrs[key] = val; }, removeAttribute(key) { delete this.attrs[key]; },
-      focus() {}, addEventListener() {}, closest() { return null; } };
-    elements.set(id, node);
-    return node;
-  }
-  for (const id of ['admin-dialog', 'admin-auth', 'admin-boot', 'admin-shell', 'admin-me', 'admin-toast']) element(id);
-  api.context.document = {
-    querySelector(selector) { return selector.startsWith('#') ? elements.get(selector.slice(1)) || null : null; },
-    querySelectorAll() { return []; }, addEventListener(name, handler) { listeners.set(name, handler); },
-  };
-  api.context.addEventListener = () => {};
-  api.context.setTimeout = () => 0;
-  api.context.clearTimeout = () => {};
-  let source = fs.readFileSync(path.resolve(__dirname, '../../web/assets/admin.js'), 'utf8').replace(/\r\n/g, '\n');
-  if (mutant) {
-    assert.equal(source.split(mutant.before).length, 2, 'unique UI mutant anchor');
-    source = source.replace(mutant.before, mutant.after);
-  }
-  const marker = "  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });";
-  assert.equal(source.split(marker).length, 2);
-  source = source.replace(marker, '  window.propertyViews = { S, renderAuth, signOut, ssoPanelHTML, ssoPayload, ssoDraftFrom };');
-  vm.runInContext(source, api.context, { filename: 'admin.js' });
-  return { ...api.context.propertyViews, api, element, listeners };
-}
+const ENTRY = `
+  export { S } from './store.js';
+  export { signOut } from './session.js';
+  export { useServerSettings } from './settings/load.js';
+  export { ssoPayload } from './settings/sso.js';
+  export { default as AdminApp } from './AdminApp.vue';
+  export { default as SsoPanel } from './settings/SsoPanel.vue';
+`;
+const views = (mutant) => openViews('admin', ENTRY, { href: 'https://trip.example.com/admin', changes: mutant ? [mutant] : [] });
 
 async function signOutRule(mutant) {
   for (const password of [true, false]) for (const sso of [true, false]) for (const huawei of [true, false]) {
-    const v = views(mutant);
+    const v = await views(mutant);
+    v.S.me = { nickname: '管理员', role: 'admin' };
     v.S.phase = 'ready';
     v.S.conn = { mode: 'remote' };
     v.S.auth = { methods: { password: !password, sso: !sso, huawei: !huawei } };
     const requests = [];
-    v.api.TW.logout = async () => {};
-    v.api.TW.authConfig = async (options) => {
+    v.TW.logout = async () => {};
+    v.TW.authConfig = async (options) => {
       requests.push(options);
       return { methods: { password, sso, huawei }, sso: { providerName: '测试 IdP' } };
     };
+    v.mount(v.AdminApp);
     await v.signOut();
+    await v.settle();
     assert.equal(requests.length, 1, 'sign out must re-read live login methods');
     assert.equal(requests[0].force, true, 'sign out must bypass the auth-config cache');
-    const html = v.element('admin-auth').innerHTML;
+    const html = v.$('#admin-auth').innerHTML;
     assert.equal(html.includes('id="admin-pw"'), password);
     assert.equal(html.includes('data-action="login-sso"'), sso);
     assert.equal(html.includes('data-action="login-huawei"'), huawei);
     assert.equal(v.S.phase, 'login');
+    assert.deepEqual(v.warnings, []);
   }
 }
 
 test('property: sign-out reflects every combination of the latest login-method switches', async () => {
   await signOutRule();
-  await rejectMutant('29472f1', () => signOutRule({
-    before: '    try { S.auth = await TW.authConfig({ force: true }); } catch (_) { /* 保留旧快照，至少不阻断登录 */ }', after: '',
+  await rejectMutant('29472f1', () => signOutRule({ id: '29472f1', file: 'session.js',
+    before: '  try { S.auth = await TW.authConfig({ force: true }); } catch (_) { /* 保留旧快照，至少不阻断登录 */ }', after: '',
   }), /sign out must re-read/);
   console.log('mutant killed: 29472f1 cached login methods on sign out');
 });
 
-function phaseRule(mutant) {
-  const v = views(mutant);
+async function phaseRule(mutant) {
+  const v = await views(mutant);
   const headings = { login: '管理后台登录', offline: '未连接服务', forbidden: '当前账号没有管理员权限' };
+  v.mount(v.AdminApp);
   for (const oldPhase of ['boot', 'ready', 'forbidden', 'offline', 'login']) {
     for (const phase of Object.keys(headings)) {
       v.S.phase = oldPhase;
-      v.renderAuth(phase);
-      assert.ok(v.element('admin-auth').innerHTML.includes(headings[phase]), 'auth card must render requested phase, not previous state');
+      await v.settle();
+      v.S.phase = phase;
+      await v.settle();
+      assert.ok(v.$('#admin-auth').innerHTML.includes(headings[phase]), 'auth card must render requested phase, not previous state');
     }
   }
 }
 
 test('property: every authentication phase renders its own card independent of the previous phase', async () => {
-  phaseRule();
-  await throwMutant('e9d1d36', () => phaseRule({ before: '    const state = phase || S.phase;', after: '    const state = S.phase;' }), /requested phase/);
+  await phaseRule();
+  await rejectMutant('e9d1d36', () => phaseRule({ id: 'e9d1d36', file: 'AdminApp.vue',
+    before: '<component :is="cards[S.phase]"', after: '<component v-once :is="cards[S.phase]"' }), /requested phase/);
   console.log('mutant killed: e9d1d36 rendering the previous phase');
 });
 
-function callbackRule(mutant) {
-  const v = views(mutant);
-  v.S.settings = { callbackUrl: 'https://trip.example.com/api/auth/oidc/callback', sso: {} };
-  v.S.ssoDraft = v.ssoDraftFrom({});
+async function callbackRule(mutant) {
+  const v = await views(mutant);
+  v.useServerSettings({ loginMethods: {}, callbackUrl: 'https://trip.example.com/api/auth/oidc/callback', sso: {} });
   for (const custom of [true, false, true]) {
-    v.S.ssoDraft.customCallback = custom;
-    v.S.ssoDraft.callbackUrl = 'https://custom.example.test/callback';
-    const html = v.ssoPanelHTML();
+    v.S.drafts.sso.customCallback = custom;
+    v.S.drafts.sso.callbackUrl = 'https://custom.example.test/callback';
+    const html = v.html(v.SsoPanel);
     const input = /<input[^>]+id="sso-callback"[^>]*>/.exec(html)[0];
     assert.equal(/\breadonly\b/.test(input), !custom, 'a custom callback must be editable');
-    const payload = v.ssoPayload(v.S.ssoDraft);
+    const payload = v.ssoPayload(v.S.drafts.sso);
     assert.equal(payload.callbackUrl, custom ? 'https://custom.example.test/callback' : '', 'turning custom callback off must clear the stored value');
   }
-  v.S.phase = 'ready';
-  v.S.view = 'settings';
-  const input = v.element('sso-callback', 'https://unsaved.example.test/callback');
-  const issuer = v.element('sso-issuer', 'https://unsaved-idp.example.test');
-  const panel = v.element('settings-sso');
+  v.S.drafts.sso.customCallback = false;
+  v.mount(v.SsoPanel);
+  const [input, issuer, secret] = ['#sso-callback', '#sso-issuer', '#sso-client-secret'].map(v.$);
+  await v.type('#sso-issuer', 'https://unsaved-idp.example.test');
+  await v.type('#sso-client-secret', 'unsaved-secret');
   for (const checked of [true, false]) {
-    v.listeners.get('change')({ target: { id: 'sso-custom-callback', checked } });
+    await v.click('#sso-custom-callback');
     assert.equal(input.readOnly, !checked);
     assert.equal(issuer.value, 'https://unsaved-idp.example.test');
-    assert.equal(panel.outerHTML, '', 'changing callback mode must not replace unsaved inputs');
+    assert.equal(secret.value, 'unsaved-secret');
+    assert.deepEqual([input, issuer, secret].map((el) => el.isConnected), [true, true, true], 'changing callback mode must not replace unsaved inputs');
   }
 }
 
 test('property: custom callback toggles editability in place and clearing sends an explicit empty value', async () => {
-  callbackRule();
-  await throwMutant('03d408b-edit', () => callbackRule({ before: "(S.ssoDraft.customCallback ? '' : ' readonly')", after: "' readonly'" }), /custom callback must be editable/);
-  await throwMutant('03d408b-clear', () => callbackRule({ before: "    else if (!d.customCallback) body.callbackUrl = '';", after: '' }), /must clear/);
+  await callbackRule();
+  await rejectMutant('03d408b-edit', () => callbackRule({ id: '03d408b-edit', file: 'settings/SsoPanel.vue',
+    before: ':readonly="!draft.customCallback"', after: 'readonly' }), /custom callback must be editable/);
+  await rejectMutant('03d408b-clear', () => callbackRule({ id: '03d408b-clear', file: 'settings/sso.js',
+    before: "  else if (!draft.customCallback) body.callbackUrl = '';", after: '' }), /must clear/);
   console.log('mutant killed: 03d408b readonly callback and omitted clear value');
 });

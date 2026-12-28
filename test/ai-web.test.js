@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { loadApi } = require('./helpers/web-sandbox');
+const { openViews } = require('./helpers/web-views');
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
@@ -195,33 +196,31 @@ test('demo plan chat keeps derived revision and added-day titles inside the plan
   await assert.rejects(TW.post('/api/ai/plan-chat', { message: '加一天', itinerary: invalid }), { status: 400, code: 'invalid_request' });
 });
 
-function views() {
-  const api = loadApi({ href: 'https://trip.example.test/' });
-  const source = fs.readFileSync(path.resolve(__dirname, '../web/assets/app.js'), 'utf8').replace(/\r\n/g, '\n');
-  const marker = '  boot();\n})();';
-  assert.equal(source.split(marker).length, 2);
-  vm.runInContext(source.replace(marker, '  window.aiViews = { S, aiHTML, chatLogHTML, chatHistory };\n})();'), api.context);
-  return api.context.aiViews;
-}
+const ENTRY = `
+  export { S } from './store.js';
+  export { chatHistory } from './ai.js';
+  export { default as AiView } from './views/AiView.vue';
+`;
+const views = () => openViews('app', ENTRY);
 
-test('AI view combines chat and plan, escapes messages and has no successful model status clutter', () => {
-  const { S, aiHTML, chatLogHTML } = views();
+test('AI view combines chat and plan, escapes messages and has no successful model status clutter', async () => {
+  const { S, AiView, html: render } = await views();
   S.conn = { mode: 'remote' };
   S.ai.status = { configured: true, model: 'private-model-status' };
   S.ai.messages = [{ id: 1, role: 'me', text: '<img src=x>' }, { id: 2, role: 'bot', text: '<script>bad</script>' }];
-  const html = aiHTML();
+  const html = render(AiView);
   assert.match(html, /id="chat-msg"/);
   assert.match(html, /id="ai-out"/);
   assert.match(html, /data-act="ai-pane"/);
   assert.doesNotMatch(html, /ai-tab-gen|ai-tab-chat|private-model-status|class="ai-status"/);
-  const log = chatLogHTML();
+  const log = html.slice(html.indexOf('id="chat-log"'), html.indexOf('id="chat-latest"'));
   assert.match(log, /&lt;img src=x&gt;/);
   assert.match(log, /&lt;script&gt;bad&lt;\/script&gt;/);
   assert.doesNotMatch(log, /<img src=x>|<script>bad/);
 });
 
-test('provider history is a bounded recent window without failed messages or error text', () => {
-  const { S, chatHistory } = views();
+test('provider history is a bounded recent window without failed messages or error text', async () => {
+  const { S, chatHistory } = await views();
   S.ai.messages = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, role: index % 2 ? 'bot' : 'me', text: '字'.repeat(2000) }));
   S.ai.messages.push({ id: 101, role: 'me', text: '失败请求', failed: true });
   S.ai.messages.push({ id: 102, role: 'err', text: '上游错误' });
