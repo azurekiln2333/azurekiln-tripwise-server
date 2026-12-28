@@ -55,6 +55,8 @@ async function run(browser, testInfo, scenes) {
       await settle(page);
       shots.push(await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' }));
     }
+    // 确认比的确实是旧页面和新页面。
+    for (const [index, page] of pages.entries()) await expect(page.locator('#root')).toHaveCount(index);
     let result = 'identical';
     if (!shots[0].equals(shots[1])) {
       const diff = await canvas.evaluate(async (sources) => {
