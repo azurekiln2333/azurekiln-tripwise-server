@@ -24,6 +24,7 @@ import { S, TW } from './store.js';
 
 const views = { home: HomeView, trips: TripsView, trip: TripView, dests: DestsView, dest: DestView, ai: AiView, error: ErrorNotice };
 
+// 在捕获阶段判断：按钮自己的处理会立刻重绘界面，冒泡到这里时原按钮可能已经不在页面里。
 function click(event) {
   if (S.menuOpen && !event.target.closest('#me-menu') && !event.target.closest('#me-btn')) S.menuOpen = false;
   const action = event.target.closest('[data-act],[data-go]');
@@ -67,12 +68,12 @@ function refreshDemo() {
 const storage = (event) => { if (event.key === 'tw.demo.changed') refreshDemo(); };
 
 const listeners = [
-  [document, 'click', click], [document, 'keydown', keydown], [document, 'visibilitychange', refreshDemo],
+  [document, 'click', click, true], [document, 'keydown', keydown], [document, 'visibilitychange', refreshDemo],
   [window, 'popstate', restoreHistory], [window, 'hashchange', restoreHistory],
   [window, 'focus', refreshDemo], [window, 'storage', storage],
 ];
-onMounted(() => listeners.forEach(([target, type, fn]) => target.addEventListener(type, fn)));
-onBeforeUnmount(() => listeners.forEach(([target, type, fn]) => target.removeEventListener(type, fn)));
+onMounted(() => listeners.forEach(([target, type, fn, capture]) => target.addEventListener(type, fn, capture)));
+onBeforeUnmount(() => listeners.forEach(([target, type, fn, capture]) => target.removeEventListener(type, fn, capture)));
 </script>
 
 <template>

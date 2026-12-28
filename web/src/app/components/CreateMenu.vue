@@ -56,13 +56,14 @@ function keydown(event) {
 }
 const close = () => closeCreateMenu();
 onMounted(() => {
-  document.addEventListener('click', click);
+  // 与 App.vue 相同，先判断点击位置，再让按钮自己处理。
+  document.addEventListener('click', click, true);
   document.addEventListener('keydown', keydown);
   window.addEventListener('resize', close);
   window.addEventListener('scroll', close, { passive: true });
 });
 onBeforeUnmount(() => {
-  document.removeEventListener('click', click);
+  document.removeEventListener('click', click, true);
   document.removeEventListener('keydown', keydown);
   window.removeEventListener('resize', close);
   window.removeEventListener('scroll', close);
