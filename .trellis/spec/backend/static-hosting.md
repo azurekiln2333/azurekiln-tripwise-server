@@ -2,7 +2,7 @@
 
 ## 1. Scope
 
-`src/static.js` serves the zero-build web client on the API listener. Validate paths before WHATWG URL normalization, which otherwise erases dot segments.
+`src/static.js` serves the built web client on the API listener. Validate paths before WHATWG URL normalization, which otherwise erases dot segments.
 
 ## 2. Signatures
 
@@ -10,7 +10,7 @@
 
 ## 3. Contracts
 
-- `HOST` defaults to `0.0.0.0`; `WEB_DIR` defaults to `<repo>/web`; `APP_VERSION` defaults to package version.
+- `HOST` defaults to `0.0.0.0`; `WEB_DIR` defaults to `<repo>/web/dist`, the output of `npm run build`; when its `index.html` is missing the server logs a warning at startup and keeps serving the API; `APP_VERSION` defaults to package version.
 - CORS 从面板持久设置 `settings.access.corsOrigins: string[]` 读取；空列表保持 `*` 且不使用凭据 Cookie，非空时按请求 Origin 匹配并使用 `Vary: Origin`。每次请求读取最新设置，保存无需重启。
 - GET/HEAD `/`, `/admin`, `/share` map to HTML. `/admin/` and `/share/` redirect with query preserved.
 - HTML: `no-cache` and CSP. Assets: five-minute public cache, weak mtime/size ETag, conditional 304.

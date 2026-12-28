@@ -4,9 +4,11 @@
 
 ## Stack
 
-- **Vanilla HTML + CSS + JS, no build step, no framework, no npm packages.** Files are served as-is by the Node server on the same port as the API.
+- **Vue 3 (JavaScript, `<script setup>` single-file components), built by Vite into `web/dist`.** The Node server serves `web/dist` on the same port as the API. The user chose Vue on 2026-12-28; it replaces the earlier "no build step, no framework" rule.
+- npm packages for the web are build-time only (`devDependencies`: `vue`, `vite`, `@vitejs/plugin-vue`, and `jsdom` for view tests). Runtime dependencies stay `pg` and `mysql2`. No router, store, UI kit or other web package without an explicit user decision.
+- The API layer (`web/assets/*.js`) stays plain browser scripts that define `window.TW`. They are copied unchanged, are not bundled, and load before the page bundle.
 - Only external resource allowed: Google Fonts (IBM Plex Mono, Noto Sans SC) with system font fallbacks. Everything else is local.
-- The React-oriented template files in this directory (`hook-guidelines.md`, `type-safety.md`, `state-management.md`, `component-guidelines.md`) do not apply; this index plus `quality-guidelines.md` and `directory-structure.md` are authoritative.
+- The unfilled template files in this directory (`hook-guidelines.md`, `type-safety.md`, `state-management.md`, `component-guidelines.md`) do not apply; this index plus `quality-guidelines.md` and `directory-structure.md` are authoritative.
 
 ## Directory structure
 
@@ -18,20 +20,26 @@ web/admin.html        Admin shell (sidebar, crumb, theme select)
 web/share.html        Read-only shared trip page (snapshot encoded in URL, robots noindex)
 web/assets/destinations.js Shared seed catalog (browser TW_CORE and CommonJS); load before api.js
 web/assets/api.js     window.TW API client (+ optional offline demo backend)
-web/assets/app.js     User app views
 web/assets/admin-api.js  window.TW.admin (/api/admin/* client + demo adapter)
-web/assets/admin.js   Admin views
-web/assets/share.js   Share dialog + share page renderer
 web/assets/style.css  Design tokens, OD layout primitives, components
 web/assets/admin.css  Admin-only styles
 web/assets/share.css  Share-only styles
+web/assets/planning.js   Shared activity types and plan validation (browser and server)
 web/assets/stock/     Destination photos + credits.json (keep credits in sync)
+web/src/app/          User app (Vue)
+web/src/admin/        Admin panel (Vue)
+web/src/share/        Share dialog, share page and snapshot encoding (Vue)
+web/src/shared/       Icon, brand and focus helpers used by more than one page
+web/build.mjs         `npm run build`: one script per page into web/dist, then copies web/assets
+web/dist/             Build output, not in git
 ```
 
 ## Patterns
 
-- One IIFE per file, `'use strict'`. Views render HTML strings; **every interpolated value goes through `esc()`**.
-- Event delegation via `data-act` / `data-action` / `data-nav` attributes on a single document listener; no inline `onclick`.
+- Views are Vue templates. Interpolation escapes every value; **`v-html` is allowed only for the constant icon paths** in `src/shared/BaseIcon.vue`.
+- State shared by a page lives in its `store.js` (`reactive`). Drafts used by one form stay inside that component. Never put a second token store beside `TW`.
+- Handlers are `@click` / `@submit` in the component. `data-act` / `data-action` / `data-nav` attributes stay on controls as stable hooks for tests; they carry no behaviour.
+- A request that finishes after the route, the account or the edited record changed must not write into the new screen. Compare the sequence number or owner taken before `await`.
 - API access only via `window.TW` (`TW.get/post/put/del`, `TW.login`, `TW.authConfig`, `TW.admin.*`). Errors are `TW.ApiError` with `{ status, code, message }` mapped from `{ error, error_description }`.
 - Session `{ access_token, refresh_token, expires_at, user }` lives in `localStorage` under `tw.session.*`; 401 triggers a single refresh then `onAuthLost`.
 - API base: same origin when served over http(s); `?api=` override; offline demo only with `?demo=1` / `file://` / explicit user choice. **Never silently fall back to demo data in production.**
@@ -50,6 +58,6 @@ web/assets/stock/     Destination photos + credits.json (keep credits in sync)
 
 ## Quality
 
-- `node --check web/assets/*.js` must pass (CI runs it).
+- `npm run build` must succeed without warnings (CI runs it in `scripts/ci-backend.sh`, the browser job and the Docker build). `node --check web/assets/*.js` must pass.
 - Manually verify at 390px and 1280px widths, light and dark, for every changed view (or with a headless browser if available).
 - No console errors on load for `/`, `/admin`, `/share`.
