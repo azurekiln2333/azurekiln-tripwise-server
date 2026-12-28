@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-Read before changing `web/assets/api.js`, `admin-api.js`, login views or their tests. The application remains vanilla JS with no build/runtime dependency. Backend signatures live in [platform-auth-admin.md](../backend/platform-auth-admin.md); CSP/API-origin configuration lives in [static-hosting.md](../backend/static-hosting.md). Preserve existing page features, interaction and visual tokens from [index.md](./index.md).
+Read before changing `web/assets/api.js`, `admin-api.js`, login views or their tests. The API scripts remain plain JS with no build or runtime dependency; the views are Vue components (see [index.md](./index.md)). Backend signatures live in [platform-auth-admin.md](../backend/platform-auth-admin.md); CSP/API-origin configuration lives in [static-hosting.md](../backend/static-hosting.md). Preserve existing page features, interaction and visual tokens from [index.md](./index.md).
 
 ## 2. Signatures
 
@@ -88,7 +88,7 @@ authMode: 'local'
 
 ### Management client and views
 
-- admin.html loads destinations.js → api.js → admin-api.js → admin.js. Views call `TW.admin.*`; the adapter delegates remote calls through `TW.get/post/put/del`, retaining shared auth/refresh/errors. It does not call fetch or store credentials itself.
+- admin.html loads destinations.js → planning.js → api.js → admin-api.js → the admin bundle built from `web/src/admin`. Views call `TW.admin.*`; the adapter delegates remote calls through `TW.get/post/put/del`, retaining shared auth/refresh/errors. It does not call fetch or store credentials itself.
 - Each adapter access selects demo/remote from current connection state. Query construction omits null, undefined, empty string and `all`, but retains false; ids use `encodeURIComponent`.
 - Demo users/trips/destinations read/write `TW.demoAdmin` and keep server envelopes. Partial writes merge the current record, preserving days, notes, ownership and destination dailyPlan. The server is authoritative for production permission and validation.
 - Demo account changes compare the normalized account with the saved account before mutating the user object. Rename, explicit password reset and disabling revoke every access/refresh token belonging to that user. Nickname-only updates and an unchanged normalized account preserve sessions; rejected duplicate accounts preserve both data and tokens. Editing another user preserves the administrator's own credentials. Persisted demo data and independently loaded clients must observe the same revocation. After simulated request latency, demoHandle checks shared persistence before authentication, synchronous handler execution and save.
@@ -142,7 +142,7 @@ authMode: 'local'
 - `test/web-app.test.js`: server flags, escaped provider names, SSO-only hiding and admin-entry role behavior.
 - `e2e/slim.spec.js`: remote/demo login, home, trip creation/list/detail, AI page, admin/settings and actionable offline retry at 390/1280px in light/dark. Assert removed status elements stay absent, page width does not exceed the configured viewport, account details make no introspection request, and a 360px-high dialog body scrolls while its footer remains separated, hit-testable and normally clickable.
 - Use `loadApi` to inspect `requests`, `replacements`, `assignments` and storage snapshots. Use deferred promises to control ordering; assert final credentials and outgoing token, not merely request counts.
-- UI acceptance uses a real local server/mock IdP: provider round-trip, post-logout flags, role gate, settings secret blank, no console/CSP errors or horizontal overflow at 390/1280px in light/dark. The Node vm tests do not prove layout.
+- UI acceptance uses a real local server/mock IdP: provider round-trip, post-logout flags, role gate, settings secret blank, no console/CSP errors or horizontal overflow at 390/1280px in light/dark. The Node vm and jsdom tests do not prove layout.
 - Demo regressions in `test/web-admin-api.test.js` exercise real independent adapters, both credential types, saved-data reload, unchanged-account/nickname controls, rejected duplicates, quota failures, cold/warm stale reads, pending-memory recovery and explicit reset. `e2e/demo-session.spec.js` uses real login and administrator edit forms in separate pages, then verifies member expiry and login under the new account. It also checks create/edit/navigation persistence with rejected database writes, using the existing keyboard menu and form-submit paths in all four browser projects. The regression does not establish pointer-layout behavior.
 
 ## 7. Wrong vs Correct

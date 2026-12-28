@@ -2,26 +2,19 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { openViews } = require('./helpers/web-views');
 
-function shareScript() {
-  const source = fs.readFileSync(path.resolve(__dirname, '../web/assets/share.js'), 'utf8').replace(/\r\n/g, '\n');
-  const marker = '  window.TripShare = { open };';
-  assert.equal(source.split(marker).length, 2);
-  const context = vm.createContext({
-    window: {}, document: { querySelector: () => null, addEventListener() {} },
-    TextEncoder, TextDecoder, Uint8Array, URL, URLSearchParams,
-    btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
-    atob: (value) => Buffer.from(value, 'base64').toString('binary'),
-  });
-  vm.runInContext(source.replace(marker, marker + '\n  window.shareTest = { normalize, encode, decode, article };'), context);
-  return context.window.shareTest;
+const ENTRY = `
+  export * from './snapshot.js';
+  export { default as ShareArticle } from './ShareArticle.vue';
+`;
+async function shareScript() {
+  const v = await openViews('share', ENTRY);
+  return { ...v, article: (snapshot, preview) => v.html(v.ShareArticle, { snapshot, preview }) };
 }
 
-test('share snapshots round-trip Chinese content and omit private fields', () => {
-  const { normalize, encode, decode, article } = shareScript();
+test('share snapshots round-trip Chinese content and omit private fields', async () => {
+  const { normalize, encode, decode, article } = await shareScript();
   const snapshot = normalize({ v: 1, t: '大理 <旅行>', d: '大理', c: 2, s: '2026-12-10', e: '2026-12-11', p: true,
     a: [[0, '09:00', '洱海 & 骑行', 'sightseeing', '']],
     bookings: [{ confirmationNo: 'private' }], user: { access_token: 'private' }, journal: ['private'], members: ['private'] });
@@ -35,14 +28,14 @@ test('share snapshots round-trip Chinese content and omit private fields', () =>
   assert.match(article(result, false), /洱海 &amp; 骑行/);
 });
 
-test('malformed shares fail closed', () => {
-  const { decode, normalize } = shareScript();
+test('malformed shares fail closed', async () => {
+  const { decode, normalize } = await shareScript();
   assert.throws(() => decode('not+a/share'), /分享链接/);
   assert.throws(() => normalize({ v: 1, t: 'x', d: 'x', c: 1, a: [[0, '25:70', 'x']] }), /时间格式/);
 });
 
-test('location activities round-trip through share links and render their label', () => {
-  const { normalize, encode, decode, article } = shareScript();
+test('location activities round-trip through share links and render their label', async () => {
+  const { normalize, encode, decode, article } = await shareScript();
   const snapshot = normalize({ v: 1, t: '杭州出发', d: '杭州', c: 2, p: true,
     a: [[0, '08:00', '杭州东站', 'location', '高铁站出发'], [1, '10:00', '学校集合', 'location', '']] });
   assert.equal(snapshot.a[0][3], 'location');
@@ -57,8 +50,8 @@ test('location activities round-trip through share links and render their label'
   assert.doesNotMatch(html, /undefined/);
 });
 
-test('unknown activity types are reduced to free instead of breaking the share', () => {
-  const { normalize } = shareScript();
+test('unknown activity types are reduced to free instead of breaking the share', async () => {
+  const { normalize } = await shareScript();
   const snapshot = normalize({ v: 1, t: 'x', d: 'x', c: 1, a: [[0, '09:00', '新类型', 'mystery', '']] });
   assert.equal(snapshot.a[0][3], 'free');
 });

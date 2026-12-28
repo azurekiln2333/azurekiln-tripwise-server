@@ -103,7 +103,10 @@ check_http_routes() {
     content_type=$(curl --fail --silent --max-time 5 --output /dev/null --write-out '%{content_type}' "$base_url$route")
     [[ "$content_type" == text/html* ]] || { echo "$route did not return HTML: $content_type" >&2; exit 1; }
   done
-  curl --fail --silent --max-time 5 --output /dev/null "$base_url/assets/api.js"
+  # app / admin / share 由镜像构建阶段打包，api.js 原样发布。
+  for script in api app admin share; do
+    curl --fail --silent --max-time 5 --output /dev/null "$base_url/assets/$script.js"
+  done
   curl --fail --silent --max-time 5 --output /dev/null "$base_url/api/destinations"
 }
 

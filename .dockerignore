@@ -5,6 +5,7 @@
 !src/**
 !web/
 !web/**
+web/dist/
 !scripts/
 scripts/**
 !scripts/ci-backend.sh

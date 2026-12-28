@@ -27,7 +27,7 @@ scripts/grant-admin.js  Offline admin recovery; takes the instance lock, so the 
 scripts/smoke.js     End-to-end smoke test (spawns the server on a random port with a temp DATA_DIR and a fresh test database)
 scripts/ci-test-files.js  CI: runs each test file in its own process with a timeout
 test/*.test.js       node:test unit/integration tests
-web/                 Static frontend served on the same port (see frontend spec)
+web/                 Vue frontend; `npm run build` writes web/dist, served on the same port (see frontend spec)
 ```
 
 New features go into **new files** (`src/routes/admin.js`, `src/oidc.js`, `src/settings.js`, …); edits to hot files (`server.js`, `routes/auth.js`, `db.js`) should be minimal registration-style changes to reduce merge conflicts between parallel branches.

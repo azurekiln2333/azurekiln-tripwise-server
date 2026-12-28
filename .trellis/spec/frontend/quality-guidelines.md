@@ -4,8 +4,9 @@
 
 ## Forbidden patterns
 
-- Adding a framework, bundler, transpiler or npm dependency to `web/`.
-- `innerHTML` with any un-escaped user/server value (always `esc()`).
+- Adding another framework, router, store, UI kit or npm dependency to `web/` without an explicit user decision.
+- `v-html` or `innerHTML` with any user or server value.
+- Editing or committing `web/dist`.
 - `box-shadow` other than `none`; `border-radius` above `12px` on rectangles; gradients; backdrop blur; emoji used as decoration.
 - Literal colours in component rules (use tokens).
 - Silent fallback to the in-browser demo backend when the same-origin server is unreachable.
@@ -15,7 +16,7 @@
 
 ## Review checklist
 
-- [ ] `node --check` passes for every changed JS file.
+- [ ] `npm run build` succeeds without warnings.
 - [ ] Every API call matches [backend management/auth contracts](../backend/platform-auth-admin.md) and [browser connection/auth contracts](./connection-auth-admin.md).
 - [ ] Empty, loading and error states exist for each new view.
 - [ ] Keyboard: tab order sane, dialogs trap and return focus, Enter submits forms.

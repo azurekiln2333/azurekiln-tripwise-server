@@ -6,10 +6,10 @@
 
 ## Overview
 
-- All browser code lives in `web/` and is served unchanged by `src/static.js` on the API port (`/` → `index.html`, `/admin` → `admin.html`, `/share` → `share.html`, everything else by relative path under `web/`).
-- There is no build step, bundler or package manager. A file under `web/` is exactly what the browser receives.
-- Three pages share one API client (`assets/api.js`, global `window.TW`). Page-specific logic lives in its own script and stylesheet.
-- Browser-script tests run under Node in a `vm` sandbox from `test/`; there is no browser test runner in the repo.
+- All browser code lives in `web/`. `npm run build` writes `web/dist`, and `src/static.js` serves that directory on the API port (`/` → `index.html`, `/admin` → `admin.html`, `/share` → `share.html`, everything else by relative path).
+- `web/assets/` is copied into the build unchanged. `web/src/` is bundled into one script per page: `assets/app.js`, `assets/admin.js`, `assets/share.js`. They are plain deferred scripts, not ES modules, so the built pages also open from `file://`.
+- Three pages share one API client (`assets/api.js`, global `window.TW`). Page-specific logic lives in its own `src/` directory and stylesheet.
+- API scripts are tested in a Node `vm` sandbox. Views are tested as real components in jsdom (`test/helpers/web-views.js`). Real browser behaviour is tested with Playwright under `e2e/`.
 
 ---
 
@@ -17,16 +17,20 @@
 
 ```
 web/
-├── index.html              User app shell: topbar, tab bar, <dialog>, toast region
-├── admin.html              Admin shell: sidebar, crumb, theme select; loads api.js → admin-api.js → admin.js
+├── index.html              User app page: loads api.js → src/app/main.js
+├── admin.html              Admin page: loads api.js → admin-api.js → src/admin/main.js
 ├── share.html              Read-only shared trip page (snapshot in URL fragment, noindex)
+├── build.mjs, vite.config.mjs  Build into dist/ (git-ignored)
+├── src/
+│   ├── app/                store.js, nav.js (hash routes), session.js, trip.js, ai.js, views/, trip/ (tab panels), ai/, dialogs/, components/
+│   ├── admin/              store.js, nav.js, session.js, views/, dialogs/, settings/, components/
+│   ├── share/              snapshot.js (encoding), ShareDialog.vue (user app), SharePage.vue (share.html)
+│   └── shared/             Used by more than one page
 └── assets/
     ├── destinations.js     Sole catalog data copy: CommonJS for src/catalog.js, TW_CORE for browser demo
     ├── api.js              window.TW: connection state, session, fetch wrapper, auth (password / Huawei / SSO), demo backend
-    ├── app.js              User app views and hash router
+    ├── planning.js         Activity types and plan validation, shared with the server
     ├── admin-api.js        window.TW.admin: /api/admin/* client + demo adapter over TW.demoAdmin
-    ├── admin.js            Admin views: login gate, overview, users, trips, destinations, events, settings
-    ├── share.js            Share dialog (user app) + share page renderer
     ├── style.css           Design tokens, OD layout primitives, shared components
     ├── admin.css           Admin-only styles
     ├── share.css           Share-page-only styles
@@ -34,6 +38,7 @@ web/
 
 test/
 ├── helpers/web-sandbox.js  loadApi({ href, fetchImpl, storage, sessionStorage }): runs api.js in a vm context
+├── helpers/web-views.js    openViews(page, entry, { href, fetchImpl, storage, changes }): real components in jsdom
 ├── web-api.test.js         api.js: base selection, offline vs demo, SSO return capture, error mapping
 └── web-admin-api.test.js   admin-api.js: request shapes, encoding, demo adapter
 
@@ -46,21 +51,21 @@ docs/
 
 ## Module Organization
 
-- **API client vs views.** Network and session logic go in `api.js` (user-facing endpoints) or `admin-api.js` (`/api/admin/*`). View files (`app.js`, `admin.js`, `share.js`) call `TW.*` only and never call `fetch` directly.
-- **One owner per file.** `api.js`, `app.js`, `index.html`, `share.*` and `style.css` belong to the user app. `admin.*` and `admin-api.js` belong to the admin panel. A change that needs both sides touches the API client first, then the views.
-- **New page-level feature:** add a view function and a route entry in the page's script; add styles to that page's stylesheet; promote a style to `style.css` only when both apps use it.
+- **API client vs views.** Network and session logic go in `api.js` (user-facing endpoints) or `admin-api.js` (`/api/admin/*`). Code under `src/` calls `TW.*` only and never calls `fetch` directly.
+- **One owner per file.** `api.js`, `src/app/`, `src/share/`, `index.html`, `share.*` and `style.css` belong to the user app. `src/admin/`, `admin.*` and `admin-api.js` belong to the admin panel. A change that needs both sides touches the API client first, then the views.
+- **New page-level feature:** add a component under the page's `views/` and a route entry in its `nav.js`; add styles to that page's stylesheet; promote a style to `style.css` only when both apps use it.
 - **New admin endpoint:** add the method to both the `remote` and `demo` objects in `admin-api.js`. If demo can't support it, reject with `demo_unsupported`. Then cover the request shape in `test/web-admin-api.test.js`.
-- **Exports:** attach only surfaces used by other files to `window.TW` / `window.TW.admin`. Expose test-only internals by source replacement inside the Node vm tests, never through a global shipped to the page.
+- **Exports:** attach only surfaces used by other files to `window.TW` / `window.TW.admin`. A test exports what it needs from its own bundle entry in `openViews`, never through a global shipped to the page.
 - **Assets:** images go in `assets/stock/` with an entry in `credits.json`. Don't hotlink remote images; the CSP allows `img-src 'self' data: blob:` only. URL paths in CSS `url(...)` are resolved relative to the stylesheet (e.g. `url("stock/login.jpg")` in `assets/style.css`); avoid repeating the `assets/` prefix.
 
 ---
 
 ## Naming Conventions
 
-- Files: lowercase, hyphenated (`admin-api.js`). Stylesheet names match their page (`admin.css` ↔ `admin.html`).
-- Globals: `window.TW` (user API), `window.TW.admin` (admin API), `window.TW_CORE.kDestinations` (shared seed catalog), `window.TripShare` (share dialog). Tests may expose view functions only by rewriting the source inside their vm sandbox; do not ship test-only globals.
+- Files: lowercase, hyphenated (`admin-api.js`); Vue components in PascalCase (`TripView.vue`). Stylesheet names match their page (`admin.css` ↔ `admin.html`).
+- Globals: `window.TW` (user API), `window.TW.admin` (admin API), `window.TW_CORE.kDestinations` (shared seed catalog), `window.TW_PLANNING` (activity types). Vue code adds no globals; do not ship test-only globals.
 - Storage keys: `tw.` prefix plus a dotted name (`tw.session.remote@<base>`, `tw.theme`). Demo-only keys contain `demo`.
-- DOM hooks: `data-act` (user app), `data-action` (admin), `data-nav` (navigation). IDs only for landmarks (`#app`, `#admin-main`).
+- DOM hooks: `data-act` (user app), `data-action` (admin), `data-nav` (navigation). IDs only for landmarks (`#app`, `#admin-main`) and form controls.
 - CSS: design tokens are `--kebab-case` on `:root`. Layout primitives use the `od-` prefix. Page-scoped classes use the page prefix (`.admin-*`, `.share-*`).
 - Error codes shown to users map through one table per file (`SSO_ERRORS`, `TW.ApiError` → `error_description`). Don't hard-code server messages in views.
 

@@ -39,7 +39,7 @@ function resolvePublicUrl() {
 module.exports = {
   port: parseInt(process.env.PORT || '17652', 10),
   host: process.env.HOST || '0.0.0.0',
-  webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web')),
+  webDir: path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web', 'dist')),
   appVersion: process.env.APP_VERSION || require('../package.json').version,
   dataDir,
   settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',

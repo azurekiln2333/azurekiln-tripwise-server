@@ -1,71 +1,46 @@
 'use strict';
 
 /**
- * 厉史修复的属性测试 · 分享与登录外观（web/assets）
+ * 厉史修复的属性测试 · 分享与登录外观
  *
  * 映射的 fix 提交（见 bug-map.md）：
  *   2a2b746 share.js 导入时正则被吃掉转义（\d）；base64url 编码替换了错误的正则
  *   49eb048 分享链接必须用部署地址（http(s) 时用 location.origin）
  *   2c162cc 登录配图必须相对样式表解析（CSS 里的相对路径以 CSS 文件为基准）
  *
- * 加载方式同 test/web-share.test.js / test/web-app.test.js：vm 里跑真实文件。
+ * 分享链接的编码与校验直接加载 web/src/share/snapshot.js 的真实源码。
  */
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { check, gen } = require('../helpers/prop');
 const { mutate } = require('./browser');
 const { rejectMutant, throwMutant } = require('./mutants');
 
-function shareScript(changes) {
-  const source = mutate(fs.readFileSync(path.resolve(__dirname, '../../web/assets/share.js'), 'utf8'), changes);
-  const marker = '  window.TripShare = { open };';
-  assert.equal(source.split(marker).length, 2);
-  const context = vm.createContext({
-    window: {}, document: { querySelector: () => null, addEventListener() {} },
-    TextEncoder, TextDecoder, Uint8Array, URL, URLSearchParams,
-    btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
-    atob: (value) => Buffer.from(value, 'base64').toString('binary'),
-  });
-  vm.runInContext(source.replace(marker, marker + '\n  window.shareTest = { normalize, encode, decode, article, validDate };'), context);
-  return context.window.shareTest;
+// snapshot.js 不依赖界面，直接执行真实源码；changes 只把历史缺陷注入这一次加载。
+async function shareScript(changes) {
+  const source = mutate(fs.readFileSync(path.resolve(__dirname, '../../web/src/share/snapshot.js'), 'utf8'), changes);
+  return import('data:text/javascript;charset=utf-8,' + encodeURIComponent(source));
 }
 
-/** 运行真实 open()/update()，不复制产品里的基址选择逻辑。 */
-function sharedLink(href, stored, changes) {
-  const elements = new Map();
-  const element = (id) => {
-    if (!elements.has(id)) elements.set(id, { id, value: '', checked: true, hidden: true, disabled: false,
-      innerHTML: '', textContent: '', classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, focus() {} });
-    return elements.get(id);
-  };
-  const document = {
-    baseURI: href, activeElement: null,
-    querySelector(selector) { return selector === '#shared-main' ? null : element(selector.slice(1)); },
-    addEventListener() {},
-    createElement() {
-      return { open: false, set innerHTML(value) {
-        const input = /id="share-base" value="([^"]*)"/.exec(value);
-        if (input) element('share-base').value = input[1].replace(/&amp;/g, '&');
-      }, setAttribute() {}, addEventListener() {}, showModal() { this.open = true; } };
-    }, body: { appendChild() {} },
-  };
-  const context = vm.createContext({ document, location: new URL(href), navigator: {}, URL, URLSearchParams,
-    TextEncoder, TextDecoder, Uint8Array, btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
-    TW: { store: { get: () => stored } },
+/** 运行真实的 defaultBase()/shareLink()，不复制产品里的基址选择逻辑。 */
+function sharedLink({ defaultBase, shareLink }, href, stored) {
+  const { location, document, window } = globalThis;
+  Object.assign(globalThis, {
+    location: new URL(href), document: { baseURI: href }, window: { TW: { store: { get: () => stored } } },
   });
-  context.window = context;
-  const source = mutate(fs.readFileSync(path.resolve(__dirname, '../../web/assets/share.js'), 'utf8'), changes);
-  vm.runInContext(source, context);
-  context.TripShare.open({ title: '测试', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02', activities: [] });
-  return element('share-link').value;
+  try {
+    const trip = { title: '测试', destination: '京都', startDate: '2030-01-01', endDate: '2030-01-02', activities: [] };
+    return shareLink(trip, { dates: true, plan: true, notes: true, budget: true }, defaultBase()).url;
+  } finally {
+    Object.assign(globalThis, { location, document, window });
+  }
 }
 
 test('property: share snapshots survive a round trip through the URL alphabet', async () => {
-  const { normalize, encode, decode } = shareScript();
+  const { normalize, encode, decode } = await shareScript();
   const hhmm = (rng) => `${String(gen.int(0, 23)(rng)).padStart(2, '0')}:${String(gen.int(0, 59)(rng)).padStart(2, '0')}`;
   const trip = gen.record({
     t: gen.string('行程abc XYZ-_.', 20),
@@ -97,7 +72,7 @@ test('property: share snapshots survive a round trip through the URL alphabet', 
 });
 
 test('property: only real calendar dates in the export format are accepted (escaped digit classes)', async () => {
-  const { validDate } = shareScript();
+  const { validDate } = await shareScript();
   const years = gen.int(1900, 2100);
   const months = gen.int(0, 13);
   const days = gen.int(0, 32);
@@ -117,7 +92,7 @@ test('property: only real calendar dates in the export format are accepted (esca
 });
 
 test('property: activity times are validated with real digit classes', async () => {
-  const { normalize } = shareScript();
+  const { normalize } = await shareScript();
   const hours = gen.int(0, 25);
   const minutes = gen.int(0, 61);
   await check('activity time', gen.record({ hours, minutes }), async ({ hours: h, minutes: m }) => {
@@ -133,19 +108,21 @@ test('property: a share link always uses the deployed origin when the page is ht
   const host = gen.oneOf('trip.example.com', 'share.example.cn', 'x.y', 'my-trips.example.org');
   const scheme = gen.frequency([4, 'https:'], [1, 'http:']);
   const stored = gen.string('https://old.example.com/index.html', 32);
+  const api = await shareScript();
   await check('deployed origin', gen.record({ host, scheme, stored }), async ({ host: name, scheme: protocol, stored: saved }) => {
     const origin = `${protocol}//${name}`;
     const href = `${origin}/index.html`;
-    assert.equal(new URL(sharedLink(href, saved)).origin, origin, 'deployed pages must share their own origin');
-    const fallback = sharedLink('file:///C:/trip/index.html', 'https://saved.example.test/index.html');
+    assert.equal(new URL(sharedLink(api, href, saved)).origin, origin, 'deployed pages must share their own origin');
+    const fallback = sharedLink(api, 'file:///C:/trip/index.html', 'https://saved.example.test/index.html');
     assert.equal(new URL(fallback).origin, 'https://saved.example.test');
-    assert.ok(sharedLink('file:///C:/trip/index.html', '').startsWith('file:///C:/trip/share.html'));
+    assert.ok(sharedLink(api, 'file:///C:/trip/index.html', '').startsWith('file:///C:/trip/share.html'));
   }, { runs: 60 });
-  await throwMutant('49eb048', () => {
-    const link = sharedLink('https://trip.example.test/index.html', 'https://obsolete.example.test/index.html', {
+  await rejectMutant('49eb048', async () => {
+    const mutant = await shareScript({
       id: '49eb048', before: "location.protocol === 'http:' || location.protocol === 'https:' ? location.origin + '/'",
       after: "false ? location.origin + '/'",
     });
+    const link = sharedLink(mutant, 'https://trip.example.test/index.html', 'https://obsolete.example.test/index.html');
     assert.equal(new URL(link).origin, 'https://trip.example.test');
   });
 });
@@ -171,17 +148,17 @@ test('property: the login artwork always resolves relative to its stylesheet', a
 });
 
 test('property: imported sharing code keeps digit escapes and remains executable', async () => {
-  const rule = (changes) => {
-    const api = shareScript(changes);
+  const rule = async (changes) => {
+    const api = await shareScript(changes);
     assert.equal(api.validDate('2030-02-28'), true);
     const raw = { v: 1, t: '旅行', d: '京都', c: 1, p: true, a: [[0, '09:30', '散步']] };
     assert.equal(api.decode(api.encode(api.normalize(raw))).a[0][1], '09:30');
   };
-  rule();
-  await throwMutant('2a2b746-digits', () => rule({ id: '2a2b746-digits',
+  await rule();
+  await rejectMutant('2a2b746-digits', () => rule({ id: '2a2b746-digits',
     before: '/^\\d{4}-\\d{2}-\\d{2}$/', after: '/^d{4}-d{2}-d{2}$/',
   }));
-  await rejectMutant('2a2b746-parse', async () => rule({ id: '2a2b746-parse',
+  await rejectMutant('2a2b746-parse', () => rule({ id: '2a2b746-parse',
     before: "btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_')", after: "btoa(binary).replace(/+/g, '-').replace(///g, '_')",
   }), { name: 'SyntaxError' });
 });

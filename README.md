@@ -1,6 +1,6 @@
 # 行程有谱（Tripwise）
 
-行程有谱提供行程、每日安排、待办、行李、预算、预订、日记、同行人和收藏管理，并包含用户网页、管理后台、分享页、OIDC SSO 与可选的 AI 行程助手。服务端使用 **Node.js ≥22**，业务数据保存在 **PostgreSQL（默认）或 MySQL**，运行时依赖只有数据库驱动 `pg` 与 `mysql2`；前端为原生 HTML/CSS/JavaScript，无需构建。
+行程有谱提供行程、每日安排、待办、行李、预算、预订、日记、同行人和收藏管理，并包含用户网页、管理后台、分享页、OIDC SSO 与可选的 AI 行程助手。服务端使用 **Node.js ≥22**，业务数据保存在 **PostgreSQL（默认）或 MySQL**，运行时依赖只有数据库驱动 `pg` 与 `mysql2`；三个网页用 **Vue 3** 编写，由 Vite 构建成静态文件，服务端直接提供构建结果。
 
 同一个 Node 服务、同一个端口提供全部页面与 API，默认监听 `0.0.0.0:17652`：
 
@@ -26,9 +26,12 @@ DATA_DIR：只放自动生成的开发 JWT 密钥与面板设置加密密钥
 ```sh
 cp .env.example .env
 # 编辑 .env：设置 DATABASE_URL 与 JWT_SECRET。其它业务设置稍后在管理后台填写。
-npm ci --omit=dev
+npm ci
+npm run build
 node --env-file=.env src/server.js
 ```
+
+`npm run build` 把 `web/` 里的网页构建到 `web/dist`，更新代码后需要重新执行，构建需要 Node.js ≥22.12；没有构建时 API 可用，网页打不开，启动日志会提示。构建完成后可用 `npm prune --omit=dev` 去掉构建工具。
 
 PowerShell 可用 `Copy-Item .env.example .env` 复制模板。打开 `http://localhost:17652`，管理后台为 `http://localhost:17652/admin`。
 
@@ -159,7 +162,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## Web 与移动端兼容
 
-HTTP(S) 网页默认连接同源 API；服务不可达时显示“未连接服务”。离线演示仅通过 `?demo=1`、本地 `file://` 或用户明确选择启用。分享页读取链接中明确选择的行程快照，不包含预订确认号、费用明细、日记、同行人或账号会话。详见 [Web 连接与登录](docs/web.md)。
+HTTP(S) 网页默认连接同源 API；服务不可达时显示“未连接服务”。离线演示仅通过 `?demo=1`、直接打开 `web/dist` 里的网页文件（`file://`）或用户明确选择启用。分享页读取链接中明确选择的行程快照，不包含预订确认号、费用明细、日记、同行人或账号会话。详见 [Web 连接与登录](docs/web.md)。
 
 Flutter / HarmonyOS 继续使用现有 `/api/*`：目的地与行程数据保持既有字段，公开用户信息新增 `role`。客户端可用 `GET /api/auth/config` 获取有效登录方式。服务端开关对所有客户端生效；关闭密码、注册或华为后，相应旧客户端请求会收到 `403 login_method_disabled`。仅支持密码或华为登录的 App 需接入 OIDC 浏览器回跳和一次性码兑换后才能在只保留 SSO 的部署中重新登录。
 
@@ -263,6 +266,8 @@ POST   /api/ai/itinerary                         Bearer，{prompt,locale} → {i
 - [项目协作与提交规则](AGENTS.md)
 
 ```sh
+npm run build  # 构建三个网页到 web/dist
+npm run dev:web # 修改网页时用的 Vite 开发服务，/api 转发到本机 17652 端口的服务
 npm test       # node:test + smoke；需要 TEST_DATABASE_URL（PostgreSQL 或 MySQL 管理员连接串），每个测试建独立库
 npm run smoke # 单独运行端到端冒烟测试，不调用外部模型
 ```
