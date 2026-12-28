@@ -39,6 +39,7 @@ web/dist/             Build output, not in git
 - Views are Vue templates. Interpolation escapes every value; **`v-html` is allowed only for the constant icon paths** in `src/shared/BaseIcon.vue`.
 - State shared by a page lives in its `store.js` (`reactive`). Drafts used by one form stay inside that component. Never put a second token store beside `TW`.
 - Handlers are `@click` / `@submit` in the component. `data-act` / `data-action` / `data-nav` attributes stay on controls as stable hooks for tests; they carry no behaviour.
+- Document-level click listeners that inspect `event.target` run in the capture phase. A component handler may redraw the page before the event bubbles, and `target.closest()` then sees a detached element.
 - A request that finishes after the route, the account or the edited record changed must not write into the new screen. Compare the sequence number or owner taken before `await`.
 - API access only via `window.TW` (`TW.get/post/put/del`, `TW.login`, `TW.authConfig`, `TW.admin.*`). Errors are `TW.ApiError` with `{ status, code, message }` mapped from `{ error, error_description }`.
 - Session `{ access_token, refresh_token, expires_at, user }` lives in `localStorage` under `tw.session.*`; 401 triggers a single refresh then `onAuthLost`.
