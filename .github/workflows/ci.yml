@@ -79,6 +79,7 @@ jobs:
         with:
           node-version-file: .node-version
       - run: npm ci --no-audit --no-fund
+      - run: npm run build
       - run: npx --no-install playwright install --with-deps chromium
       - name: Run browser tests against the application and local AI stub
         run: npx --no-install playwright test

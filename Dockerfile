@@ -1,4 +1,13 @@
 ARG NODE_VERSION=26.12.1
+
+# 网页（Vue）在构建机自己的架构上打包一次，产物与架构无关；构建工具不进运行镜像。
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS web
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./web/
+RUN npm run build
+
 FROM node:${NODE_VERSION}-bookworm-slim
 
 ARG APP_VERSION=dev
@@ -22,9 +31,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY src/ ./src/
-COPY web/ ./web/
+COPY --from=web /build/web/dist/ ./web/dist/
+# src/catalog.js 与 src/routes/trips.js 直接读取这两个文件，必须随镜像发布。
+COPY web/assets/destinations.js web/assets/planning.js ./web/assets/
 # C2 提供 grant-admin.js；白名单中的 ci-backend.sh 保证 C2 合并前目录非空。
-# src/catalog.js 读取 web/assets/destinations.js，所以 web/ 必须随镜像发布。
 COPY scripts/ ./scripts/
 COPY --chmod=0755 docker-entrypoint.sh ./docker-entrypoint.sh
 RUN command -v setpriv

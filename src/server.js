@@ -1,6 +1,8 @@
 'use strict';
 
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const { URL } = require('url');
 const config = require('./config');
 const { Router } = require('./router');
@@ -220,6 +222,9 @@ async function main() {
     console.log(`[tripwise-server] listening on http://localhost:${server.address().port}`);
     console.log(`[tripwise-server] authMode=local`);
     console.log(`[tripwise-server] store=sql`);
+    if (!fs.existsSync(path.join(config.webDir, 'index.html'))) {
+      console.warn('[tripwise-server] 网页还没有构建，打开首页会是 404。请先运行 npm install 和 npm run build');
+    }
   });
 }
 
