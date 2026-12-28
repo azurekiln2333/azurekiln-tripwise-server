@@ -248,7 +248,8 @@ test('the built pages open straight from disk as an offline demo', async ({ page
   await page.locator('[data-go="trips"]:visible').first().click();
   await expect(page.locator('.trip-card').first()).toBeVisible();
   await page.goto(file('admin.html'));
-  await expect(page.locator('#admin-auth')).toContainText('管理后台登录');
+  // 同一浏览器里的 file:// 页面共用演示会话，这个演示账号是管理员，直接进入后台。
+  await expect(page.locator('#admin-shell .admin-metrics')).toBeVisible();
   await page.goto(file('share.html'));
   await expect(page.getByRole('heading', { name: '从一段行程开始分享' })).toBeVisible();
 });
