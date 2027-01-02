@@ -116,6 +116,27 @@ test('saved API origins are added to connect-src only', async () => {
   } finally { await trusted.stop(); }
 });
 
+test('saved image origins are added to img-src only and deduplicated', async () => {
+  const trusted = await startServer({}, {
+    settings: {
+      access: { webImageOrigins: ['https://dimg04.c-ctrip.com', 'https://img.alicdn.com'] },
+      ota: { imageOrigins: ['https://img.alicdn.com', 'https://gw.alicdn.com'] },
+    },
+  });
+  try {
+    for (const page of ['/', '/admin', '/share', '/?img=https://evil.example.test']) {
+      const csp = (await fetch(trusted.base + page)).headers.get('content-security-policy');
+      assert.equal(
+        (csp.match(/img-src[^;]*/) || [''])[0],
+        "img-src 'self' data: blob: https://dimg04.c-ctrip.com https://img.alicdn.com https://gw.alicdn.com",
+        page,
+      );
+      assert.match(csp, /connect-src 'self'(;|$)/, page);
+      assert.ok(!csp.includes('evil.example.test'), page);
+    }
+  } finally { await trusted.stop(); }
+});
+
 test('obsolete origin environment variables are ignored even when malformed', async () => {
   const isolated = await startServer({ WEB_API_ORIGINS: 'https://user:dummy@api.example.test/path', CORS_ORIGINS: 'not an origin' });
   try {

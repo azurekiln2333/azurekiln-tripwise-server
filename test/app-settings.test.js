@@ -62,7 +62,7 @@ test('settings defaults fill old data additively and preserve saved and unknown 
   assert.equal(migrated.settings.ai.model, 'saved-model');
   assert.equal(migrated.settings.ai.baseUrl, 'https://api.openai.com/v1');
   assert.equal(migrated.settings.ai.futureField, 'preserved');
-  assert.deepEqual(migrated.settings.access, { corsOrigins: ['https://web.example.test'], webApiOrigins: [], updatedAt: null });
+  assert.deepEqual(migrated.settings.access, { corsOrigins: ['https://web.example.test'], webApiOrigins: [], webImageOrigins: [], updatedAt: null });
   assert.deepEqual(migrated.settings.huawei, appSettings.DEFAULTS.huawei);
   assert.deepEqual(migrated.settings.sessions, { accessTokenTtl: 7200, refreshTokenTtl: 2592000, updatedAt: null });
   assert.equal(migrated.destinations.length, 6);
@@ -74,10 +74,13 @@ test('unconfigured integrations are unavailable and getters return defensive cop
   assert.equal(appSettings.huawei(), null);
   assert.deepEqual(appSettings.corsOrigins(), []);
   assert.deepEqual(appSettings.webApiOrigins(), []);
+  assert.deepEqual(appSettings.webImageOrigins(), []);
   assert.deepEqual(appSettings.ttl(), { accessTokenTtl: 7200, refreshTokenTtl: 2592000 });
   const access = appSettings.get('access');
   access.webApiOrigins.push('https://unexpected.example');
+  access.webImageOrigins.push('https://unexpected-img.example');
   assert.deepEqual(appSettings.webApiOrigins(), []);
+  assert.deepEqual(appSettings.webImageOrigins(), []);
   assert.equal(appSettings.sanitize('ai').hasApiKey, false);
   assert.equal(appSettings.sanitize('huawei').configured, false);
 });
@@ -153,15 +156,21 @@ test('origin lists normalize, deduplicate and keep CORS and CSP independent', ()
   assert.deepEqual(appSettings.save('access', {
     corsOrigins: [' HTTPS://WEB.example.test:443/ ', 'https://web.example.test'],
     webApiOrigins: ['http://127.0.0.1:1234/'],
-  }), { corsOrigins: ['https://web.example.test'], webApiOrigins: ['http://127.0.0.1:1234'] });
+    webImageOrigins: ['https://dimg04.c-ctrip.com/', 'https://dimg04.c-ctrip.com'],
+  }), {
+    corsOrigins: ['https://web.example.test'],
+    webApiOrigins: ['http://127.0.0.1:1234'],
+    webImageOrigins: ['https://dimg04.c-ctrip.com'],
+  });
   appSettings.save('access', { corsOrigins: [] });
   assert.deepEqual(appSettings.corsOrigins(), []);
   assert.deepEqual(appSettings.webApiOrigins(), ['http://127.0.0.1:1234']);
+  assert.deepEqual(appSettings.webImageOrigins(), ['https://dimg04.c-ctrip.com']);
 });
 
 test('origin lists reject malformed values, more than 50 items and non-arrays', () => {
   if (!database) return;
-  for (const field of ['corsOrigins', 'webApiOrigins']) {
+  for (const field of ['corsOrigins', 'webApiOrigins', 'webImageOrigins']) {
     for (const value of ['https://web.example.test', null, [false], ['*'], ['https://*.example.test'], ['https://user:dummy@web.example.test'], ['https://web.example.test/path'], ['https://web.example.test?key=dummy'], ['https://web.example.test/#hash'], Array(51).fill('https://web.example.test')]) invalid('access', { [field]: value }, field);
   }
 });
@@ -271,8 +280,9 @@ test('admin settings routes guard all writes/tests and GET preserves compatibili
   if (!databaseOrSkip(t)) return;
   const { api, admin, user } = await integration(t);
   for (const [method, pathname] of [
-    ...['ai', 'huawei', 'access', 'sessions'].map((group) => ['PUT', `/api/admin/settings/${group}`]),
+    ...['ai', 'huawei', 'access', 'sessions', 'ota'].map((group) => ['PUT', `/api/admin/settings/${group}`]),
     ['POST', '/api/admin/settings/ai/test'],
+    ['POST', '/api/admin/settings/ota/test'],
   ]) {
     assert.equal((await api(method, pathname, {})).status, 401);
     assert.equal((await api(method, pathname, {}, user.access_token)).status, 403);
@@ -282,7 +292,12 @@ test('admin settings routes guard all writes/tests and GET preserves compatibili
   assert.equal(response.data.authMode, 'local');
   assert.equal(response.data.huaweiConfigured, false);
   assert.deepEqual(response.data.sessions, { accessTokenTtl: 7200, refreshTokenTtl: 2592000 });
-  assert.deepEqual(response.data.access, { corsOrigins: [], webApiOrigins: [] });
+  assert.deepEqual(response.data.access, { corsOrigins: [], webApiOrigins: [], webImageOrigins: [] });
+  assert.equal(response.data.ota.ctripEnabled, false);
+  assert.equal(response.data.ota.fliggyEnabled, false);
+  assert.equal(response.data.ota.rail12306Enabled, true);
+  assert.equal(response.data.ota.hasCtripApiKey, false);
+  assert.equal(response.data.ota.hasFliggyAppSecret, false);
   assert.equal(response.data.ai.baseUrlHost, 'api.openai.com');
   assert.equal(response.data.ai.hasApiKey, false);
   assert.equal(response.data.ai.timeoutMs, 60000);

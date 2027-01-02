@@ -24,7 +24,7 @@
  * TEXT / LONGTEXT 也是没有长度上限的（MySQL 的 TEXT 只有 64KB，装不下带日记的行程）。
  */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 // tw_meta 必须先于版本查询存在（幂等），单独导出供 migrate() 在事务外预建。
 const META = {
@@ -129,9 +129,48 @@ const MYSQL = [
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
 ];
 
+const POSTGRES_V2 = [
+  `CREATE TABLE IF NOT EXISTS tw_outbound_clicks (
+     click_id VARCHAR(64) PRIMARY KEY,
+     channel VARCHAR(32) NOT NULL,
+     hotel_id VARCHAR(128) NOT NULL,
+     reference_price NUMERIC(12, 2),
+     currency VARCHAR(16) NOT NULL DEFAULT 'CNY',
+     client_type VARCHAR(32) NOT NULL,
+     user_id VARCHAR(64),
+     session_id VARCHAR(128),
+     disclaimer_version VARCHAR(32) NOT NULL,
+     target_url TEXT NOT NULL,
+     meta TEXT,
+     created_at VARCHAR(40) NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS tw_outbound_clicks_created_at_idx ON tw_outbound_clicks (created_at)`,
+  `CREATE INDEX IF NOT EXISTS tw_outbound_clicks_channel_idx ON tw_outbound_clicks (channel)`,
+];
+
+const MYSQL_V2 = [
+  `CREATE TABLE IF NOT EXISTS tw_outbound_clicks (
+     click_id VARCHAR(64) PRIMARY KEY,
+     channel VARCHAR(32) NOT NULL,
+     hotel_id VARCHAR(128) NOT NULL,
+     reference_price DECIMAL(12, 2),
+     currency VARCHAR(16) NOT NULL DEFAULT 'CNY',
+     client_type VARCHAR(32) NOT NULL,
+     user_id VARCHAR(64),
+     session_id VARCHAR(128),
+     disclaimer_version VARCHAR(32) NOT NULL,
+     target_url LONGTEXT NOT NULL,
+     meta LONGTEXT,
+     created_at VARCHAR(40) NOT NULL,
+     KEY tw_outbound_clicks_created_at_idx (created_at),
+     KEY tw_outbound_clicks_channel_idx (channel)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`,
+];
+
 /** 版本化迁移：版本号只增不减，每步可重复执行（CREATE ... IF NOT EXISTS）。 */
 const MIGRATIONS = [
   { version: 1, postgres: POSTGRES, mysql: MYSQL },
+  { version: 2, postgres: POSTGRES_V2, mysql: MYSQL_V2 },
 ];
 
 module.exports = { SCHEMA_VERSION, MIGRATIONS, META };

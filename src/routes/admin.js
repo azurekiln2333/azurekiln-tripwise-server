@@ -365,6 +365,7 @@ function getSettings(ctx) {
     sso: sanitizedSso(stored, settings.getSsoStatus().configured), callbackUrl: callbackUrlFor(ctx.req, stored),
     ai: { ...ai, baseUrlHost }, huawei,
     access: appSettings.sanitize('access'), sessions: appSettings.sanitize('sessions'),
+    ota: appSettings.sanitize('ota'),
     huaweiConfigured: huawei.configured,
     authMode: 'local',
   });

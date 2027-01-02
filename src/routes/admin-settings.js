@@ -2,6 +2,7 @@
 
 const auth = require('../auth');
 const appSettings = require('../app-settings');
+const otaGateway = require('../ota');
 
 function handler(run) {
   return auth.requireAdmin(async (ctx) => {
@@ -32,14 +33,23 @@ async function testAi(ctx) {
   }
 }
 
+async function testOta(ctx) {
+  const draft = appSettings.validate('ota', ctx.body);
+  const channel = ctx.body && typeof ctx.body.channel === 'string' ? ctx.body.channel.trim() : 'all';
+  const result = await otaGateway.testConnectivity(draft, channel || 'all');
+  return ctx.json(200, result);
+}
+
 function registerRoutes(router) {
-  for (const group of ['ai', 'huawei', 'access', 'sessions']) {
+  for (const group of ['ai', 'huawei', 'access', 'sessions', 'ota']) {
     router.put(`/api/admin/settings/${group}`, handler((ctx) => {
       const saved = appSettings.save(group, ctx.body, ctx.auth.user);
+      if (group === 'ota') otaGateway.resetRuntimeState();
       return ctx.json(200, { [group]: saved });
     }));
   }
   router.post('/api/admin/settings/ai/test', handler(testAi));
+  router.post('/api/admin/settings/ota/test', handler(testOta));
 }
 
 module.exports = { registerRoutes };

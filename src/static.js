@@ -16,10 +16,13 @@ const MIME = {
 let cspCache;
 function contentSecurityPolicy() {
   const access = appSettings.get('access');
-  const key = JSON.stringify([access.updatedAt, access.webApiOrigins]);
+  const ota = appSettings.get('ota');
+  const imageOrigins = [...new Set([...(access.webImageOrigins || []), ...(ota.imageOrigins || [])])];
+  const key = JSON.stringify([access.updatedAt, access.webApiOrigins, access.webImageOrigins, ota.updatedAt, ota.imageOrigins]);
   if (!cspCache || cspCache.key !== key) {
     cspCache = { key, value: [
-      "default-src 'self'", "img-src 'self' data: blob:",
+      "default-src 'self'",
+      ["img-src 'self' data: blob:", ...imageOrigins].join(' '),
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       ["connect-src 'self'", ...access.webApiOrigins].join(' '),
@@ -85,4 +88,4 @@ function serveStatic(req, res, pathname) {
   return true;
 }
 
-module.exports = { serveStatic };
+module.exports = { serveStatic, contentSecurityPolicy };

@@ -32,6 +32,7 @@ require('./routes/admin').registerRoutes(router);
 require('./routes/oidc').registerRoutes(router);
 require('./routes/admin-sso').registerRoutes(router);
 require('./routes/admin-settings').registerRoutes(router);
+require('./routes/ota').registerRoutes(router);
 
 function cors(req, res) {
   const origins = appSettings.corsOrigins();

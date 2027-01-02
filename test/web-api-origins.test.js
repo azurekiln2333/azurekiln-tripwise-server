@@ -42,4 +42,9 @@ test('invalid origin errors never echo the rejected value', () => {
     assert.ok(!error.message.includes('dummy-private-value'));
     return true;
   });
+  assert.throws(() => parseWebApiOrigins(['https://*.c-ctrip.com'], 'webImageOrigins'), (error) => {
+    assert.equal(error.code, 'invalid_request');
+    assert.ok(Boolean(error.fields.webImageOrigins));
+    return true;
+  });
 });
