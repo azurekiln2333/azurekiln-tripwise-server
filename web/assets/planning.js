@@ -566,10 +566,173 @@
     return trip;
   }
 
+  // ---------- 12306 铁路节点识别与合规辅助 ----------
+  const RAIL_OFFICIAL_URL = 'https://www.12306.cn/';
+  const RAIL_DISCLAIMER = '时刻与车次信息由用户手动录入，仅供参考，请以中国铁路 12306 官方发布为准。本平台仅提供中立官方跳转，不提供代购、抢票、数据抓取或账号代登服务。';
+  const RAIL_TRAIN_NO_RE = /^[GDCZTKYS]\d+/i;
+  const RAIL_KEYWORD_RE = /高铁|动车|火车|铁路|城际|12306/;
+  const RAIL_LOCATION_TAGS = new Set(['highSpeedRail', 'railStation']);
+
+  function isRailActivity(activity) {
+    if (!isPlainObject(activity) || activity.type !== 'transport') return false;
+    if (activity.locationTag && RAIL_LOCATION_TAGS.has(String(activity.locationTag).trim())) return true;
+    const vehicle = trimmed(activity.vehicleNumber);
+    if (vehicle && RAIL_TRAIN_NO_RE.test(vehicle)) return true;
+    const title = trimmed(activity.title);
+    const transitMode = trimmed(activity.transitMode);
+    if ((title && RAIL_KEYWORD_RE.test(title)) || (transitMode && RAIL_KEYWORD_RE.test(transitMode))) return true;
+    return false;
+  }
+
+  function railCopyText(trip, activity) {
+    if (!isPlainObject(activity)) return '';
+    const parts = [];
+    const from = trimmed(activity.fromLocation);
+    const to = trimmed(activity.toLocation);
+    const vehicle = trimmed(activity.vehicleNumber);
+    const dep = departureDate(trip, activity);
+    const dateStr = dep ? formatDateParts(dep) : trimmed(activity.departureDate);
+    if (from) parts.push(from);
+    if (to) parts.push(to);
+    if (vehicle) parts.push(vehicle);
+    if (dateStr) parts.push(dateStr);
+    if (!parts.length && trimmed(activity.title)) parts.push(trimmed(activity.title));
+    return parts.join(' ');
+  }
+
+  // ---------- 整数分 AA 分账与结算（与 App TripFinanceService 对齐） ----------
+  function toCents(amount) {
+    const n = Number(amount);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(n * 100);
+  }
+
+  function normalizeCurrency(currency) {
+    const c = trimmed(currency).toUpperCase();
+    return c && CURRENCY_RE.test(c) ? c : 'CNY';
+  }
+
+  /**
+   * 均分金额为整数分，余数按参与人顺序每人 +1 分（与 TripFinanceService.splitEqually 一致）。
+   */
+  function splitEquallyCents(amount, participants) {
+    const people = [];
+    const seen = new Set();
+    if (Array.isArray(participants)) {
+      for (const raw of participants) {
+        const name = trimmed(raw);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        people.push(name);
+      }
+    }
+    const total = toCents(amount);
+    if (!people.length || total <= 0) return [];
+    const base = Math.floor(total / people.length);
+    const remainder = total % people.length;
+    return people.map((member, index) => ({
+      member,
+      amountCents: base + (index < remainder ? 1 : 0),
+    }));
+  }
+
+  /**
+   * 按币种汇总花费、成员实付、成员应摊与 CNY 净余额（分）。
+   */
+  function calculateExpenseBalances(trip, defaultPayer) {
+    const expenses = trip && Array.isArray(trip.expenses) ? trip.expenses : [];
+    const members = trip && Array.isArray(trip.members)
+      ? trip.members.map(trimmed).filter(Boolean) : [];
+    const fallbackPayer = trimmed(defaultPayer) || members[0] || '我';
+
+    const totalByCurrency = {};
+    const paidByCurrency = {};
+    const owedByCurrency = {};
+    const paidCny = {};
+    const owedCny = {};
+
+    for (const exp of expenses) {
+      if (!isPlainObject(exp)) continue;
+      const totalCents = toCents(exp.amount);
+      if (totalCents <= 0) continue;
+      const cur = normalizeCurrency(exp.currency);
+      totalByCurrency[cur] = (totalByCurrency[cur] || 0) + totalCents;
+
+      const payer = trimmed(exp.payer) || fallbackPayer;
+      if (!paidByCurrency[cur]) paidByCurrency[cur] = {};
+      paidByCurrency[cur][payer] = (paidByCurrency[cur][payer] || 0) + totalCents;
+
+      const rawParticipants = Array.isArray(exp.participants) && exp.participants.length
+        ? exp.participants
+        : (members.length ? members : [payer]);
+      const allocations = splitEquallyCents(totalCents / 100, rawParticipants);
+      if (!owedByCurrency[cur]) owedByCurrency[cur] = {};
+      for (const alloc of allocations) {
+        owedByCurrency[cur][alloc.member] = (owedByCurrency[cur][alloc.member] || 0) + alloc.amountCents;
+      }
+
+      if (cur === 'CNY') {
+        paidCny[payer] = (paidCny[payer] || 0) + totalCents;
+        for (const alloc of allocations) {
+          owedCny[alloc.member] = (owedCny[alloc.member] || 0) + alloc.amountCents;
+        }
+      }
+    }
+
+    const people = Array.from(new Set([...Object.keys(paidCny), ...Object.keys(owedCny)]));
+    const balancesCny = {};
+    for (const person of people) {
+      balancesCny[person] = (paidCny[person] || 0) - (owedCny[person] || 0);
+    }
+
+    return {
+      totalByCurrency,
+      paidByCurrency,
+      owedByCurrency,
+      paidCny,
+      owedCny,
+      balancesCny,
+      settlements: calculateSettlements(balancesCny),
+    };
+  }
+
+  /**
+   * 贪心匹配欠款人与收款人，生成整数分转账建议（与 TripFinanceService.suggestions 一致）。
+   */
+  function calculateSettlements(balances) {
+    if (!isPlainObject(balances)) return [];
+    const debtors = [];
+    const creditors = [];
+    for (const [person, net] of Object.entries(balances)) {
+      if (net < 0) debtors.push({ person, amount: -net });
+      else if (net > 0) creditors.push({ person, amount: net });
+    }
+    const result = [];
+    let dIdx = 0;
+    let cIdx = 0;
+    while (dIdx < debtors.length && cIdx < creditors.length) {
+      const debtor = debtors[dIdx];
+      const creditor = creditors[cIdx];
+      const amountCents = Math.min(debtor.amount, creditor.amount);
+      if (amountCents > 0) {
+        result.push({ from: debtor.person, to: creditor.person, amountCents });
+      }
+      debtor.amount -= amountCents;
+      creditor.amount -= amountCents;
+      if (debtor.amount === 0) dIdx += 1;
+      if (creditor.amount === 0) cIdx += 1;
+    }
+    return result;
+  }
+
   const api = {
     ACTIVITY_TYPES,
     LOCATION_TAGS,
     LOCATION_TAG_LABELS,
+    RAIL_OFFICIAL_URL,
+    RAIL_DISCLAIMER,
+    RAIL_TRAIN_NO_RE,
+    RAIL_KEYWORD_RE,
     addDaysISO,
     dayOffset,
     tripDayCount,
@@ -585,6 +748,13 @@
     cleanDayActivityOrder,
     shiftTransportDates,
     swapTripDays,
+    isRailActivity,
+    railCopyText,
+    toCents,
+    normalizeCurrency,
+    splitEquallyCents,
+    calculateExpenseBalances,
+    calculateSettlements,
   };
 
   if (typeof module === 'object' && module && module.exports) {

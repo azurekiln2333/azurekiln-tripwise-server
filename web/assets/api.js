@@ -1236,17 +1236,79 @@
   }));
 
   // expenses
+  const EXPENSE_CURRENCY_RE = /^[A-Z]{1,8}$/;
+  function normalizeDemoExpense(body, partial) {
+    const out = {};
+    if (!partial || body.title !== undefined) {
+      const title = str(body.title);
+      if (!title) return { error: '请填写花费项目' };
+      out.title = title;
+    }
+    if (!partial || body.amount !== undefined) {
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return { error: '金额需为大于 0 的数字' };
+      out.amount = amount;
+    }
+    if (!partial || body.category !== undefined) {
+      const category = str(body.category) || 'other';
+      if (!EXPENSE_CATEGORIES.includes(category)) return { error: '花费分类无效' };
+      out.category = category;
+    }
+    if (body.payer !== undefined) {
+      if (body.payer === null || body.payer === '') out.payer = null;
+      else if (typeof body.payer !== 'string') return { error: '付款人格式无效' };
+      else out.payer = body.payer.trim().slice(0, 40) || null;
+    }
+    if (body.participants !== undefined) {
+      if (body.participants === null) out.participants = null;
+      else if (!Array.isArray(body.participants) || body.participants.some((p) => typeof p !== 'string')) {
+        return { error: '参与分摊成员必须是字符串数组' };
+      } else {
+        const cleaned = Array.from(new Set(body.participants.map((p) => p.trim()).filter(Boolean)));
+        out.participants = cleaned.length ? cleaned : null;
+      }
+    }
+    if (body.currency !== undefined) {
+      if (body.currency === null || body.currency === '') out.currency = null;
+      else if (typeof body.currency !== 'string') return { error: '币种格式无效' };
+      else {
+        const cur = body.currency.trim().toUpperCase();
+        if (!cur) out.currency = null;
+        else if (!EXPENSE_CURRENCY_RE.test(cur)) return { error: '币种需为 1–8 位大写字母代码' };
+        else out.currency = cur;
+      }
+    }
+    return { value: out };
+  }
   on('POST', '/api/trips/:id/expenses', withTrip(({ body }, trip) => {
-    const title = str(body.title);
-    const amount = Number(body.amount);
-    const category = str(body.category) || 'other';
-    if (!title) return bad('请填写花费项目');
-    if (!Number.isFinite(amount) || amount <= 0) return bad('金额需为大于 0 的数字');
-    if (!EXPENSE_CATEGORIES.includes(category)) return bad('花费分类无效');
-    const expense = { id: uid(), title, amount, category };
+    const parsed = normalizeDemoExpense(body, false);
+    if (parsed.error) return bad(parsed.error);
+    const v = parsed.value;
+    const expense = { id: uid(), title: v.title, amount: v.amount, category: v.category };
+    if (v.payer) expense.payer = v.payer;
+    if (v.participants) expense.participants = v.participants;
+    if (v.currency) expense.currency = v.currency;
     trip.expenses.push(expense);
     touch(trip);
     return reply(201, { expense });
+  }));
+  on('PUT', '/api/trips/:id/expenses/:eid', withTrip(({ body, params }, trip) => {
+    const expense = trip.expenses.find((e) => e.id === params.eid);
+    if (!expense) return notFound('花费记录不存在');
+    const parsed = normalizeDemoExpense(body, true);
+    if (parsed.error) return bad(parsed.error);
+    const v = parsed.value;
+    if (v.title !== undefined) expense.title = v.title;
+    if (v.amount !== undefined) expense.amount = v.amount;
+    if (v.category !== undefined) expense.category = v.category;
+    for (const key of ['payer', 'participants', 'currency']) {
+      if (v[key] !== undefined) {
+        if (v[key] === null) delete expense[key];
+        else expense[key] = v[key];
+      }
+    }
+    touch(trip);
+    return reply(200, { expense });
   }));
   on('DELETE', '/api/trips/:id/expenses/:eid', withTrip(({ params }, trip) => {
     trip.expenses = trip.expenses.filter((e) => e.id !== params.eid);
@@ -1270,6 +1332,15 @@
       end: body.end ? new Date(body.end).toISOString() : null,
       note: str(body.note) || null,
     };
+    if (body.priceCents !== undefined && body.priceCents !== null && body.priceCents !== '') {
+      const cents = Number(body.priceCents);
+      if (!Number.isInteger(cents) || cents < 0) return bad('参考价格无效');
+      booking.priceCents = cents;
+    }
+    if (str(body.currency)) booking.currency = str(body.currency).toUpperCase();
+    if (str(body.sourceProvider)) booking.sourceProvider = str(body.sourceProvider).slice(0, 40);
+    if (str(body.hotelId)) booking.hotelId = str(body.hotelId).slice(0, 128);
+    if (str(body.outboundUrl)) booking.outboundUrl = str(body.outboundUrl).slice(0, 1000);
     trip.bookings.push(booking);
     trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
     touch(trip);
@@ -1277,6 +1348,55 @@
   }));
   on('DELETE', '/api/trips/:id/bookings/:bid', withTrip(({ params }, trip) => {
     trip.bookings = trip.bookings.filter((b) => b.id !== params.bid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // prep
+  on('POST', '/api/trips/:id/prep', withTrip(({ body }, trip) => {
+    const title = str(body.title);
+    if (!title) return bad('请填写行前准备内容');
+    if (!Array.isArray(trip.prep)) trip.prep = [];
+    const item = { id: uid(), title: title.slice(0, 100), done: false };
+    trip.prep.push(item);
+    touch(trip);
+    return reply(201, { item });
+  }));
+  on('PUT', '/api/trips/:id/prep/:pid', withTrip(({ body, params }, trip) => {
+    const list = Array.isArray(trip.prep) ? trip.prep : [];
+    const item = list.find((x) => x.id === params.pid);
+    if (!item) return notFound('行前准备项不存在');
+    if (body.title !== undefined && str(body.title)) item.title = str(body.title).slice(0, 100);
+    if (body.done !== undefined) item.done = Boolean(body.done);
+    touch(trip);
+    return reply(200, { item });
+  }));
+  on('DELETE', '/api/trips/:id/prep/:pid', withTrip(({ params }, trip) => {
+    if (Array.isArray(trip.prep)) trip.prep = trip.prep.filter((x) => x.id !== params.pid);
+    touch(trip);
+    return reply(200, { deleted: true });
+  }));
+
+  // documents
+  const DOC_CATEGORIES = ['passport', 'visa', 'insurance', 'ticket', 'hotel', 'other'];
+  on('POST', '/api/trips/:id/documents', withTrip(({ body }, trip) => {
+    const title = str(body.title);
+    if (!title) return bad('请填写文档名称');
+    const category = str(body.category) || 'other';
+    if (!DOC_CATEGORIES.includes(category)) return bad('文档分类无效');
+    if (!Array.isArray(trip.documents)) trip.documents = [];
+    const doc = {
+      id: uid(), title: title.slice(0, 80), category,
+      docNo: str(body.docNo).slice(0, 80) || null,
+      note: str(body.note).slice(0, 200) || null,
+      createdAt: nowIso(),
+    };
+    trip.documents.push(doc);
+    touch(trip);
+    return reply(201, { document: doc });
+  }));
+  on('DELETE', '/api/trips/:id/documents/:did', withTrip(({ params }, trip) => {
+    if (Array.isArray(trip.documents)) trip.documents = trip.documents.filter((x) => x.id !== params.did);
     touch(trip);
     return reply(200, { deleted: true });
   }));

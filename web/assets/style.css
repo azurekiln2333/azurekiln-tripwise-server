@@ -922,3 +922,333 @@ details.ticket-box { margin-top: 8px; border: 1px solid var(--line); border-radi
 .ai-edit-activity { display: grid; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .ai-edit-fields { display: grid; grid-template-columns: minmax(96px, 120px) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 479px) { .ai-edit-fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* ============================ Wave 2: 12306 rail redirect card ============================ */
+.rail-12306-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  display: grid;
+  gap: 10px;
+}
+.rail-12306-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.rail-12306-head .od-icon { --od-icon-size: 16px; color: var(--brand); }
+.rail-12306-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rail-12306-actions .btn { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.rail-12306-disclaimer {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.rail-form-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.rail-form-hint .od-icon { --od-icon-size: 15px; flex: 0 0 auto; margin-top: 2px; color: var(--ink-2); }
+
+/* ============================ Wave 2: sub-segments & docs ============================ */
+.sub-seg { margin-bottom: 20px; }
+.sub-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.doc-item { align-items: flex-start; gap: 12px; }
+.doc-item .od-fill { display: grid; gap: 2px; }
+
+/* ============================ Wave 2: AA split & settlements ============================ */
+.aa-split-card { display: grid; gap: 16px; }
+.aa-balances { display: grid; gap: 10px; }
+.aa-balance-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.aa-balance-row .od-fill { display: grid; gap: 2px; min-width: 0; }
+.aa-net { font-size: 13px; font-weight: 700; white-space: nowrap; color: var(--muted); }
+.aa-net.is-pos { color: var(--ok); }
+.aa-net.is-neg { color: var(--bad); }
+.aa-settlements { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.aa-settle-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.aa-settle-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 14px;
+}
+.aa-settle-list li .od-icon { --od-icon-size: 14px; vertical-align: -2px; margin: 0 4px; color: var(--muted); }
+.aa-settle-list li strong { font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* ============================ Wave 2: memories cards ============================ */
+.memory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+.memory-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.memory-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.memory-card-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  flex: 1 1 auto;
+}
+.memory-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.memory-card-foot .od-icon { --od-icon-size: 14px; vertical-align: -2px; margin-right: 4px; }
+
+/* ============================ Wave 2: hotel search & detail ============================ */
+.hotel-search-bar {
+  margin-top: 20px;
+  display: grid;
+  gap: 16px;
+}
+.hotel-search-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.hotel-search-submit { display: flex; align-items: flex-end; }
+.hotel-filter-row { align-items: center; gap: 8px; }
+.hotel-filter-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.hotel-notice { margin-top: 16px; }
+.hotel-card { overflow: hidden; padding: 0; }
+.hotel-card .open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.hotel-card .media { position: relative; display: block; width: 100%; overflow: hidden; }
+.hotel-card .media .badge-photo { position: absolute; left: 12px; top: 12px; }
+.hotel-card .body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  flex: 1 1 auto;
+}
+.hotel-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hotel-card-top b { font-size: 16px; line-height: 1.35; }
+.hotel-score {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hotel-card .sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.hotel-card .sub .od-icon { --od-icon-size: 14px; flex: 0 0 auto; }
+.hotel-ch-tag.is-ctrip { border-color: var(--brand); color: var(--brand); }
+.hotel-ch-tag.is-fliggy { border-color: var(--ink-2); color: var(--ink); }
+.hotel-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.hotel-price strong { font-size: 20px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hotel-price small { margin-left: 4px; font-size: 12px; color: var(--muted); }
+.hotel-card-disclaimer {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.hotel-compliance-foot {
+  margin-top: 28px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.hotel-compliance-foot .od-icon { --od-icon-size: 16px; flex: 0 0 auto; margin-top: 1px; }
+
+.hotel-detail-grid {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  align-items: start;
+}
+.hotel-gallery { overflow: hidden; padding: 0; }
+.hotel-gallery-main { width: 100%; overflow: hidden; }
+.hotel-gallery-thumbs {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+.hotel-thumb {
+  flex: 0 0 88px;
+  height: 60px;
+  padding: 0;
+  border-radius: var(--r-sm);
+  border: 2px solid transparent;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.hotel-thumb.is-active { border-color: var(--brand); }
+.hotel-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hotel-detail-price { text-align: right; display: grid; gap: 2px; }
+.hotel-detail-price span { font-size: 12px; color: var(--muted); }
+.hotel-detail-price strong { font-size: 26px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hotel-detail-price small { font-size: 11px; color: var(--muted); }
+.hotel-location-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.hotel-location-box .od-icon { --od-icon-size: 18px; color: var(--brand); margin-top: 2px; flex: 0 0 auto; }
+.hotel-location-box p { margin: 2px 0 0; }
+.hotel-offer-group { display: grid; gap: 12px; }
+.hotel-offer-card {
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hotel-offer-main { flex: 1 1 260px; min-width: 0; }
+.hotel-offer-meta { margin-top: 6px; font-size: 12px; }
+.hotel-offer-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hotel-offer-price { text-align: right; display: grid; gap: 2px; }
+.hotel-offer-price strong { font-size: 20px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hotel-offer-price small { font-size: 11px; color: var(--muted); max-width: 180px; }
+.hotel-compliance-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.hotel-compliance-box .od-icon { --od-icon-size: 16px; flex: 0 0 auto; margin-top: 2px; }
+.hotel-compliance-box p { margin: 0; line-height: 1.5; }
+
+/* ============================ Wave 2: profile page ============================ */
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 959px) {
+  .hotel-search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hotel-filter-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hotel-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .profile-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 559px) {
+  .hotel-search-grid { grid-template-columns: minmax(0, 1fr); }
+  .hotel-filter-controls { grid-template-columns: minmax(0, 1fr); }
+  .hotel-detail-price { text-align: left; }
+  .hotel-offer-price { text-align: left; }
+}
+

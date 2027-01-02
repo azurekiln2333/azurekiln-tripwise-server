@@ -501,22 +501,111 @@ function deletePacking(ctx) {
 
 // ---------- expenses ----------
 
+const EXPENSE_CURRENCY_RE = /^[A-Z]{1,8}$/;
+const OUTBOUND_URL_RE = /^https?:\/\//i;
+
+function normalizeExpenseFields(body, { partial = false } = {}) {
+  const out = {};
+  if (!partial || body.title !== undefined) {
+    const title = str(body.title);
+    if (!title) return { error: '请填写花费项目' };
+    if (title.length > 80) return { error: '花费项目不能超过 80 个字' };
+    out.title = title;
+  }
+  if (!partial || body.amount !== undefined) {
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return { error: '金额需为大于 0 的数字' };
+    out.amount = amount;
+  }
+  if (!partial || body.category !== undefined) {
+    const category = str(body.category) || 'other';
+    if (!EXPENSE_CATEGORIES.includes(category)) return { error: '花费分类无效' };
+    out.category = category;
+  }
+  if (body.payer !== undefined) {
+    if (body.payer === null || body.payer === '') {
+      out.payer = null;
+    } else if (typeof body.payer !== 'string') {
+      return { error: '付款人格式无效' };
+    } else {
+      const payer = body.payer.trim();
+      if (payer.length > 40) return { error: '付款人名称不能超过 40 个字' };
+      out.payer = payer || null;
+    }
+  }
+  if (body.participants !== undefined) {
+    if (body.participants === null) {
+      out.participants = null;
+    } else if (!Array.isArray(body.participants) || body.participants.some((p) => typeof p !== 'string')) {
+      return { error: '参与分摊成员必须是字符串数组' };
+    } else {
+      const seen = new Set();
+      const cleaned = [];
+      for (const raw of body.participants) {
+        const name = raw.trim();
+        if (!name) continue;
+        if (name.length > 40) return { error: '参与成员名称不能超过 40 个字' };
+        if (!seen.has(name)) {
+          seen.add(name);
+          cleaned.push(name);
+        }
+      }
+      out.participants = cleaned.length ? cleaned : null;
+    }
+  }
+  if (body.currency !== undefined) {
+    if (body.currency === null || body.currency === '') {
+      out.currency = null;
+    } else if (typeof body.currency !== 'string') {
+      return { error: '币种格式无效' };
+    } else {
+      const cur = body.currency.trim().toUpperCase();
+      if (!cur) out.currency = null;
+      else if (!EXPENSE_CURRENCY_RE.test(cur)) return { error: '币种需为 1–8 位大写字母代码' };
+      else out.currency = cur;
+    }
+  }
+  return { value: out };
+}
+
 function addExpense(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
   if (tripTooLarge(ctx, trip)) return;
-  const body = ctx.body || {};
-  const title = str(body.title);
-  const amount = Number(body.amount);
-  const category = str(body.category) || 'other';
-  if (!title) return badRequest(ctx, '请填写花费项目');
-  if (!Number.isFinite(amount) || amount <= 0) return badRequest(ctx, '金额需为大于 0 的数字');
-  if (!EXPENSE_CATEGORIES.includes(category)) return badRequest(ctx, '花费分类无效');
-  const expense = { id: crypto.randomUUID(), title, amount, category };
+  const parsed = normalizeExpenseFields(ctx.body || {}, { partial: false });
+  if (parsed.error) return badRequest(ctx, parsed.error);
+  const v = parsed.value;
+  const expense = { id: crypto.randomUUID(), title: v.title, amount: v.amount, category: v.category };
+  if (v.payer) expense.payer = v.payer;
+  if (v.participants) expense.participants = v.participants;
+  if (v.currency) expense.currency = v.currency;
   trip.expenses.push(expense);
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
   ctx.json(201, { expense });
+}
+
+function updateExpense(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
+  const expense = findItem(trip.expenses, ctx.params.expenseId);
+  if (!expense) return ctx.json(404, { error: 'not_found', error_description: '花费记录不存在' });
+  const parsed = normalizeExpenseFields(ctx.body || {}, { partial: true });
+  if (parsed.error) return badRequest(ctx, parsed.error);
+  const v = parsed.value;
+  if (v.title !== undefined) expense.title = v.title;
+  if (v.amount !== undefined) expense.amount = v.amount;
+  if (v.category !== undefined) expense.category = v.category;
+  for (const key of ['payer', 'participants', 'currency']) {
+    if (v[key] !== undefined) {
+      if (v[key] === null) delete expense[key];
+      else expense[key] = v[key];
+    }
+  }
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(200, { expense });
 }
 
 function deleteExpense(ctx) {
@@ -553,6 +642,23 @@ function addBooking(ctx) {
     end: end ? end.toISOString() : null,
     note: str(body.note) || null,
   };
+  if (body.priceCents !== undefined && body.priceCents !== null && body.priceCents !== '') {
+    const cents = Number(body.priceCents);
+    if (!Number.isInteger(cents) || cents < 0) return badRequest(ctx, '参考价格无效');
+    booking.priceCents = cents;
+  }
+  if (body.currency !== undefined && body.currency !== null && body.currency !== '') {
+    const cur = str(body.currency).toUpperCase();
+    if (!EXPENSE_CURRENCY_RE.test(cur)) return badRequest(ctx, '币种无效');
+    booking.currency = cur;
+  }
+  if (str(body.sourceProvider)) booking.sourceProvider = str(body.sourceProvider).slice(0, 40);
+  if (str(body.hotelId)) booking.hotelId = str(body.hotelId).slice(0, 128);
+  if (str(body.outboundUrl)) {
+    const url = str(body.outboundUrl);
+    if (!OUTBOUND_URL_RE.test(url) || url.length > 1000) return badRequest(ctx, '外链地址无效');
+    booking.outboundUrl = url;
+  }
   trip.bookings.push(booking);
   trip.bookings.sort((a, b) => String(a.start || '9999').localeCompare(String(b.start || '9999')));
   trip.updatedAt = new Date().toISOString();
@@ -564,6 +670,89 @@ function deleteBooking(ctx) {
   const trip = tripGuard(ctx);
   if (!trip) return;
   trip.bookings = trip.bookings.filter((b) => b.id !== ctx.params.bookingId);
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(200, { deleted: true });
+}
+
+// ---------- prep (行前准备) ----------
+
+function addPrep(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
+  const title = str((ctx.body || {}).title);
+  if (!title) return badRequest(ctx, '请填写行前准备内容');
+  if (title.length > 100) return badRequest(ctx, '行前准备内容不能超过 100 个字');
+  if (!Array.isArray(trip.prep)) trip.prep = [];
+  const item = { id: crypto.randomUUID(), title, done: false };
+  trip.prep.push(item);
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(201, { item });
+}
+
+function updatePrep(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
+  const list = Array.isArray(trip.prep) ? trip.prep : [];
+  const item = findItem(list, ctx.params.prepId);
+  if (!item) return ctx.json(404, { error: 'not_found', error_description: '行前准备项不存在' });
+  const body = ctx.body || {};
+  if (body.title !== undefined && str(body.title)) item.title = str(body.title).slice(0, 100);
+  if (body.done !== undefined) item.done = Boolean(body.done);
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(200, { item });
+}
+
+function deletePrep(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (Array.isArray(trip.prep)) {
+    trip.prep = trip.prep.filter((p) => p.id !== ctx.params.prepId);
+  }
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(200, { deleted: true });
+}
+
+// ---------- documents (出行文档元数据) ----------
+
+const DOC_CATEGORIES = ['passport', 'visa', 'insurance', 'ticket', 'hotel', 'other'];
+
+function addDocument(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (tripTooLarge(ctx, trip)) return;
+  const body = ctx.body || {};
+  const title = str(body.title);
+  if (!title) return badRequest(ctx, '请填写文档名称');
+  if (title.length > 80) return badRequest(ctx, '文档名称不能超过 80 个字');
+  const category = str(body.category) || 'other';
+  if (!DOC_CATEGORIES.includes(category)) return badRequest(ctx, '文档分类无效');
+  if (!Array.isArray(trip.documents)) trip.documents = [];
+  const doc = {
+    id: crypto.randomUUID(),
+    title,
+    category,
+    docNo: str(body.docNo).slice(0, 80) || null,
+    note: str(body.note).slice(0, 200) || null,
+    createdAt: new Date().toISOString(),
+  };
+  trip.documents.push(doc);
+  trip.updatedAt = new Date().toISOString();
+  db.saveTrip(trip);
+  ctx.json(201, { document: doc });
+}
+
+function deleteDocument(ctx) {
+  const trip = tripGuard(ctx);
+  if (!trip) return;
+  if (Array.isArray(trip.documents)) {
+    trip.documents = trip.documents.filter((d) => d.id !== ctx.params.docId);
+  }
   trip.updatedAt = new Date().toISOString();
   db.saveTrip(trip);
   ctx.json(200, { deleted: true });
@@ -642,13 +831,19 @@ function registerRoutes(router) {
   router.put('/api/trips/:id/packing/:itemId', guard(updatePacking));
   router.delete('/api/trips/:id/packing/:itemId', guard(deletePacking));
   router.post('/api/trips/:id/expenses', guard(addExpense));
+  router.put('/api/trips/:id/expenses/:expenseId', guard(updateExpense));
   router.delete('/api/trips/:id/expenses/:expenseId', guard(deleteExpense));
   router.post('/api/trips/:id/bookings', guard(addBooking));
   router.delete('/api/trips/:id/bookings/:bookingId', guard(deleteBooking));
+  router.post('/api/trips/:id/prep', guard(addPrep));
+  router.put('/api/trips/:id/prep/:prepId', guard(updatePrep));
+  router.delete('/api/trips/:id/prep/:prepId', guard(deletePrep));
+  router.post('/api/trips/:id/documents', guard(addDocument));
+  router.delete('/api/trips/:id/documents/:docId', guard(deleteDocument));
   router.post('/api/trips/:id/journal', guard(addJournal));
   router.delete('/api/trips/:id/journal/:entryId', guard(deleteJournal));
   router.put('/api/trips/:id/members', guard(setMembers));
 }
 
 // C2 管理端复用同一套行程校验与初始化（父 design §6 POST /api/admin/trips）。
-module.exports = { registerRoutes, parseTripBody, newTrip, normalizeActivityInput };
+module.exports = { registerRoutes, parseTripBody, newTrip, normalizeActivityInput, normalizeExpenseFields };
