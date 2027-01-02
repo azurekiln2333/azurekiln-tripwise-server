@@ -135,19 +135,22 @@
   const NAV = [
     { id: 'home', label: '首页', icon: 'home' },
     { id: 'trips', label: '行程', icon: 'suitcase' },
-    { id: 'dests', label: '目的地', icon: 'compass' },
+    { id: 'dests', label: '探索', icon: 'compass' },
+    { id: 'profile', label: '我的', icon: 'user' },
   ];
-  const NAV_OF = { home: 'home', trips: 'trips', trip: 'trips', dests: 'dests', dest: 'dests', ai: 'trips' };
-  const TITLES = { home: '首页', trips: '我的行程', trip: '行程详情', dests: '目的地', dest: '目的地', ai: 'AI 助手' };
+  const NAV_OF = { home: 'home', trips: 'trips', trip: 'trips', dests: 'dests', dest: 'dests', hotels: 'dests', hotel: 'dests', profile: 'profile', ai: 'trips' };
+  const TITLES = { home: '首页', trips: '我的行程', trip: '行程详情', dests: '探索', dest: '目的地', hotels: '酒店比价', hotel: '酒店详情', profile: '我的', ai: 'AI 助手' };
   const TABS = [
     { id: 'plan', label: '安排', icon: 'list' },
-    { id: 'todo', label: '待办', icon: 'checks' },
-    { id: 'pack', label: '行李', icon: 'luggage' },
-    { id: 'budget', label: '预算', icon: 'wallet' },
     { id: 'book', label: '预订', icon: 'ticket' },
-    { id: 'journal', label: '日记', icon: 'book' },
+    { id: 'checklist', label: '清单', icon: 'checks' },
+    { id: 'budget', label: '预算', icon: 'wallet' },
+    { id: 'memories', label: '回忆', icon: 'book' },
     { id: 'members', label: '同行', icon: 'users' },
   ];
+  const DOC_CAT = { passport: '护照证件', visa: '签证', insurance: '旅行保险', ticket: '票务凭证', hotel: '住宿凭证', other: '其他文档' };
+  const EXP_CURRENCIES = ['CNY', 'USD', 'JPY', 'EUR', 'HKD', 'GBP', 'THB'];
+  const QUICK_PREP = ['检查护照有效期（6 个月以上）', '购买境外/国内旅行保险', '开通国际漫游或购买当地流量卡', '打印酒店与机票行程单', '核对目的地天气与穿衣'];
   const TAG_FILTERS = ['全部', '美食', '人文', '自然', '海岛', '慢生活', '古城', '夜市'];
   const AI_SUGGEST = [
     '京都 4 天,秋天看红叶,节奏慢一点',
@@ -230,6 +233,8 @@
     tripsData: [],
     trip: null,
     tab: 'plan',
+    checklistSub: 'todo',
+    memoriesSub: 'journal',
     day: null,
     actType: 'sightseeing',
     bkType: 'flight',
@@ -238,6 +243,14 @@
     destQ: '',
     destTag: '全部',
     favOnly: false,
+    hotelSearch: {
+      city: '京都', checkIn: '', checkOut: '', guests: 2, keyword: '',
+      channel: 'all', priceRange: 'all', star: 'all', sort: 'default',
+      results: [], meta: null,
+    },
+    hotelDetail: null,
+    hotelPhotoIdx: 0,
+    profileTrips: [],
     ai: {
       status: null, prompt: '', locale: 'zh-CN', result: null, model: null,
       messages: [], sending: false, editing: false, from: 'home', pane: 'chat',
@@ -417,6 +430,8 @@
     'act-title': required('请填写安排内容'),
     'ea-title': required('请填写安排内容'),
     'td-title': required('请填写待办内容'),
+    'pr-title': required('请填写行前准备内容'),
+    'doc-title': required('请填写文档名称'),
     'pk-name': (v) => (!v.trim() ? '请填写行李名称' : S.trip && S.trip.packing.some((p) => p.name === v.trim()) ? '该行李已存在' : ''),
     'bd-amount': positive('预算需为大于 0 的数字'),
     'exp-title': required('请填写花费项目'),
@@ -743,11 +758,15 @@
   }
   function parseHash() {
     try {
-      const parts = location.hash.replace(/^#\/?/, '').split('/');
+      const raw = location.hash.replace(/^#\/?/, '');
+      const [pathPart, qsPart] = raw.split('?');
+      const parts = pathPart.split('/');
       const view = parts[0];
       const id = parts[1] ? decodeURIComponent(parts[1]) : null;
-      if ((view === 'trip' || view === 'dest') && id) return { view, params: { id } };
-      if (['home', 'trips', 'dests', 'ai'].indexOf(view) >= 0) return { view, params: {} };
+      const query = {};
+      if (qsPart) new URLSearchParams(qsPart).forEach((v, k) => { query[k] = v; });
+      if ((view === 'trip' || view === 'dest' || view === 'hotel') && id) return { view, params: { id, ...query } };
+      if (['home', 'trips', 'dests', 'hotels', 'profile', 'ai'].indexOf(view) >= 0) return { view, params: query };
     } catch (e) { /* 地址格式错误时仍可进入首页。 */ }
     return { view: 'home', params: {} };
   }
@@ -758,7 +777,7 @@
     if (view === 'ai' && S.view && S.view !== 'ai') S.ai.from = S.view === 'trips' ? 'trips' : 'home';
     const next = { view, params: params || {} };
     if (S.view) S.scroll[hashOf(S.view, S.params)] = window.scrollY;
-    const returning = (S.view === 'trip' && view === 'trips') || (S.view === 'dest' && view === 'dests');
+    const returning = (S.view === 'trip' && view === 'trips') || (S.view === 'dest' && view === 'dests') || (S.view === 'hotel' && view === 'hotels');
     S.pushNav = !returning;
     const h = hashOf(view, next.params);
     try {
@@ -773,6 +792,9 @@
     trip: loadTrip,
     dests: loadDests,
     dest: loadDest,
+    hotels: loadHotels,
+    hotel: loadHotelDetail,
+    profile: loadProfile,
     ai: loadAi,
   };
 
@@ -806,7 +828,7 @@
     if (seq !== S.seq) return;
     main.removeAttribute('aria-busy');
     main.innerHTML = '<div class="view-enter">' + html + '</div>';
-    document.title = (r.view === 'trip' && S.trip ? S.trip.title : r.view === 'dest' && S.dest ? S.dest.name : TITLES[r.view]) + ' · 行程有谱';
+    document.title = (r.view === 'trip' && S.trip ? S.trip.title : r.view === 'dest' && S.dest ? S.dest.name : r.view === 'hotel' && S.hotelDetail ? S.hotelDetail.name : TITLES[r.view]) + ' · 行程有谱';
     const key = hashOf(r.view, r.params);
     if (!isPush && S.scroll[key] != null) {
       window.scrollTo(0, S.scroll[key]);
@@ -1028,9 +1050,15 @@
 
   function counts() {
     const t = S.trip;
+    const prepCnt = Array.isArray(t.prep) ? t.prep.filter((x) => !x.done).length : 0;
+    const docCnt = Array.isArray(t.documents) ? t.documents.length : 0;
     return {
-      plan: t.activities.length, todo: t.todos.filter((x) => !x.done).length, pack: t.packing.length,
-      budget: t.expenses.length, book: t.bookings.length, journal: t.journal.length, members: t.members.length,
+      plan: t.activities.length,
+      book: t.bookings.length,
+      checklist: t.todos.filter((x) => !x.done).length + t.packing.length + prepCnt + docCnt,
+      budget: t.expenses.length,
+      memories: t.journal.length,
+      members: t.members.length,
     };
   }
   function tabsHTML() {
@@ -1045,22 +1073,24 @@
     const doneT = t.todos.filter((x) => x.done).length;
     const doneP = t.packing.filter((x) => x.done).length;
     const spent = sum(t.expenses, (e) => e.amount);
-    const card = (tab, icon, k, v, p, over) => '<button type="button" class="sum-card" data-act="tab" data-tab="' + tab + '"><span class="k">' + k + '</span>'
+    const card = (tab, sub, k, v, p, over) => '<button type="button" class="sum-card" data-act="tab" data-tab="' + tab + '"' + (sub ? ' data-sub="' + sub + '"' : '') + '><span class="k">' + k + '</span>'
       + '<span class="v">' + v + '</span><span class="bar' + (over ? ' is-over' : '') + '"><i style="--p:' + Math.min(1, p || 0).toFixed(3) + '"></i></span></button>';
-    return card('plan', 'list', '安排完成', doneA + '<small> / ' + t.activities.length + '</small>', t.activities.length ? doneA / t.activities.length : 0)
-      + card('todo', 'checks', '待办', doneT + '<small> / ' + t.todos.length + '</small>', t.todos.length ? doneT / t.todos.length : 0)
-      + card('pack', 'luggage', '行李', doneP + '<small> / ' + t.packing.length + '</small>', t.packing.length ? doneP / t.packing.length : 0)
-      + card('budget', 'wallet', '花费', '<span class="od-nowrap">' + money(spent) + '</span>' + (t.budget ? '<small> / ' + money(t.budget) + '</small>' : '<small> 未设预算</small>'),
+    return card('plan', '', '安排完成', doneA + '<small> / ' + t.activities.length + '</small>', t.activities.length ? doneA / t.activities.length : 0)
+      + card('checklist', 'todo', '待办', doneT + '<small> / ' + t.todos.length + '</small>', t.todos.length ? doneT / t.todos.length : 0)
+      + card('checklist', 'pack', '行李', doneP + '<small> / ' + t.packing.length + '</small>', t.packing.length ? doneP / t.packing.length : 0)
+      + card('budget', '', '花费', '<span class="od-nowrap">' + money(spent) + '</span>' + (t.budget ? '<small> / ' + money(t.budget) + '</small>' : '<small> 未设预算</small>'),
         t.budget ? spent / t.budget : 0, t.budget && spent > t.budget);
   }
 
   function panelHTML() {
     switch (S.tab) {
-      case 'todo': return todoPanel();
-      case 'pack': return packPanel();
-      case 'budget': return budgetPanel();
       case 'book': return bookPanel();
-      case 'journal': return journalPanel();
+      case 'checklist': return checklistPanel();
+      case 'todo': S.tab = 'checklist'; S.checklistSub = 'todo'; return checklistPanel();
+      case 'pack': S.tab = 'checklist'; S.checklistSub = 'pack'; return checklistPanel();
+      case 'budget': return budgetPanel();
+      case 'memories': return memoriesPanel();
+      case 'journal': S.tab = 'memories'; S.memoriesSub = 'journal'; return memoriesPanel();
       case 'members': return membersPanel();
       default: return planPanel();
     }
@@ -1102,10 +1132,14 @@
     }
   }
 
-  function switchTab(tab) {
+  function switchTab(tab, sub) {
+    if (tab === 'todo' || tab === 'pack') { sub = tab; tab = 'checklist'; }
+    else if (tab === 'journal') { sub = 'journal'; tab = 'memories'; }
     if (!TABS.some((x) => x.id === tab)) return;
     disarm();
     S.tab = tab;
+    if (tab === 'checklist' && sub) S.checklistSub = sub;
+    if (tab === 'memories' && sub) S.memoriesSub = sub;
     $$('#trip-tabs .tab').forEach((b) => {
       const on = b.dataset.tab === tab;
       b.setAttribute('aria-selected', String(on));
@@ -1241,11 +1275,26 @@
     } else if (type === 'transport') {
       const r = txn(a);
       const timing = transportForDay(t, a, day);
+      const isRail = typeof P.isRailActivity === 'function' && P.isRailActivity(a);
+      const copyText = isRail && typeof P.railCopyText === 'function' ? P.railCopyText(t, a) : '';
+      const railUrl = P.RAIL_OFFICIAL_URL || 'https://www.12306.cn/';
+      const railDisclaimer = P.RAIL_DISCLAIMER || '时刻与车次信息由用户手动录入，仅供参考，请以中国铁路 12306 官方发布为准。本平台仅提供中立官方跳转，不提供代购、抢票、数据抓取或账号代登服务。';
+      const railCard = isRail
+        ? '<div class="rail-12306-card" role="region" aria-label="12306 官方中立跳转">'
+          + '<div class="rail-12306-head">' + ic('train') + '<strong>中国铁路 12306 官方购票引导</strong></div>'
+          + '<div class="rail-12306-actions">'
+          + '<button type="button" class="btn btn-ghost" data-act="copy-rail" data-text="' + esc(copyText) + '">' + ic('copy') + '<span>复制站名与车次</span></button>'
+          + '<a class="btn btn-primary" href="' + esc(railUrl) + '" target="_blank" rel="noopener noreferrer">' + ic('arrow') + '<span>前往 12306 官方购票</span></a>'
+          + '</div>'
+          + '<p class="rail-12306-disclaimer">' + esc(railDisclaimer) + '</p>'
+          + '</div>'
+        : '';
       meta = '<div class="tl-route">'
         + (r.from ? '<span class="endpoint">' + esc(r.from) + '</span><span class="leg">' + ic('arrow') + '</span>' : '')
         + (r.to ? '<span class="endpoint">' + esc(r.to) + '</span>' : '')
         + (a.vehicleNumber ? '<span class="leg">' + ic('train') + esc(a.vehicleNumber) + '</span>' : '') + '</div>'
-        + (timing ? '<div class="tl-meta"><span>' + ic('clock') + esc(timing) + '</span></div>' : '');
+        + (timing ? '<div class="tl-meta"><span>' + ic('clock') + esc(timing) + '</span></div>' : '')
+        + railCard;
     } else if (type === 'hotel') {
       meta = '<div class="tl-meta">'
         + (a.address ? '<span>' + ic('pin') + esc(a.address) + '</span>' : '')
@@ -1290,6 +1339,7 @@
       out.push('<div class="form-grid">' + f({ id: prefix + '-arr-date', label: '到达日期', type: 'date', value: v.arrivalDate || dayDate(day) })
         + f({ id: prefix + '-arr-time', label: '到达时间', type: 'time', opt: true, value: v.arrivalTime || '' }) + '</div>');
       out.push(f({ id: prefix + '-desc', label: '乘车说明', tag: 'textarea', opt: true, value: v.description || '', attrs: 'maxlength="300" rows="2"' }));
+      out.push('<p class="rail-form-hint">' + ic('info') + '<span>' + esc(P.RAIL_DISCLAIMER || '时刻与车次信息由用户手动录入，仅供参考，请以中国铁路 12306 官方发布为准。本平台仅提供中立官方跳转，不提供代购、抢票、数据抓取或账号代登服务。') + '</span></p>');
     } else {
       const label = type === 'hotel' ? '住宿名称' : '地点名称';
       out.push(f({ id: prefix + '-title', label, value: v.title || '', placeholder: type === 'location' ? '例如:杭州东站' : type === 'hotel' ? '例如:祇园町屋民宿' : '例如:清水寺', attrs: 'maxlength="60" data-enter="' + enterAct + '" data-f="title"' }));
@@ -1414,6 +1464,69 @@
       + '</div></div>';
   }
 
+  // ---------- 清单（待办 / 行李 / 行前准备 / 文档） ----------
+  function checklistPanel() {
+    const t = S.trip;
+    const sub = ['todo', 'pack', 'prep', 'docs'].indexOf(S.checklistSub) >= 0 ? S.checklistSub : 'todo';
+    S.checklistSub = sub;
+    const prepList = Array.isArray(t.prep) ? t.prep : [];
+    const docList = Array.isArray(t.documents) ? t.documents : [];
+    const segBtn = (k, label, cnt) => '<button type="button" data-act="checklist-sub" data-sub="' + k + '" aria-pressed="' + (sub === k) + '">'
+      + label + (cnt ? '<span class="sub-cnt">' + cnt + '</span>' : '') + '</button>';
+    const seg = '<div class="sub-seg seg" role="group" aria-label="清单分类">'
+      + segBtn('todo', '待办', t.todos.filter((x) => !x.done).length)
+      + segBtn('pack', '行李', t.packing.length)
+      + segBtn('prep', '行前准备', prepList.filter((x) => !x.done).length)
+      + segBtn('docs', '文档', docList.length)
+      + '</div>';
+    const inner = sub === 'pack' ? packPanel() : sub === 'prep' ? prepPanel() : sub === 'docs' ? docsPanel() : todoPanel();
+    return seg + inner;
+  }
+
+  function prepPanel() {
+    const t = S.trip;
+    const items = Array.isArray(t.prep) ? t.prep : [];
+    const done = items.filter((x) => x.done).length;
+    const have = new Set(items.map((x) => x.title));
+    const quick = QUICK_PREP.filter((x) => !have.has(x));
+    const list = items.length
+      ? '<div class="card list-card">' + items.map((x) => '<div class="li' + (x.done ? ' is-done' : '') + '">'
+        + checkHTML(x.done, 'toggle-prep', x.id, '完成:' + x.title)
+        + '<span class="od-fill"><span class="item-title">' + esc(x.title) + '</span>'
+        + (x.dueDate ? '<span class="muted small">截止 ' + esc(md(x.dueDate)) + '</span>' : '') + '</span>'
+        + delBtn('del-prep', x.id, '删除行前准备:' + x.title) + '</div>').join('') + '</div>'
+      : emptySm('checks', '把行前重要事项列出来', '签证、漫游、离线地图、保险……出发前逐项确认。');
+    return '<div class="panel-grid"><div>' + (items.length ? progressHead('行前准备', done, items.length) : '') + list + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">新增行前准备</h3>'
+      + fieldHTML({ id: 'pr-title', label: '准备事项', srLabel: true, placeholder: '例如:办理旅游保险', attrs: 'maxlength="80" data-enter="add-prep"' })
+      + fieldHTML({ id: 'pr-due', label: '建议完成日期', type: 'date', opt: true })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-prep">' + ic('plus') + '<span>添加</span></button>'
+      + (quick.length ? '<div class="od-stack"><span class="label">常用行前项</span><div class="od-cluster">' + quick.map((x) => '<button type="button" class="chip" data-act="add-prep-quick" data-title="' + esc(x) + '">' + ic('plus') + esc(x) + '</button>').join('') + '</div></div>' : '')
+      + '</div></aside></div>';
+  }
+
+  function docsPanel() {
+    const t = S.trip;
+    const docs = Array.isArray(t.documents) ? t.documents : [];
+    const list = docs.length
+      ? '<div class="card list-card">' + docs.map((d) => '<div class="li doc-item">'
+        + '<span class="tag">' + esc(DOC_CAT[d.category] || '其他') + '</span>'
+        + '<span class="od-fill"><b class="item-title">' + esc(d.title) + '</b>'
+        + (d.docNo ? '<span class="muted small">编号：' + esc(d.docNo) + '</span>' : '')
+        + (d.note ? '<span class="muted small">' + esc(d.note) + '</span>' : '')
+        + '</span>'
+        + (d.docNo ? '<button type="button" class="icon-btn" data-act="copy" data-text="' + esc(d.docNo) + '" aria-label="复制编号">' + ic('copy') + '</button>' : '')
+        + delBtn('del-doc', d.id, '删除文档:' + d.title) + '</div>').join('') + '</div>'
+      : emptySm('ticket', '集中存放行程证件与确认单', '护照号、电子签、保险单号、行程单备忘，出发时随时查看。');
+    return '<div class="panel-grid"><div>' + list + '</div>'
+      + '<aside><div class="add-box"><h3 class="h3">添加行程文档</h3>'
+      + fieldHTML({ id: 'doc-title', label: '文档名称', placeholder: '例如:日本电子签确认函', attrs: 'maxlength="80" data-enter="add-doc"' })
+      + fieldHTML({ id: 'doc-cat', label: '类型', tag: 'select', value: 'ticket', options: Object.keys(DOC_CAT).map((k) => ({ value: k, label: DOC_CAT[k] })) })
+      + fieldHTML({ id: 'doc-ref', label: '证件 / 单据编号', opt: true, placeholder: '例如:E12345678', attrs: 'maxlength="80"' })
+      + fieldHTML({ id: 'doc-note', label: '备注', opt: true, placeholder: '例如:已保存 PDF 到手机相册', attrs: 'maxlength="200"' })
+      + '<button type="button" class="btn btn-primary btn-block" data-act="add-doc">' + ic('plus') + '<span>保存文档</span></button></div></aside></div>';
+  }
+
   // ---------- 待办 ----------
   function todoPanel() {
     const t = S.trip;
@@ -1453,7 +1566,18 @@
       + '</aside></div>';
   }
 
-  // ---------- 预算 ----------
+  // ---------- 预算与 AA 分账 ----------
+  function fmtCents(cents) {
+    const abs = (Math.abs(cents) / 100).toLocaleString('zh-CN', { minimumFractionDigits: cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+    return (cents < 0 ? '-¥' : '¥') + abs;
+  }
+  function fmtExpAmount(e) {
+    const cur = String((e && e.currency) || 'CNY').toUpperCase();
+    const num = Number(e && e.amount) || 0;
+    const formatted = num.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+    return cur === 'CNY' ? '¥' + formatted : cur + ' ' + formatted;
+  }
+
   function budgetPanel() {
     const t = S.trip;
     const spent = sum(t.expenses, (e) => e.amount);
@@ -1469,38 +1593,97 @@
       + '<div class="inline-form">' + fieldHTML({ id: 'bd-amount', label: t.budget ? '调整预算(元)' : '设置预算(元)', type: 'number', placeholder: t.budget ? String(t.budget) : '例如:8000', attrs: 'min="1" step="100" inputmode="decimal" data-enter="set-budget"' })
       + '<button type="button" class="btn btn-primary" data-act="set-budget" style="margin-top:26px">保存预算</button>'
       + (t.budget ? '<button type="button" class="btn btn-quiet" data-act="clear-budget" style="margin-top:26px">清除预算</button>' : '') + '</div></div>';
+
+    // AA 分账与结算建议（与 App TripFinanceService 整数分算法完全一致）
+    let aaCard = '';
+    if (typeof P.calculateExpenseBalances === 'function' && t.expenses.length > 0 && (t.members.length > 0 || t.expenses.some((e) => e.payer || (Array.isArray(e.participants) && e.participants.length)))) {
+      const fin = P.calculateExpenseBalances(t, S.user && S.user.nickname);
+      const balancesMap = fin.balancesCny || {};
+      const people = Object.keys(balancesMap);
+      const settlements = fin.settlements || [];
+      const foreignCurrencies = Object.keys(fin.totalByCurrency || {}).filter((c) => c !== 'CNY');
+      if (people.length) {
+        aaCard = '<div class="card card-pad aa-split-card" style="margin-top:16px">'
+          + '<div class="section-head"><h3 class="h3">AA 分账与结算</h3><span class="muted small">按人民币整数分精确平摊</span></div>'
+          + '<div class="aa-balances">'
+          + people.map((member) => {
+            const paidCents = (fin.paidCny && fin.paidCny[member]) || 0;
+            const shareCents = (fin.owedCny && fin.owedCny[member]) || 0;
+            const netCents = balancesMap[member] || 0;
+            return '<div class="aa-balance-row">'
+              + '<span class="avatar" style="--h:' + hue(member) + '">' + esc(initial(member)) + '</span>'
+              + '<div class="od-fill"><b>' + esc(member) + '</b><span class="muted small">实付 ' + fmtCents(paidCents) + ' · 应付 ' + fmtCents(shareCents) + '</span></div>'
+              + '<span class="aa-net ' + (netCents > 0 ? 'is-pos' : netCents < 0 ? 'is-neg' : '') + '">'
+              + (netCents > 0 ? '应收 ' + fmtCents(netCents) : netCents < 0 ? '应付 ' + fmtCents(-netCents) : '已结清')
+              + '</span></div>';
+          }).join('')
+          + '</div>'
+          + '<div class="aa-settlements">'
+          + (settlements.length
+            ? '<span class="label">结算建议</span><ul class="aa-settle-list">'
+              + settlements.map((s) => '<li><span><b>' + esc(s.from) + '</b> ' + ic('arrow') + ' <b>' + esc(s.to) + '</b></span><strong>' + fmtCents(s.amountCents) + '</strong></li>').join('')
+              + '</ul>'
+            : '<p class="muted small">当前同行成员账目已结清，无需互相转账。</p>')
+          + (foreignCurrencies.length ? '<p class="muted small">外币花费（' + esc(foreignCurrencies.join(' / ')) + '）按各自币种独立记录，暂未换算计入人民币 AA 结算。</p>' : '')
+          + '</div></div>';
+      }
+    }
+
     const breakdown = byCat.length ? '<div class="card card-pad od-stack" style="--od-gap:14px;margin-top:16px"><h3 class="h3">花在哪儿</h3>'
       + '<div class="stack" role="img" aria-label="各分类花费占比">' + byCat.map((x) => '<i style="--c:var(--c-' + x.k + ');flex:' + x.amt + ' 1 0"></i>').join('') + '</div>'
       + '<ul class="legend">' + byCat.map((x) => '<li style="--c:var(--c-' + x.k + ')"><span class="sw"></span><span>' + CAT[x.k].label + '</span><span class="amt">' + money(x.amt) + '</span><span class="pct">' + Math.round((x.amt / spent) * 100) + '%</span></li>').join('') + '</ul></div>' : '';
+
     const list = t.expenses.length
-      ? '<div class="card" style="margin-top:16px;padding:6px 8px">' + t.expenses.map((e) => '<div class="exp-row" style="--c:var(--c-' + e.category + ')"><span class="cat-ic">' + ic(CAT[e.category] ? CAT[e.category].icon : 'more') + '</span>'
-        + '<span class="od-fill"><b class="od-truncate">' + esc(e.title) + '</b><span class="muted small">' + (CAT[e.category] ? CAT[e.category].label : e.category) + '</span></span>'
-        + '<span class="amt">' + money(e.amount) + '</span>' + delBtn('del-expense', e.id, '删除花费:' + e.title) + '</div>').join('') + '</div>'
+      ? '<div class="card" style="margin-top:16px;padding:6px 8px">' + t.expenses.map((e) => {
+          const metaParts = [CAT[e.category] ? CAT[e.category].label : e.category];
+          if (e.payer) metaParts.push('付款人：' + e.payer);
+          if (Array.isArray(e.participants) && e.participants.length) metaParts.push('分摊：' + e.participants.join('、'));
+          return '<div class="exp-row" style="--c:var(--c-' + e.category + ')"><span class="cat-ic">' + ic(CAT[e.category] ? CAT[e.category].icon : 'more') + '</span>'
+            + '<span class="od-fill"><b class="od-truncate">' + esc(e.title) + '</b><span class="muted small">' + esc(metaParts.join(' · ')) + '</span></span>'
+            + '<span class="amt">' + esc(fmtExpAmount(e)) + '</span>' + delBtn('del-expense', e.id, '删除花费:' + e.title) + '</div>';
+        }).join('') + '</div>'
       : '<div style="margin-top:16px">' + emptySm('wallet', '还没有记账', '机票、住宿、吃饭……花一笔记一笔。') + '</div>';
-    return '<div class="panel-grid"><div>' + top + breakdown + list + '</div>'
+
+    const payerOpts = [{ value: '', label: '默认（未指定）' }].concat(t.members.map((m) => ({ value: m, label: m })));
+    const curOpts = EXP_CURRENCIES.map((c) => ({ value: c, label: c }));
+    return '<div class="panel-grid"><div>' + top + aaCard + breakdown + list + '</div>'
       + '<aside><div class="add-box"><h3 class="h3">记一笔</h3>'
       + '<div class="alert alert-bad" id="exp-sum" role="alert" hidden></div>'
       + fieldHTML({ id: 'exp-title', label: '花费项目', placeholder: '例如:往返机票', attrs: 'maxlength="40" data-enter="add-expense"' })
-      + '<div class="form-grid">' + fieldHTML({ id: 'exp-amount', label: '金额(元)', type: 'number', placeholder: '0', attrs: 'min="0.01" step="0.01" inputmode="decimal" data-enter="add-expense"' })
-      + fieldHTML({ id: 'exp-cat', label: '分类', tag: 'select', value: 'food', options: Object.keys(CAT).map((k) => ({ value: k, label: CAT[k].label })) }) + '</div>'
+      + '<div class="form-grid">' + fieldHTML({ id: 'exp-amount', label: '金额', type: 'number', placeholder: '0', attrs: 'min="0.01" step="0.01" inputmode="decimal" data-enter="add-expense"' })
+      + fieldHTML({ id: 'exp-currency', label: '币种', tag: 'select', value: 'CNY', options: curOpts }) + '</div>'
+      + '<div class="form-grid">'
+      + fieldHTML({ id: 'exp-cat', label: '分类', tag: 'select', value: 'food', options: Object.keys(CAT).map((k) => ({ value: k, label: CAT[k].label })) })
+      + (t.members.length
+        ? fieldHTML({ id: 'exp-payer', label: '付款人', tag: 'select', opt: true, value: '', options: payerOpts })
+        : fieldHTML({ id: 'exp-payer', label: '付款人', opt: true, placeholder: '例如:林夏', attrs: 'maxlength="20"' }))
+      + '</div>'
+      + fieldHTML({ id: 'exp-participants', label: '参与分摊人', opt: true, value: t.members.length ? t.members.join('、') : '', placeholder: '多人用顿号或逗号分隔，留空默认全体同行人', attrs: 'maxlength="200"' })
       + '<button type="button" class="btn btn-primary btn-block" data-act="add-expense">' + ic('plus') + '<span>记下这笔</span></button></div></aside></div>';
   }
 
   // ---------- 预订 ----------
   function bookPanel() {
     const t = S.trip;
+    const hotelBanner = '<div class="card card-pad od-row hotel-trip-cta" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:16px">'
+      + '<div class="od-stack" style="--od-gap:4px"><strong>需要对比「' + esc(t.destination) + '」酒店参考价？</strong>'
+      + '<span class="muted small">前往酒店比价搜索携程与飞猪报价，挑好后一键加入本行程住宿。</span></div>'
+      + '<button type="button" class="btn btn-ghost" data-act="hotels-from-trip">' + ic('bed') + '<span>比价找酒店</span></button></div>';
     const tickets = t.bookings.length ? t.bookings.map((b) => '<article class="ticket bk-' + esc(b.type) + '">'
       + '<div class="side">' + ic(BOOK_ICON[b.type] || 'ticket') + '<span>' + (BOOK[b.type] || '其他') + '</span></div>'
-      + '<div class="main"><div class="top"><div class="od-fill"><b>' + esc(b.title) + '</b>' + (b.provider ? '<span>' + esc(b.provider) + '</span>' : '') + '</div>'
+      + '<div class="main"><div class="top"><div class="od-fill"><b>' + esc(b.title) + '</b>'
+      + (b.provider ? '<span>' + esc(b.provider) + '</span>' : '')
+      + (b.priceCents != null ? '<span> · 参考价 ' + esc(fmtCents(b.priceCents)) + '</span>' : '') + '</div>'
       + delBtn('del-booking', b.id, '删除预订:' + b.title) + '</div>'
       + (b.start || b.end ? '<div class="when"><div class="od-cell"><span>开始</span><span>' + (b.start ? fmtDT(b.start) : '—') + '</span></div><span class="arrow">' + ic('arrow') + '</span>'
         + '<div class="od-cell"><span>结束</span><span>' + (b.end ? fmtDT(b.end) : '—') + '</span></div></div>' : '')
       + (b.confirmationNo ? '<div><span class="conf"><span>确认号 ' + esc(b.confirmationNo) + '</span><button type="button" class="icon-btn" data-act="copy" data-text="' + esc(b.confirmationNo) + '" aria-label="复制确认号">' + ic('copy') + '</button></span></div>' : '')
+      + (b.outboundUrl && /^https?:\/\//i.test(b.outboundUrl) ? '<div style="margin-top:8px"><a class="link-btn" href="' + esc(b.outboundUrl) + '" target="_blank" rel="noopener noreferrer">前往官方平台查看预订' + ic('arrow') + '</a></div>' : '')
       + (b.note ? '<p class="bk-note">' + esc(b.note) + '</p>' : '')
       + '</div></article>').join('')
       : emptySm('ticket', '机票、酒店、火车票都放这里', '确认号随时一键复制,按出发时间自动排序。');
     const typeBtn = (k) => '<button type="button" class="chip" data-act="bk-type" data-type="' + k + '" aria-pressed="' + (S.bkType === k) + '">' + ic(BOOK_ICON[k]) + BOOK[k] + '</button>';
-    return '<div class="panel-grid"><div>' + tickets + '</div>'
+    return '<div class="panel-grid"><div>' + hotelBanner + tickets + '</div>'
       + '<aside><div class="add-box"><h3 class="h3">添加预订</h3>'
       + '<div class="alert alert-bad" id="bk-sum" role="alert" hidden></div>'
       + '<div class="od-stack" style="--od-gap:6px"><span class="label">类型</span><div class="od-cluster" role="group" aria-label="预订类型">' + Object.keys(BOOK).map(typeBtn).join('') + '</div></div>'
@@ -1511,6 +1694,38 @@
       + fieldHTML({ id: 'bk-end', label: '结束时间', type: 'datetime-local', opt: true })
       + fieldHTML({ id: 'bk-note', label: '备注', opt: true, placeholder: '例如:含早餐', attrs: 'maxlength="80"' })
       + '<button type="button" class="btn btn-primary btn-block" data-act="add-booking">' + ic('plus') + '<span>保存预订</span></button></div></aside></div>';
+  }
+
+  // ---------- 回忆（日记 / 回忆卡片） ----------
+  function memoriesPanel() {
+    const t = S.trip;
+    const sub = S.memoriesSub === 'cards' ? 'cards' : 'journal';
+    S.memoriesSub = sub;
+    const segBtn = (k, label, cnt) => '<button type="button" data-act="memories-sub" data-sub="' + k + '" aria-pressed="' + (sub === k) + '">'
+      + label + (cnt ? '<span class="sub-cnt">' + cnt + '</span>' : '') + '</button>';
+    const seg = '<div class="sub-seg seg" role="group" aria-label="回忆视图">'
+      + segBtn('journal', '日记', t.journal.length)
+      + segBtn('cards', '回忆卡片', t.journal.length)
+      + '</div>';
+    return seg + (sub === 'cards' ? memoryCardsPanel() : journalPanel());
+  }
+
+  function memoryCardsPanel() {
+    const t = S.trip;
+    if (!t.journal.length) {
+      return emptySm('book', '还没有旅途回忆卡片', '先在「日记」里记录几条旅途瞬间，这里会自动整理成回忆卡片墙。');
+    }
+    const p = photoOf(t.destination);
+    return '<div class="memory-grid">' + t.journal.map((j) => {
+      const date = addDays(t.startDate, j.dayIndex || 0);
+      return '<article class="card memory-card">'
+        + '<div class="memory-card-head"><span class="badge">DAY ' + ((j.dayIndex || 0) + 1) + ' · ' + esc(md(date)) + '</span>'
+        + '<span class="tag tag-dot" style="--dot:var(--m-' + esc(j.mood || 'happy') + ')">' + esc(MOOD[j.mood] || j.mood || '开心') + '</span></div>'
+        + '<h3 class="h3">' + esc(j.title || t.destination + ' 的一天') + '</h3>'
+        + '<p class="memory-card-text">' + esc(j.text) + '</p>'
+        + '<div class="memory-card-foot muted small"><span>' + ic('pin') + esc(t.destination) + '</span>'
+        + (p ? '<span>' + esc(t.title) + '</span>' : '') + '</div></article>';
+    }).join('') + '</div>';
   }
 
   // ---------- 日记 ----------
@@ -1567,8 +1782,9 @@
     return destsHTML();
   }
   function destsHTML() {
-    return '<div class="wrap"><section class="page-head"><div class="od-stack"><span class="eyebrow">目的地</span><h1 class="h1">探索目的地</h1>'
-      + '<p class="lead" id="dest-sub">' + destSub() + '</p></div></section>'
+    return '<div class="wrap"><section class="page-head"><div class="od-stack"><span class="eyebrow">探索</span><h1 class="h1">探索目的地</h1>'
+      + '<p class="lead" id="dest-sub">' + destSub() + '</p></div>'
+      + '<button type="button" class="btn btn-primary" data-go="hotels">' + ic('bed') + '<span>酒店比价</span></button></section>'
       + '<div class="filters"><div class="search">' + ic('search') + '<label class="sr-only" for="dest-q">搜索目的地</label>'
       + '<input class="input" id="dest-q" type="search" value="' + esc(S.destQ) + '" placeholder="搜城市、地区或关键词,比如「日落」" autocomplete="off"></div>'
       + '<div class="od-rail" role="group" aria-label="按标签筛选">'
@@ -1638,8 +1854,146 @@
       + '</div><aside><div class="card card-pad od-stack" style="--od-gap:14px">'
       + '<h2 class="h3">按这条路线出发</h2><p class="muted small">选好日期,会自动创建行程并把每天的推荐地点导入「安排」,之后随时可以改。</p>'
       + '<button type="button" class="btn btn-primary btn-block" data-act="create-from-dest">' + ic('plus') + '<span>用这条路线建行程</span></button>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-act="hotels-from-dest">' + ic('bed') + '<span>查看当地酒店比价</span></button>'
       + '<button type="button" class="btn btn-ghost btn-block" data-act="ai-from-dest">' + ic('route') + '<span>让 AI 按我的偏好改</span></button>'
       + '</div></aside></div></div>';
+  }
+
+  // ============================ 酒店比价 ============================
+  const H = () => (typeof window !== 'undefined' && window.TW_HOTELS) || null;
+  function ensureHotelDates() {
+    if (!S.hotelSearch.checkIn) S.hotelSearch.checkIn = addDays(localToday(), 7);
+    if (!S.hotelSearch.checkOut || S.hotelSearch.checkOut <= S.hotelSearch.checkIn) {
+      S.hotelSearch.checkOut = addDays(S.hotelSearch.checkIn, 2);
+    }
+  }
+  async function loadHotels(params) {
+    ensureHotelDates();
+    if (params && params.city) S.hotelSearch.city = params.city;
+    if (params && params.checkIn) S.hotelSearch.checkIn = params.checkIn;
+    if (params && params.checkOut) S.hotelSearch.checkOut = params.checkOut;
+    if (params && params.keyword != null) S.hotelSearch.keyword = params.keyword;
+    const mod = H();
+    if (!mod) return '<div class="wrap"><div class="empty"><h2 class="h3">酒店比价模块未加载</h2></div></div>';
+    const data = await mod.searchHotels({
+      city: S.hotelSearch.city,
+      checkIn: S.hotelSearch.checkIn,
+      checkOut: S.hotelSearch.checkOut,
+      guests: S.hotelSearch.guests,
+      keyword: S.hotelSearch.keyword,
+    }, TW);
+    S.hotelSearch.results = data.hotels || [];
+    S.hotelSearch.meta = data.meta || null;
+    return hotelsHTML();
+  }
+  function hotelsHTML() {
+    const mod = H();
+    if (!mod) return '<div class="wrap"><div class="empty"><h2 class="h3">酒店比价模块未加载</h2></div></div>';
+    return mod.renderHotelSearchHTML(S.hotelSearch, ic);
+  }
+  async function loadHotelDetail(params) {
+    ensureHotelDates();
+    const mod = H();
+    if (!mod) return '<div class="wrap"><div class="empty"><h2 class="h3">酒店比价模块未加载</h2></div></div>';
+    S.hotelPhotoIdx = 0;
+    const data = await mod.getHotelDetail(params.id, {
+      city: S.hotelSearch.city,
+      checkIn: S.hotelSearch.checkIn,
+      checkOut: S.hotelSearch.checkOut,
+      guests: S.hotelSearch.guests,
+      cachedHotel: (S.hotelSearch.results || []).find((x) => x.hotelId === params.id) || null,
+    }, TW);
+    S.hotelDetail = data.hotel;
+    return hotelDetailHTML();
+  }
+  function hotelDetailHTML() {
+    const mod = H();
+    if (!mod) return '<div class="wrap"><div class="empty"><h2 class="h3">酒店比价模块未加载</h2></div></div>';
+    return mod.renderHotelDetailHTML(S.hotelDetail, S.hotelSearch, S.hotelPhotoIdx, ic);
+  }
+  async function openAddHotelToTripDialog() {
+    const hotel = S.hotelDetail;
+    if (!hotel) return;
+    let trips = [];
+    try {
+      const r = await TW.get('/api/trips');
+      trips = r.trips || [];
+    } catch (e) {
+      handleError(e);
+      return;
+    }
+    if (!trips.length) {
+      openConfirm({
+        title: '还没有可加入的行程',
+        text: '先创建一个行程，再把「' + hotel.name + '」加入住宿安排。',
+        ok: '去创建行程',
+        onOk: async () => { closeDialog(); openTripForm({ mode: 'new', preset: { destination: hotel.city || '' } }); },
+      });
+      return;
+    }
+    const tripOpts = trips.map((t) => ({ value: t.id, label: t.title + '（' + t.destination + ' · ' + fmtRange(t.startDate, t.endDate) + '）' }));
+    const firstDays = Math.max(1, tripDays(trips[0]));
+    const dayOpts = [];
+    for (let i = 0; i < firstDays; i++) dayOpts.push({ value: i, label: '第 ' + (i + 1) + ' 天' });
+    openDialog(dlgHead('加入行程住宿', hotel.name)
+      + '<div class="dlg-body">'
+      + '<div class="alert alert-bad" id="htl-add-sum" role="alert" hidden></div>'
+      + fieldHTML({ id: 'htl-add-trip', label: '选择行程', tag: 'select', value: trips[0].id, options: tripOpts })
+      + fieldHTML({ id: 'htl-add-day', label: '入住第几天', tag: 'select', value: 0, options: dayOpts })
+      + '<div class="ticket-box check-row"><input type="checkbox" id="htl-add-booking" checked><label for="htl-add-booking">同时保存到该行程的「预订」模块</label></div>'
+      + '</div>'
+      + '<div class="dlg-foot"><button type="button" class="btn btn-quiet" data-act="dlg-close">取消</button>'
+      + '<button type="button" class="btn btn-primary" data-act="hotel-save-to-trip">' + ic('check') + '<span>确认加入</span></button></div>',
+    { cls: 'dlg-sm', trips });
+  }
+
+  // ============================ 我的（个人中心） ============================
+  async function loadProfile() {
+    const res = await Promise.all([
+      TW.get('/api/stats').catch(() => ({ stats: {} })),
+      TW.get('/api/favorites').catch(() => ({ ids: [] })),
+      catalog().catch(() => []),
+    ]);
+    S.stats = res[0].stats || {};
+    S.favs = res[1].ids || [];
+    return profileHTML();
+  }
+  function profileHTML() {
+    const u = S.user || {};
+    const st = S.stats || {};
+    const favDests = (S.catalog || []).filter((d) => S.favs.indexOf(d.id) >= 0);
+    const themeBtn = (k, label, icon) => '<button type="button" data-act="theme" data-theme="' + k + '" aria-pressed="' + (S.theme === k) + '">' + ic(icon) + '<span>' + label + '</span></button>';
+    return '<div class="wrap profile-page">'
+      + '<section class="page-head"><div class="od-stack"><span class="eyebrow">我的</span>'
+      + '<h1 class="h1">' + esc(u.nickname || '旅行者') + '</h1>'
+      + '<p class="lead">账号：' + esc(u.account || '') + (S.conn.mode === 'demo' ? ' · 离线演示模式' : '') + '</p></div>'
+      + '<button type="button" class="btn btn-ghost" data-act="account">' + ic('key') + '<span>账号详情</span></button></section>'
+      + '<section class="section" aria-label="我的足迹"><div class="stats">'
+      + '<div class="stat"><span class="k">行程总数</span><span class="v">' + (st.trips || 0) + '<small>段</small></span></div>'
+      + '<div class="stat"><span class="k">去过的目的地</span><span class="v">' + (st.visitedDestinations || 0) + '<small>个</small></span></div>'
+      + '<div class="stat"><span class="k">收藏目的地</span><span class="v">' + (st.favorites || S.favs.length || 0) + '<small>个</small></span></div>'
+      + '<div class="stat"><span class="k">累计花费</span><span class="v"><span class="od-nowrap">' + money(st.totalSpent) + '</span></span></div>'
+      + '</div></section>'
+      + '<section class="section profile-grid">'
+      + '<div class="card card-pad od-stack" style="--od-gap:16px">'
+      + '<h2 class="h3">外观与偏好</h2>'
+      + '<div class="seg" role="group" aria-label="主题">' + themeBtn('system', '跟随系统', 'monitor') + themeBtn('light', '浅色', 'sun') + themeBtn('dark', '深色', 'moon') + '</div>'
+      + '<div class="od-cluster">'
+      + '<button type="button" class="btn btn-ghost" data-go="hotels">' + ic('bed') + '<span>酒店比价</span></button>'
+      + '<button type="button" class="btn btn-ghost" data-act="open-chat">' + ic('chat') + '<span>旅行问答</span></button>'
+      + (u.role === 'admin' ? '<a class="btn btn-ghost" href="/admin">' + ic('monitor') + '<span>管理后台</span></a>' : '')
+      + '</div></div>'
+      + '<div class="card card-pad od-stack" style="--od-gap:14px">'
+      + '<h2 class="h3">连接与账号</h2>'
+      + '<p class="muted small">当前模式：' + (S.conn.mode === 'demo' ? '离线演示（数据保存在本地浏览器）' : '已连接后端服务') + '</p>'
+      + '<div class="od-cluster">'
+      + '<button type="button" class="btn btn-ghost" data-act="reconnect">' + ic('refresh') + '<span>重新检测连接</span></button>'
+      + (S.conn.mode === 'demo' ? '<button type="button" class="btn btn-ghost" data-act="reset-demo">' + ic('refresh') + '<span>重置演示数据</span></button>' : '')
+      + '<button type="button" class="btn btn-quiet" data-act="logout">' + ic('logout') + '<span>退出登录</span></button>'
+      + '</div></div></section>'
+      + (favDests.length ? '<section class="section"><div class="section-head"><h2 class="h2">我收藏的目的地</h2><button type="button" class="link-btn" data-go="dests">去探索' + ic('right') + '</button></div>'
+        + '<div class="tiles od-rail">' + favDests.map(tileHTML).join('') + '</div></section>' : '')
+      + '</div>';
   }
 
   function planActs(dest, days) {
@@ -2302,7 +2656,66 @@
     },
 
     // ---- 行程 ----
-    tab(el) { switchTab(el.dataset.tab); },
+    tab(el) { switchTab(el.dataset.tab, el.dataset.sub); },
+    'checklist-sub'(el) {
+      S.checklistSub = el.dataset.sub || 'todo';
+      refreshTrip();
+    },
+    'memories-sub'(el) {
+      S.memoriesSub = el.dataset.sub || 'journal';
+      refreshTrip();
+    },
+    async 'copy-rail'(el) {
+      const text = el.dataset.text || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('已复制站名与车次：' + text);
+      } catch (e) {
+        toast('请手动复制：' + text);
+      }
+    },
+    'toggle-prep'(el) { toggleItem('prep', el, '/prep/', 'item'); },
+    'del-prep'(el) { deleteItem('prep', el, '/prep/', '#pr-title', '行前准备已删除'); },
+    async 'add-prep'(el, title) {
+      const quick = typeof title === 'string';
+      if (!quick && !checkAll(['pr-title'])) return;
+      const text = quick ? title : val('pr-title').trim();
+      const dueDate = quick ? '' : val('pr-due');
+      const btn = quick ? el : $('#trip-panel [data-act="add-prep"]');
+      busy(btn, true, '添加中…');
+      try {
+        const body = { title: text };
+        if (dueDate) body.dueDate = dueDate;
+        const r = await TW.post(tp('/prep'), body);
+        if (!Array.isArray(S.trip.prep)) S.trip.prep = [];
+        S.trip.prep.push(r.item);
+        refreshTrip({ clear: quick ? [] : ['pr-title', 'pr-due'], focus: '#pr-title' });
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'add-prep-quick'(el) { return ACT['add-prep'](el, el.dataset.title); },
+    'del-doc'(el) { deleteItem('documents', el, '/documents/', '#doc-title', '文档已删除'); },
+    async 'add-doc'() {
+      if (!checkAll(['doc-title'])) return;
+      const btn = $('#trip-panel [data-act="add-doc"]');
+      const body = { title: val('doc-title').trim(), category: val('doc-cat') || 'other' };
+      if (val('doc-ref').trim()) body.docNo = val('doc-ref').trim();
+      if (val('doc-note').trim()) body.note = val('doc-note').trim();
+      busy(btn, true, '保存中…');
+      try {
+        const r = await TW.post(tp('/documents'), body);
+        if (!Array.isArray(S.trip.documents)) S.trip.documents = [];
+        S.trip.documents.push(r.document);
+        refreshTrip({ clear: ['doc-title', 'doc-ref', 'doc-note'], focus: '#doc-title' });
+        toast('文档已保存');
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
     'share-trip'(button) { if (S.trip && window.TripShare) TripShare.open(S.trip, button); },
     'edit-trip'() { openTripForm({ mode: 'edit', trip: S.trip }); },
     'delete-trip'() {
@@ -2613,12 +3026,19 @@
     async 'add-expense'() {
       if (!checkAll(['exp-title', 'exp-amount'], 'exp-sum')) return;
       const btn = $('#trip-panel [data-act="add-expense"]');
+      const body = { title: val('exp-title').trim(), amount: Number(val('exp-amount')), category: val('exp-cat') };
+      const currency = val('exp-currency').trim();
+      if (currency && currency !== 'CNY') body.currency = currency;
+      const payer = val('exp-payer').trim();
+      if (payer) body.payer = payer;
+      const participants = parseMembers(val('exp-participants'));
+      if (participants.length) body.participants = participants;
       busy(btn, true, '记录中…');
       try {
-        const r = await TW.post(tp('/expenses'), { title: val('exp-title').trim(), amount: Number(val('exp-amount')), category: val('exp-cat') });
+        const r = await TW.post(tp('/expenses'), body);
         S.trip.expenses.push(r.expense);
         refreshTrip({ clear: ['exp-title', 'exp-amount'], focus: '#exp-title' });
-        toast('记下了 ' + money(r.expense.amount));
+        toast('记下了 ' + fmtExpAmount(r.expense));
       } catch (e) {
         busy(btn, false);
         handleError(e);
@@ -2761,6 +3181,121 @@
       const p = $('#chat-msg');
       if (p && !p.disabled) { p.value = S.ai.prompt; p.focus(); p.setSelectionRange(p.value.length, p.value.length); }
     },
+    'hotels-from-dest'() {
+      const d = S.dest;
+      S.hotelSearch.city = d ? d.name : '京都';
+      S.hotelSearch.keyword = '';
+      return go('hotels');
+    },
+    'hotels-from-trip'() {
+      const t = S.trip;
+      if (t) {
+        S.hotelSearch.city = t.destination;
+        S.hotelSearch.checkIn = t.startDate;
+        S.hotelSearch.checkOut = t.endDate > t.startDate ? t.endDate : addDays(t.startDate, 1);
+        S.hotelSearch.keyword = '';
+      }
+      return go('hotels');
+    },
+
+    // ---- 酒店比价 ----
+    async 'hotel-search'() {
+      const city = val('htl-city').trim() || S.hotelSearch.city || '京都';
+      S.hotelSearch.city = city;
+      S.hotelSearch.checkIn = val('htl-checkin') || S.hotelSearch.checkIn;
+      S.hotelSearch.checkOut = val('htl-checkout') || S.hotelSearch.checkOut;
+      S.hotelSearch.guests = Number(val('htl-guests') || 2);
+      S.hotelSearch.keyword = val('htl-keyword').trim();
+      const mod = H();
+      if (!mod) return;
+      const btn = $('#main [data-act="hotel-search"]');
+      busy(btn, true, '搜索中…');
+      try {
+        const data = await mod.searchHotels({
+          city: S.hotelSearch.city,
+          checkIn: S.hotelSearch.checkIn,
+          checkOut: S.hotelSearch.checkOut,
+          guests: S.hotelSearch.guests,
+          keyword: S.hotelSearch.keyword,
+        }, TW);
+        S.hotelSearch.results = data.hotels || [];
+        S.hotelSearch.meta = data.meta || null;
+        $('#main').innerHTML = '<div>' + hotelsHTML() + '</div>';
+      } catch (e) {
+        busy(btn, false);
+        handleError(e);
+      }
+    },
+    'hotel-quick-city'(el) {
+      S.hotelSearch.city = el.dataset.city || '京都';
+      const input = $('#htl-city');
+      if (input) input.value = S.hotelSearch.city;
+      return ACT['hotel-search']();
+    },
+    'hotel-reset-filters'() {
+      S.hotelSearch.channel = 'all';
+      S.hotelSearch.priceRange = 'all';
+      S.hotelSearch.star = 'all';
+      S.hotelSearch.sort = 'default';
+      S.hotelSearch.keyword = '';
+      $('#main').innerHTML = '<div>' + hotelsHTML() + '</div>';
+    },
+    'hotel-photo'(el) {
+      const idx = Number(el.dataset.i);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      S.hotelPhotoIdx = idx;
+      const imgs = (S.hotelDetail && Array.isArray(S.hotelDetail.images) && S.hotelDetail.images.length) ? S.hotelDetail.images : [];
+      const mainImg = $('#hotel-main-photo');
+      if (mainImg && imgs[idx]) mainImg.src = imgs[idx];
+      $$('[data-act="hotel-photo"]').forEach((b) => {
+        const on = Number(b.dataset.i) === idx;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    },
+    'hotel-add-to-trip'() { return openAddHotelToTripDialog(); },
+    async 'hotel-save-to-trip'() {
+      const hotel = S.hotelDetail;
+      if (!hotel) return closeDialog();
+      const tripId = val('htl-add-trip');
+      const dayIndex = Number(val('htl-add-day') || 0);
+      const alsoBooking = Boolean($('#htl-add-booking') && $('#htl-add-booking').checked);
+      const btn = $('#dlg [data-act="hotel-save-to-trip"]');
+      busy(btn, true, '加入中…');
+      try {
+        await TW.post('/api/trips/' + encodeURIComponent(tripId) + '/activities', {
+          dayIndex,
+          type: 'hotel',
+          title: hotel.name.slice(0, 60),
+          address: hotel.address || null,
+          checkInTime: '15:00',
+          checkOutTime: '12:00',
+          note: hotel.lowestReferencePrice != null ? '参考价约 ¥' + hotel.lowestReferencePrice + '/晚（以官方页面为准）' : null,
+        });
+        if (alsoBooking) {
+          const bestOffer = (hotel.offers || []).slice().sort((a, b) => (a.referencePrice ?? Infinity) - (b.referencePrice ?? Infinity))[0];
+          const bkBody = {
+            type: 'hotel',
+            title: hotel.name.slice(0, 60),
+            provider: bestOffer ? (bestOffer.channel === 'fliggy' ? '飞猪' : '携程') : '酒店比价',
+            note: '来源：酒店比价，实际价格与履约以官方平台为准',
+          };
+          if (hotel.lowestReferencePrice != null && Number.isFinite(Number(hotel.lowestReferencePrice))) {
+            bkBody.priceCents = Math.round(Number(hotel.lowestReferencePrice) * 100);
+          }
+          if (hotel.currency) bkBody.currency = hotel.currency;
+          if (bestOffer && bestOffer.channel) bkBody.sourceProvider = bestOffer.channel;
+          if (hotel.hotelId) bkBody.hotelId = hotel.hotelId;
+          if (bestOffer && (bestOffer.h5Url || bestOffer.deeplinkUrl)) bkBody.outboundUrl = bestOffer.h5Url || bestOffer.deeplinkUrl;
+          await TW.post('/api/trips/' + encodeURIComponent(tripId) + '/bookings', bkBody).catch(() => null);
+        }
+        closeDialog();
+        toast('已将「' + hotel.name + '」加入行程住宿');
+      } catch (e) {
+        busy(btn, false);
+        if (e.code !== 'session_expired') showFormAlert('htl-add-sum', e.message);
+      }
+    },
 
     // ---- AI ----
     'ai-edit'() {
@@ -2846,6 +3381,24 @@
     document.addEventListener('click', (e) => {
       if (S.createOpen && !e.target.closest('#create-menu') && !e.target.closest('[data-act="new-trip"]')) closeCreateMenu();
       if (S.menuOpen && !e.target.closest('#me-menu') && !e.target.closest('#me-btn')) closeMenu();
+      const otaLink = e.target.closest('[data-ota-click]');
+      if (otaLink) {
+        const mod = H();
+        if (mod && typeof mod.recordOutboundClick === 'function') {
+          mod.recordOutboundClick({
+            channel: otaLink.dataset.channel,
+            hotelId: otaLink.dataset.hotelId,
+            channelHotelId: otaLink.dataset.channelHotelId || undefined,
+            hotelName: otaLink.dataset.hotelName || undefined,
+            city: otaLink.dataset.city || S.hotelSearch.city,
+            checkIn: S.hotelSearch.checkIn,
+            checkOut: S.hotelSearch.checkOut,
+            referencePrice: otaLink.dataset.price !== '' ? Number(otaLink.dataset.price) : undefined,
+            currency: otaLink.dataset.currency || 'CNY',
+          }, TW);
+        }
+        return;
+      }
       const el = e.target.closest('[data-act],[data-go]');
       if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
       if (armedEl && el !== armedEl) disarm();
@@ -2884,6 +3437,23 @@
       if (t.id === 'ai-locale') S.ai.locale = t.value;
       if (t.id === 'ea-type') ACT['ea-type-change'](t);
       if (t.id === 'tf-members') setErr('tf-members', '');
+      if (t.id === 'htl-channel' || t.id === 'htl-price' || t.id === 'htl-star' || t.id === 'htl-sort') {
+        if (t.id === 'htl-channel') S.hotelSearch.channel = t.value;
+        else if (t.id === 'htl-price') S.hotelSearch.priceRange = t.value;
+        else if (t.id === 'htl-star') S.hotelSearch.star = t.value;
+        else if (t.id === 'htl-sort') S.hotelSearch.sort = t.value;
+        if (S.view === 'hotels') $('#main').innerHTML = '<div>' + hotelsHTML() + '</div>';
+      }
+      if (t.id === 'htl-add-trip' && S.dlg && Array.isArray(S.dlg.trips)) {
+        const picked = S.dlg.trips.find((x) => x.id === t.value);
+        const daySel = $('#htl-add-day');
+        if (picked && daySel) {
+          const n = Math.max(1, tripDays(picked));
+          let html = '';
+          for (let i = 0; i < n; i++) html += '<option value="' + i + '">第 ' + (i + 1) + ' 天</option>';
+          daySel.innerHTML = html;
+        }
+      }
     });
 
     document.addEventListener('focusout', (e) => {
