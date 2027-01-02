@@ -170,12 +170,71 @@ function createMysqlAdapter(connectionString, { logger = console, onFatal } = {}
     }
   }
 
+  async function insertOutboundClick(record) {
+    await pool.query(
+      `INSERT IGNORE INTO tw_outbound_clicks (
+        click_id, channel, hotel_id, reference_price, currency,
+        client_type, user_id, session_id, disclaimer_version, target_url, meta, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.clickId,
+        record.channel,
+        record.hotelId,
+        record.referencePrice == null ? null : Number(record.referencePrice),
+        record.currency || 'CNY',
+        record.clientType,
+        record.userId || null,
+        record.sessionId || null,
+        record.disclaimerVersion,
+        record.targetUrl,
+        record.meta ? json(record.meta) : null,
+        record.createdAt,
+      ],
+    );
+  }
+
+  async function listOutboundClicks({ limit = 50, channel } = {}) {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 50)));
+    const values = [];
+    let where = '';
+    if (channel) {
+      values.push(String(channel));
+      where = 'WHERE channel = ?';
+    }
+    values.push(safeLimit);
+    const [rows] = await pool.query(
+      `SELECT click_id, channel, hotel_id, reference_price, currency,
+              client_type, user_id, session_id, disclaimer_version, target_url, meta, created_at
+         FROM tw_outbound_clicks ${where}
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      values,
+    );
+    return rows.map((row) => ({
+      clickId: row.click_id,
+      channel: row.channel,
+      hotelId: row.hotel_id,
+      referencePrice: row.reference_price === null ? null : Number(row.reference_price),
+      currency: row.currency,
+      clientType: row.client_type,
+      userId: row.user_id,
+      sessionId: row.session_id,
+      disclaimerVersion: row.disclaimer_version,
+      targetUrl: row.target_url,
+      meta: row.meta ? parse(row.meta) : null,
+      createdAt: row.created_at,
+    }));
+  }
+
   async function close() {
     await unlock();
     await pool.end();
   }
 
-  return { dialect: 'mysql', connect, lock, unlock, migrate, readAll, write, close };
+  return {
+    dialect: 'mysql', connect, lock, unlock, migrate, readAll, write, close,
+    insertOutboundClick, listOutboundClicks,
+  };
 }
 
 module.exports = { createMysqlAdapter };

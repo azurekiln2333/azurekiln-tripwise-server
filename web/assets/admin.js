@@ -853,6 +853,7 @@
     S.huaweiDraft = huaweiDraftFrom(data.huawei || {});
     S.accessDraft = accessDraftFrom(data.access || {});
     S.sessionsDraft = sessionsDraftFrom(data.sessions || {});
+    S.otaDraft = otaDraftFrom(data.ota || {});
     S.ssoTest = null;
     S.ssoError = null;
     S.aiTest = null;
@@ -860,6 +861,8 @@
     S.huaweiError = null;
     S.accessError = null;
     S.sessionsError = null;
+    S.otaTest = null;
+    S.otaError = null;
     S.loginError = null;
     S.ssoAdmins = { loading: true };
     S.body = settingsHTML();
@@ -894,12 +897,40 @@
   }
 
   function accessDraftFrom(access) {
-    return { corsOrigins: (access.corsOrigins || []).join('\n'), webApiOrigins: (access.webApiOrigins || []).join('\n') };
+    return {
+      corsOrigins: (access.corsOrigins || []).join('\n'),
+      webApiOrigins: (access.webApiOrigins || []).join('\n'),
+      webImageOrigins: (access.webImageOrigins || []).join('\n'),
+    };
   }
 
   function sessionsDraftFrom(sessions) {
     return { accessTokenTtl: sessions.accessTokenTtl == null ? 7200 : sessions.accessTokenTtl,
       refreshTokenTtl: sessions.refreshTokenTtl == null ? 2592000 : sessions.refreshTokenTtl };
+  }
+
+  function otaDraftFrom(ota) {
+    return {
+      ctripEnabled: ota.ctripEnabled === true,
+      ctripAllianceId: ota.ctripAllianceId || '',
+      ctripSiteId: ota.ctripSiteId || '',
+      ctripRealtimePrice: ota.ctripRealtimePrice === true,
+      ctripApiBaseUrl: ota.ctripApiBaseUrl || 'https://openservice.ctrip.com',
+      ctripApiKeySaved: ota.hasCtripApiKey === true,
+      ctripApiSecretSaved: ota.hasCtripApiSecret === true,
+      clearCtripApiKey: false,
+      clearCtripApiSecret: false,
+      fliggyEnabled: ota.fliggyEnabled === true,
+      fliggyAppKey: ota.fliggyAppKey || '',
+      fliggyAdzoneId: ota.fliggyAdzoneId || '',
+      fliggyApiBaseUrl: ota.fliggyApiBaseUrl || 'https://eco.taobao.com/router/rest',
+      fliggyAppSecretSaved: ota.hasFliggyAppSecret === true,
+      clearFliggyAppSecret: false,
+      rail12306Enabled: ota.rail12306Enabled !== false,
+      imageOrigins: (ota.imageOrigins || []).join('\n'),
+      disclaimerText: ota.disclaimerText || '价格及房态以官方平台实时页面为准，本平台仅提供信息比价与官方跳转，不参与预订及资金结算。',
+      disclaimerVersion: ota.disclaimerVersion || 'v1',
+    };
   }
 
   const APP_SETTINGS = {
@@ -908,9 +939,24 @@
     huawei: { title: '华为账号', method: 'updateHuawei', draft: huaweiDraftFrom,
       fields: { clientId: 'huawei-client-id', clientSecret: 'huawei-client-secret', tokenUrl: 'huawei-token-url', userInfoUrl: 'huawei-userinfo-url' } },
     access: { title: '跨域与连接', method: 'updateAccess', draft: accessDraftFrom,
-      fields: { corsOrigins: 'access-cors-origins', webApiOrigins: 'access-web-api-origins' } },
+      fields: { corsOrigins: 'access-cors-origins', webApiOrigins: 'access-web-api-origins', webImageOrigins: 'access-web-image-origins' } },
     sessions: { title: '登录会话', method: 'updateSessions', draft: sessionsDraftFrom,
       fields: { accessTokenTtl: 'sessions-access-ttl', refreshTokenTtl: 'sessions-refresh-ttl' } },
+    ota: { title: 'OTA 渠道与比价', method: 'updateOta', draft: otaDraftFrom,
+      fields: {
+        ctripAllianceId: 'ota-ctrip-alliance-id',
+        ctripSiteId: 'ota-ctrip-site-id',
+        ctripApiBaseUrl: 'ota-ctrip-api-base-url',
+        ctripApiKey: 'ota-ctrip-api-key',
+        ctripApiSecret: 'ota-ctrip-api-secret',
+        fliggyAppKey: 'ota-fliggy-app-key',
+        fliggyAdzoneId: 'ota-fliggy-adzone-id',
+        fliggyApiBaseUrl: 'ota-fliggy-api-base-url',
+        fliggyAppSecret: 'ota-fliggy-app-secret',
+        imageOrigins: 'ota-image-origins',
+        disclaimerText: 'ota-disclaimer-text',
+        disclaimerVersion: 'ota-disclaimer-version',
+      } },
   };
 
   function secretField(id, label, saved, clearId, clear) {
@@ -937,9 +983,24 @@
         : '连接失败：' + esc(ssoTestError(result))) + '</span></div>';
   }
 
+  function otaTestHTML() {
+    const result = S.otaTest;
+    if (!result) return '';
+    if (result.results && typeof result.results === 'object') {
+      const summary = Object.entries(result.results).map(([ch, item]) => {
+        const label = ch === 'ctrip' ? '携程' : ch === 'fliggy' ? '飞猪' : '12306';
+        return label + '：' + (item.ok ? (item.message || '正常') : ssoTestError(item));
+      }).join('；');
+      return '<div class="alert ' + (result.ok ? 'alert-ok' : 'alert-bad') + '" role="status">' + ic('info') + '<span>'
+        + esc(summary || (result.ok ? '渠道连通正常' : '渠道测试失败')) + '</span></div>';
+    }
+    return '<div class="alert ' + (result.ok ? 'alert-ok' : 'alert-bad') + '" role="status">' + ic('info') + '<span>'
+      + (result.ok ? '渠道连通正常' : '测试失败：' + esc(ssoTestError(result))) + '</span></div>';
+  }
+
   function appSettingsHTML(group) {
     const spec = APP_SETTINGS[group];
-    const d = S[group + 'Draft'];
+    const d = S[group + 'Draft'] || spec.draft((S.settings && S.settings[group]) || {});
     let fields = '';
     if (group === 'ai') {
       fields = field('ai-base-url', 'API 地址', d.baseUrl, { type: 'url', attrs: 'placeholder="https://api.openai.com/v1"', hint: 'OpenAI 兼容 API 的基础地址，支持 HTTP 或 HTTPS。' })
@@ -957,18 +1018,42 @@
       fields = field('access-cors-origins', '允许访问 API 的前端来源（CORS）', d.corsOrigins, { optional: true, textarea: true, rows: 4,
         hint: '每行一个 HTTP(S) origin，例如 https://travel.example.com；最多 50 条，不含凭据、路径或通配符。留空允许所有来源（*）。' })
         + field('access-web-api-origins', '网页允许连接的 API 来源（CSP）', d.webApiOrigins, { optional: true, textarea: true, rows: 4,
-          hint: '每行一个 HTTP(S) origin；最多 50 条，不含凭据、路径或通配符。留空只允许同源连接；保存后重新加载网页生效。跨域 API 还需独立允许前端来源。' });
+          hint: '每行一个 HTTP(S) origin；最多 50 条，不含凭据、路径或通配符。留空只允许同源连接；保存后重新加载网页生效。跨域 API 还需独立允许前端来源。' })
+        + field('access-web-image-origins', '网页允许加载的外部图片源（CSP img-src）', d.webImageOrigins, { optional: true, textarea: true, rows: 4,
+          hint: '每行一个 HTTPS/HTTP origin，例如 https://dimg04.c-ctrip.com；最多 50 条，不含凭据、路径或通配符。留空仅允许同源图片；保存后刷新页面生效。' });
     } else if (group === 'sessions') {
       fields = '<div class="form-grid">' + field('sessions-access-ttl', '访问令牌有效期（秒）', d.accessTokenTtl,
         { type: 'number', attrs: 'min="300" max="86400" step="1"', hint: sessionHint('accessTokenTtl', d.accessTokenTtl) })
         + field('sessions-refresh-ttl', '刷新令牌有效期（秒）', d.refreshTokenTtl,
           { type: 'number', attrs: 'min="3600" max="31536000" step="1"', hint: sessionHint('refreshTokenTtl', d.refreshTokenTtl) }) + '</div>';
+    } else if (group === 'ota') {
+      fields = '<div class="admin-toggle-row">' + check('ota-ctrip-enabled', '启用携程分销联盟', '开启后参与酒店参考比价与携程 CPS 官方跳转。', d.ctripEnabled) + '</div>'
+        + '<div class="form-grid">' + field('ota-ctrip-alliance-id', '携程 Alliance ID', d.ctripAllianceId, { optional: true, attrs: 'maxlength="100" autocomplete="off"' })
+        + field('ota-ctrip-site-id', '携程 Site ID (SID)', d.ctripSiteId, { optional: true, attrs: 'maxlength="100" autocomplete="off"' }) + '</div>'
+        + '<div class="admin-toggle-row">' + check('ota-ctrip-realtime', '启用携程实时参考价接口', '关闭或未配置密钥时自动降级为带归因参数的官方 CPS 跳转。', d.ctripRealtimePrice) + '</div>'
+        + secretField('ota-ctrip-api-key', '携程 API Key', d.ctripApiKeySaved, 'ota-clear-ctrip-api-key', d.clearCtripApiKey)
+        + secretField('ota-ctrip-api-secret', '携程 API Secret', d.ctripApiSecretSaved, 'ota-clear-ctrip-api-secret', d.clearCtripApiSecret)
+        + '<div class="admin-toggle-row">' + check('ota-fliggy-enabled', '启用飞猪 / 淘宝联盟', '开启后通过淘宝联盟官方签名接口获取飞猪酒店参考信息与 CPS 链接。', d.fliggyEnabled) + '</div>'
+        + '<div class="form-grid">' + field('ota-fliggy-app-key', '淘宝联盟 AppKey', d.fliggyAppKey, { optional: true, attrs: 'maxlength="100" autocomplete="off"' })
+        + field('ota-fliggy-adzone-id', '淘宝联盟 AdzoneId', d.fliggyAdzoneId, { optional: true, attrs: 'maxlength="100" autocomplete="off"' }) + '</div>'
+        + secretField('ota-fliggy-app-secret', '淘宝联盟 AppSecret', d.fliggyAppSecretSaved, 'ota-clear-fliggy-app-secret', d.clearFliggyAppSecret)
+        + '<div class="admin-toggle-row">' + check('ota-rail-enabled', '启用 12306 官方中性跳转', '仅提供官方 H5/App 中性跳转链接，零抓取、非代购。', d.rail12306Enabled) + '</div>'
+        + field('ota-image-origins', 'OTA 官方图片 CDN 白名单（CSP img-src）', d.imageOrigins, { optional: true, textarea: true, rows: 3,
+          hint: '每行一个 HTTP(S) origin；最多 50 条，自动合并到网页 img-src 白名单。' })
+        + '<div class="form-grid">' + field('ota-disclaimer-text', '合规免责声明文案', d.disclaimerText, { optional: true, attrs: 'maxlength="500"' })
+        + field('ota-disclaimer-version', '免责声明版本', d.disclaimerVersion, { optional: true, attrs: 'maxlength="32"' }) + '</div>'
+        + '<details class="admin-details"><summary>高级接口地址</summary><div class="od-stack">'
+        + field('ota-ctrip-api-base-url', '携程分销接口地址', d.ctripApiBaseUrl, { type: 'url' })
+        + field('ota-fliggy-api-base-url', '淘宝联盟网关地址', d.fliggyApiBaseUrl, { type: 'url' }) + '</div></details>'
+        + '<div id="ota-test-result">' + otaTestHTML() + '</div>';
     }
     const error = S[group + 'Error'];
     return '<section class="admin-panel" id="settings-' + esc(group) + '"><header class="admin-panel-head"><h2>' + esc(spec.title) + '</h2>'
       + '</header><div class="admin-panel-body">' + fields
       + '<p class="err" id="' + esc(group) + '-error" role="alert"' + (error ? '' : ' hidden') + '>' + esc(error || '') + '</p>'
-      + '<div class="admin-settings-actions">' + (group === 'ai' ? '<button type="button" class="btn btn-quiet" data-action="test-ai">测试连接</button>' : '')
+      + '<div class="admin-settings-actions">'
+      + (group === 'ai' ? '<button type="button" class="btn btn-quiet" data-action="test-ai">测试连接</button>'
+        : group === 'ota' ? '<button type="button" class="btn btn-quiet" data-action="test-ota">测试连接</button>' : '')
       + '<button type="button" class="btn btn-primary" data-action="save-' + esc(group) + '">保存' + esc(spec.title) + '</button></div></div></section>';
   }
 
@@ -1147,6 +1232,36 @@
       if (!Number.isInteger(body.accessTokenTtl) || body.accessTokenTtl < 300 || body.accessTokenTtl > 86400) errors.accessTokenTtl = '访问令牌有效期须为 300–86400 之间的整数秒。';
       if (!Number.isInteger(body.refreshTokenTtl) || body.refreshTokenTtl < 3600 || body.refreshTokenTtl > 31536000) errors.refreshTokenTtl = '刷新令牌有效期须为 3600–31536000 之间的整数秒。';
       else if (body.refreshTokenTtl < body.accessTokenTtl) errors.refreshTokenTtl = '刷新令牌有效期不得短于访问令牌。';
+    } else if (group === 'ota') {
+      body.ctripEnabled = Boolean(($('#ota-ctrip-enabled') || {}).checked);
+      body.ctripRealtimePrice = Boolean(($('#ota-ctrip-realtime') || {}).checked);
+      body.fliggyEnabled = Boolean(($('#ota-fliggy-enabled') || {}).checked);
+      body.rail12306Enabled = Boolean(($('#ota-rail-enabled') || {}).checked);
+      if (!validSettingsUrl(body.ctripApiBaseUrl, false)) errors.ctripApiBaseUrl = '请输入有效的携程分销 HTTP(S) 地址。';
+      if (!validSettingsUrl(body.fliggyApiBaseUrl, false)) errors.fliggyApiBaseUrl = '请输入有效的淘宝联盟 HTTP(S) 地址。';
+      const lines = blank(body.imageOrigins);
+      const origins = [];
+      if (lines.length > 50) errors.imageOrigins = '最多填写 50 个 origin，每行一条。';
+      for (const [index, entry] of lines.entries()) {
+        try {
+          const url = new URL(entry);
+          if (!/^https?:\/\/[^/?#]+\/?$/i.test(entry) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password
+            || url.pathname !== '/' || url.search || url.hash || url.hostname.includes('*')) throw new Error('invalid origin');
+          origins.push(url.origin);
+        } catch (_) {
+          if (!errors.imageOrigins) errors.imageOrigins = '第 ' + (index + 1) + ' 行须为纯 HTTP(S) origin，不含凭据、路径、参数或通配符。';
+        }
+      }
+      body.imageOrigins = [...new Set(origins)];
+      for (const [key, clearId, draftFlag] of [
+        ['ctripApiKey', 'ota-clear-ctrip-api-key', 'clearCtripApiKey'],
+        ['ctripApiSecret', 'ota-clear-ctrip-api-secret', 'clearCtripApiSecret'],
+        ['fliggyAppSecret', 'ota-clear-fliggy-app-secret', 'clearFliggyAppSecret'],
+      ]) {
+        const clear = Boolean(($('#' + clearId) || {}).checked);
+        if (d) d[draftFlag] = clear;
+        if (!body[key]) { if (clear) body[key] = null; else delete body[key]; }
+      }
     }
     if (group === 'ai' || group === 'huawei') {
       const key = group === 'ai' ? 'apiKey' : 'clientSecret';
@@ -1165,8 +1280,8 @@
     S.settingsBusy[group] = busy;
     const save = $('[data-action="save-' + group + '"]');
     if (save) { save.disabled = busy; save.textContent = busy && !testing ? '正在保存…' : '保存' + APP_SETTINGS[group].title; }
-    if (group === 'ai') {
-      const test = $('[data-action="test-ai"]');
+    if (group === 'ai' || group === 'ota') {
+      const test = $('[data-action="test-' + group + '"]');
       if (test) { test.disabled = busy; test.textContent = busy && testing ? '正在测试…' : '测试连接'; }
     }
   }
@@ -1185,6 +1300,7 @@
       S[group + 'Draft'] = APP_SETTINGS[group].draft(result[group]);
       S[group + 'Error'] = null;
       if (group === 'ai') S.aiTest = null;
+      if (group === 'ota') S.otaTest = null;
       const panel = $('#settings-' + group);
       if (panel) panel.outerHTML = appSettingsHTML(group);
       if (group === 'huawei') {
@@ -1228,6 +1344,34 @@
         setSettingsBusy('ai', false, true);
         const result = $('#ai-test-result');
         if (result) result.innerHTML = aiTestHTML();
+      }
+    }
+  }
+
+  async function testOta() {
+    if (S.settingsBusy.ota) return;
+    const form = collectAppSettings('ota');
+    settingsError('ota', form.errors);
+    if (Object.keys(form.errors).length) return;
+    const seq = S.seq;
+    S.otaTest = null;
+    const output = $('#ota-test-result');
+    if (output) output.innerHTML = '';
+    setSettingsBusy('ota', true, true);
+    try {
+      const result = await TW.admin.settings.testOta(form.body);
+      if (currentSettings(seq)) S.otaTest = result && typeof result === 'object' ? result : { ok: false, error_description: '未知响应' };
+    } catch (e) {
+      if (currentSettings(seq)) {
+        settingsError('ota', e.fields, e.message || '测试失败，请重试。');
+        S.otaTest = { ok: false, error_description: e.message };
+      }
+    } finally {
+      S.settingsBusy.ota = false;
+      if (currentSettings(seq)) {
+        setSettingsBusy('ota', false, true);
+        const result = $('#ota-test-result');
+        if (result) result.innerHTML = otaTestHTML();
       }
     }
   }
@@ -1549,8 +1693,9 @@
     else if (action === 'save-login-methods') saveLoginMethods();
     else if (action === 'save-sso') saveSso();
     else if (action === 'test-sso') testSso();
-    else if (/^save-(ai|huawei|access|sessions)$/.test(action)) saveAppSettings(action.slice(5));
+    else if (/^save-(ai|huawei|access|sessions|ota)$/.test(action)) saveAppSettings(action.slice(5));
     else if (action === 'test-ai') testAi();
+    else if (action === 'test-ota') testOta();
     else if (action === 'copy-callback') copyCallback();
     else if (action === 'more-events') loadMoreEvents();
     else if (action === 'undo-settings') {

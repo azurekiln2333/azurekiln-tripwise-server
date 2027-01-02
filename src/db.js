@@ -491,6 +491,44 @@ function listEvents({ limit = 50, before } = {}) {
   return load().events.filter((event) => !before || event.at < before).slice(0, limit);
 }
 
+// ---------- outbound clicks (append-only, NOT in memory working set) ----------
+
+const memoryOutboundClicks = [];
+
+async function recordOutboundClick(record) {
+  const entry = {
+    clickId: record.clickId || crypto.randomUUID(),
+    channel: String(record.channel),
+    hotelId: String(record.hotelId || ''),
+    referencePrice: record.referencePrice == null ? null : Number(record.referencePrice),
+    currency: String(record.currency || 'CNY'),
+    clientType: String(record.clientType || 'web'),
+    userId: record.userId ? String(record.userId) : null,
+    sessionId: record.sessionId ? String(record.sessionId) : null,
+    disclaimerVersion: String(record.disclaimerVersion || 'v1'),
+    targetUrl: String(record.targetUrl),
+    meta: record.meta || null,
+    createdAt: record.createdAt || new Date().toISOString(),
+  };
+  if (adapter && typeof adapter.insertOutboundClick === 'function') {
+    await adapter.insertOutboundClick(entry);
+  } else {
+    memoryOutboundClicks.unshift(entry);
+    if (memoryOutboundClicks.length > 500) memoryOutboundClicks.length = 500;
+  }
+  return entry;
+}
+
+async function listOutboundClicks({ limit = 50, channel } = {}) {
+  if (adapter && typeof adapter.listOutboundClicks === 'function') {
+    return adapter.listOutboundClicks({ limit, channel });
+  }
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 50)));
+  return memoryOutboundClicks
+    .filter((item) => !channel || item.channel === channel)
+    .slice(0, safeLimit);
+}
+
 // ---------- sessions ----------
 
 function revokeToken(jti, exp) {
@@ -559,6 +597,8 @@ module.exports = {
   deleteDestination,
   addEvent,
   listEvents,
+  recordOutboundClick,
+  listOutboundClicks,
   findUserByHuaweiId,
   findUserByAccount,
   findUserById,

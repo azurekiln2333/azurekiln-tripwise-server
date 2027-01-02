@@ -92,6 +92,8 @@
       updateHuawei: (body) => TW.put('/api/admin/settings/huawei', body),
       updateAccess: (body) => TW.put('/api/admin/settings/access', body),
       updateSessions: (body) => TW.put('/api/admin/settings/sessions', body),
+      updateOta: (body) => TW.put('/api/admin/settings/ota', body),
+      testOta: (body) => TW.post('/api/admin/settings/ota/test', body === undefined ? {} : body),
     },
     events: { list: (query) => TW.get('/api/admin/events' + qs(query)) },
   };
@@ -249,7 +251,8 @@
       remove(id) { TW.demoAdmin.removeDestination(id); return Promise.resolve({ deleted: true }); },
     },
     settings: { get: unsupported, updateLoginMethods: unsupported, updateSso: unsupported, testSso: unsupported,
-      updateAi: unsupported, testAi: unsupported, updateHuawei: unsupported, updateAccess: unsupported, updateSessions: unsupported },
+      updateAi: unsupported, testAi: unsupported, updateHuawei: unsupported, updateAccess: unsupported, updateSessions: unsupported,
+      updateOta: unsupported, testOta: unsupported },
     events: { list: unsupported },
   };
 

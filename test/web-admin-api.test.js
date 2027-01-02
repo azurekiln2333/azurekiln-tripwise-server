@@ -57,7 +57,7 @@ test('admin api exposes the documented surface and never leaks into api.js', asy
   }
   for (const method of ['list', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.users[method], 'function', method);
   for (const method of ['list', 'get', 'create', 'update', 'remove']) assert.equal(typeof api.TW.admin.trips[method], 'function', method);
-  for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso', 'updateAi', 'testAi', 'updateHuawei', 'updateAccess', 'updateSessions']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
+  for (const method of ['get', 'updateLoginMethods', 'updateSso', 'testSso', 'updateAi', 'testAi', 'updateHuawei', 'updateAccess', 'updateSessions', 'updateOta', 'testOta']) assert.equal(typeof api.TW.admin.settings[method], 'function', method);
   assert.equal('bootstrap' in api.TW.admin, false, 'the bootstrap-code client was removed');
   assert.equal(typeof api.TW.admin.events.list, 'function');
   assert.equal('sso' in api.TW, false, 'api.js no longer stores browser-side SSO entries');
@@ -130,8 +130,9 @@ test('app settings clients preserve draft and secret request bodies', async () =
   const api = await signedIn();
   const ai = { baseUrl: 'https://llm.example.test/v1', model: 'test-model', timeoutMs: 30000, apiKey: 'dummy-api-key' };
   const huawei = { clientId: 'test-client', clientSecret: 'dummy-client-secret', tokenUrl: 'https://huawei.example.test/token', userInfoUrl: 'https://huawei.example.test/userinfo' };
-  const access = { corsOrigins: ['https://front.example.test'], webApiOrigins: ['https://api.example.test'] };
+  const access = { corsOrigins: ['https://front.example.test'], webApiOrigins: ['https://api.example.test'], webImageOrigins: ['https://img.example.test'] };
   const sessions = { accessTokenTtl: 3600, refreshTokenTtl: 86400 };
+  const ota = { ctripEnabled: true, ctripAllianceId: '1001', ctripSiteId: '2002', rail12306Enabled: true, imageOrigins: ['https://dimg04.c-ctrip.com'] };
   await api.TW.admin.settings.updateAi(ai);
   await api.TW.admin.settings.updateAi({ apiKey: '' });
   await api.TW.admin.settings.updateAi({ apiKey: null });
@@ -141,6 +142,8 @@ test('app settings clients preserve draft and secret request bodies', async () =
   await api.TW.admin.settings.updateHuawei({ clientSecret: null });
   await api.TW.admin.settings.updateAccess(access);
   await api.TW.admin.settings.updateSessions(sessions);
+  await api.TW.admin.settings.updateOta(ota);
+  await api.TW.admin.settings.testOta({ channel: 'rail12306' });
   assert.deepEqual(api.calls().map((call) => [call.method, call.path, call.body]), [
     ['PUT', '/api/admin/settings/ai', ai],
     ['PUT', '/api/admin/settings/ai', { apiKey: '' }],
@@ -151,6 +154,8 @@ test('app settings clients preserve draft and secret request bodies', async () =
     ['PUT', '/api/admin/settings/huawei', { clientSecret: null }],
     ['PUT', '/api/admin/settings/access', access],
     ['PUT', '/api/admin/settings/sessions', sessions],
+    ['PUT', '/api/admin/settings/ota', ota],
+    ['POST', '/api/admin/settings/ota/test', { channel: 'rail12306' }],
   ]);
   assert.ok(api.calls().every((call) => call.auth === 'Bearer admin-access'), 'use shared authenticated requests');
 });
@@ -208,8 +213,10 @@ test('demo mode rejects settings and events instead of faking success', async ()
     ['settings.updateAi', () => api.TW.admin.settings.updateAi({ model: 'test-model' })],
     ['settings.testAi', api.TW.admin.settings.testAi],
     ['settings.updateHuawei', () => api.TW.admin.settings.updateHuawei({ clientId: 'test-client' })],
-    ['settings.updateAccess', () => api.TW.admin.settings.updateAccess({ corsOrigins: [], webApiOrigins: [] })],
+    ['settings.updateAccess', () => api.TW.admin.settings.updateAccess({ corsOrigins: [], webApiOrigins: [], webImageOrigins: [] })],
     ['settings.updateSessions', () => api.TW.admin.settings.updateSessions({ accessTokenTtl: 7200, refreshTokenTtl: 2592000 })],
+    ['settings.updateOta', () => api.TW.admin.settings.updateOta({ ctripEnabled: false })],
+    ['settings.testOta', api.TW.admin.settings.testOta],
     ['events.list', () => api.TW.admin.events.list({ limit: 50 })]];
   for (const [name, call] of cases) {
     const pending = call();
@@ -475,13 +482,13 @@ function adminViews() {
   const marker = "  document.addEventListener('DOMContentLoaded', () => { show('boot'); applyTheme(TW.store.get('tw.theme')); boot(); });";
   assert.equal(source.split(marker).length, 2, 'admin startup marker stays unique');
   vm.runInContext(source.replace(marker,
-    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, readSsoAdmins, boot, submitLogin, ssoPanelHTML, collectSso, ssoPayload };'), api.context);
+    '  window.adminViews = { S, settingsHTML, appSettingsHTML, aiDraftFrom, huaweiDraftFrom, accessDraftFrom, sessionsDraftFrom, otaDraftFrom, collectAppSettings, settingsError, saveAppSettings, testAi, testOta, readSsoAdmins, boot, submitLogin, ssoPanelHTML, collectSso, ssoPayload };'), api.context);
   const v = api.context.adminViews;
   v.S.phase = 'ready'; v.S.view = 'settings'; v.S.seq = 1;
   v.S.settings = {
     loginMethods: { password: true, register: true, huawei: false },
     effectiveMethods: { password: true, register: true, huawei: false, sso: false },
-    sso: { configured: false }, ai: { configured: true, hasApiKey: true }, huawei: { configured: true, hasClientSecret: true }, access: {}, sessions: {},
+    sso: { configured: false }, ai: { configured: true, hasApiKey: true }, huawei: { configured: true, hasClientSecret: true }, access: {}, sessions: {}, ota: {},
   };
   v.S.loginDraft = { ...v.S.settings.loginMethods };
   v.S.ssoDraft = { providerName: '', issuer: '', clientId: '', clientSecret: '', scope: 'openid profile email' };
@@ -489,13 +496,19 @@ function adminViews() {
   v.S.huaweiDraft = v.huaweiDraftFrom(v.S.settings.huawei);
   v.S.accessDraft = v.accessDraftFrom({});
   v.S.sessionsDraft = v.sessionsDraftFrom({});
+  v.S.otaDraft = v.otaDraftFrom({});
   for (const [id, value] of Object.entries({ 'ai-base-url': 'https://llm.example.test/v1', 'ai-model': 'test-model', 'ai-timeout': '60000',
     'ai-api-key': '', 'huawei-client-id': 'test-client', 'huawei-client-secret': '',
     'huawei-token-url': 'https://huawei.example.test/token', 'huawei-userinfo-url': 'https://huawei.example.test/userinfo',
-    'access-cors-origins': '', 'access-web-api-origins': '', 'sessions-access-ttl': '7200', 'sessions-refresh-ttl': '2592000' })) {
+    'access-cors-origins': '', 'access-web-api-origins': '', 'access-web-image-origins': '',
+    'sessions-access-ttl': '7200', 'sessions-refresh-ttl': '2592000',
+    'ota-ctrip-alliance-id': '', 'ota-ctrip-site-id': '', 'ota-ctrip-api-base-url': 'https://openservice.ctrip.com',
+    'ota-ctrip-api-key': '', 'ota-ctrip-api-secret': '',
+    'ota-fliggy-app-key': '', 'ota-fliggy-adzone-id': '', 'ota-fliggy-api-base-url': 'https://eco.taobao.com/router/rest',
+    'ota-fliggy-app-secret': '', 'ota-image-origins': '', 'ota-disclaimer-text': '价格及房态以官方平台实时页面为准', 'ota-disclaimer-version': 'v1' })) {
     element(id, value); element(id + '-error');
   }
-  for (const group of ['ai', 'huawei', 'access', 'sessions']) { element(group + '-error'); element('settings-' + group); }
+  for (const group of ['ai', 'huawei', 'access', 'sessions', 'ota']) { element(group + '-error'); element('settings-' + group); }
   return { ...v, api, element, listeners };
 }
 
@@ -505,7 +518,7 @@ test('admin settings render the specified panel order and never refill secret in
   S.huaweiDraft.clientSecret = 'dummy-secret-must-not-render';
   S.aiDraft.model = '<img src=x>';
   const html = settingsHTML();
-  const titles = ['SSO 提供方', '登录方式', '只保留 SSO 登录', 'AI 行程助手', '华为账号', '跨域与连接', '登录会话'];
+  const titles = ['SSO 提供方', '登录方式', '只保留 SSO 登录', 'AI 行程助手', '华为账号', '跨域与连接', '登录会话', 'OTA 渠道与比价'];
   const positions = titles.map((title) => html.indexOf('<h2>' + title + '</h2>'));
   assert.ok(positions.every((position, index) => position >= 0 && (!index || position > positions[index - 1])));
   for (const id of ['ai-api-key', 'huawei-client-secret']) {
@@ -536,12 +549,19 @@ test('settings forms keep, replace and explicitly clear secrets without storing 
 test('origin and session forms normalize valid values and reject field-level invalid input', () => {
   const { collectAppSettings, element } = adminViews();
   element('access-cors-origins').value = 'https://front.example.test/\n https://front.example.test\nhttp://localhost:17652';
+  element('access-web-image-origins').value = 'https://dimg04.c-ctrip.com/\nhttps://dimg04.c-ctrip.com';
   const access = collectAppSettings('access');
-  assert.deepEqual(JSON.parse(JSON.stringify(access.body)), { corsOrigins: ['https://front.example.test', 'http://localhost:17652'], webApiOrigins: [] });
+  assert.deepEqual(JSON.parse(JSON.stringify(access.body)), {
+    corsOrigins: ['https://front.example.test', 'http://localhost:17652'],
+    webApiOrigins: [],
+    webImageOrigins: ['https://dimg04.c-ctrip.com'],
+  });
   assert.deepEqual(Object.keys(access.errors), []);
   for (const invalid of ['https://front.example.test/path', 'https://user:dummy@example.test', 'https://*.example.test', 'https://api.example.test?x=1', 'ftp://api.example.test']) {
     element('access-web-api-origins').value = invalid;
     assert.match(collectAppSettings('access').errors.webApiOrigins, /第 1 行/);
+    element('access-web-image-origins').value = invalid;
+    assert.match(collectAppSettings('access').errors.webImageOrigins, /第 1 行/);
   }
   element('access-cors-origins').value = Array.from({ length: 51 }, (_, n) => 'https://host' + n + '.example.test').join('\n');
   assert.match(collectAppSettings('access').errors.corsOrigins, /50/);
